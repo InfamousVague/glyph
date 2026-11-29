@@ -25,6 +25,7 @@ import 'package:flutter/foundation.dart';
 import '../net/crypto.dart';
 import '../voice/voice.dart';
 import '../invites/link_relay.dart';
+import 'blend.dart';
 
 /// The colours a circle may wear: the app's own hues (lib/kit/settings_css.dart `data-hue`), which every look in
 /// lib/looks.dart settles into its own page.
@@ -515,6 +516,12 @@ class CircleManifest {
     return by == ownerId || !granted(id);
   }
 
+  /// The newest epoch of the circle's key its owner or an admin has made (`ke`; GMFB-26, lib/circles/circle_keys.dart):
+  /// said in the manifest, which every device must have to see the circle's spaces, so a device that hasn't yet heard
+  /// the key's header in the circle's room (a brand-new one) still knows not to seal anything under the seed's key. 0
+  /// for none: a build from before, or a circle whose key has never changed.
+  int get keyEpoch => extra['ke'] is int && (extra['ke'] as int) > 0 ? extra['ke'] as int : 0;
+
   /// Who was kicked, and when (ms since the epoch, on the kicker's clock): their app leaves the circle if it joined before
   /// then, and may come back by an invite or the link, unlike someone [removed] (banned), who is kept out (Matt,
   /// 2026-11-20: "I can't seem to kick users or ban them from circles"). Kept in the manifest's own field 'kk'.
@@ -838,7 +845,11 @@ class Circle {
   VoiceChannel get bannerChannel => VoiceChannel(seed: seed, name: name, kind: SpaceKind.files, owner: owner, circle: seed);
 
   /// [space] as a space of this circle: owned by the circle's owner, marked as the circle's.
-  VoiceChannel channelOf(CircleSpace space) => VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: owner, circle: seed);
+  /// A blend (lib/circles/blend.dart) is owned by its host circle's owner in every circle it is in.
+  VoiceChannel channelOf(CircleSpace space) {
+    final guest = space.blendGuest;
+    return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: guest?.hostOwner ?? owner, circle: seed, blend: guest != null || space.blendHost != null);
+  }
 
   /// Every space of the circle, as spaces.
   List<VoiceChannel> get channels => [for (final s in spaces) channelOf(s)];

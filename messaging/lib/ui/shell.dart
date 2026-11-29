@@ -5,6 +5,7 @@ import 'add_me.dart' show askToAdd;
 import '../circles/invite_word.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
 import 'whats_new.dart' show showWhatsNewIfUpdated;
+import 'circles/blend_invite.dart' show openBlendInvite;
 import 'circles/circle_invite_card.dart' show CircleInviteBanner, circleLinkElsewhere;
 import 'circles/circle_dock.dart';
 import 'circles/circle_screen.dart';
@@ -27,6 +28,7 @@ import '../market/market_state.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
 import 'market/marketplace_screen.dart';
 import '../art/app_icon.dart';
+import '../art/loading_logo.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../friends/buddies.dart';
@@ -50,6 +52,7 @@ import 'compose.dart';
 import 'dialup/dialup.dart';
 import 'contacts.dart';
 import 'conversations.dart';
+import 'launch_gate.dart' show PhoneSplash;
 import 'nav_bar.dart';
 import 'nav_rail.dart';
 import 'profile.dart' show ProfileScreen;
@@ -342,6 +345,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     Circles.instance.removedFrom.addListener(_removed);
     _joins = Circles.instance.joined.listen(_someoneJoined);
     Circles.instance.addListener(_landIfReady);
+    // A circle came into a blend this device may manage: said, since nothing else told the host's admins it had (Matt,
+    // 2026-11-29; lib/circles/blends.dart onCame).
+    Circles.instance.blends.onCame = (seed, circle, space) {
+      if (mounted) toast(context, '{circle} joined {blend}'.tf({'circle': circle, 'blend': space}));
+    };
     // A circle's link held while the app was being set up, or copied by the invite page before the app was got
     // (lib/circles/pending_link.dart): the circle joined and opened, now there is a list to open it in.
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_takeHeldLink()));
@@ -595,6 +603,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Future<void> _takeHeldLink() async {
     final link = await PendingCircleLink.take(fresh: Circles.instance.all.isEmpty);
     if (link == null || !mounted) return;
+    // A blend's invite held: which circle to bring in is asked, and it waits under Circles where there is none yet.
+    if (BlendInvite.isIn(link)) {
+      openBlendInvite(context, link);
+      return;
+    }
     // On another relay than this app's: said, not joined (GMFB-25).
     final away = circleLinkElsewhere(link);
     if (away != null) return toast(context, away, tone: GlacierToastTone.danger);
@@ -1092,6 +1105,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// Asks for a circle's invite link and joins it: in at once, its spaces in the list's place.
   void _joinByLink() => askCircleWords(context, title: 'Join a circle', hint: 'Paste the invite link someone sent you, or its invite word.', then: (text) async {
+        // A blend's invite pasted here: which of this device's circles to bring in is asked (it was answered "That isn't
+        // a circle's invite link").
+        if (BlendInvite.isIn(text)) {
+          openBlendInvite(context, text);
+          return;
+        }
         var link = Circles.linkIn(text) ?? text;
         // An invite word, as gogho.st/c/bookclub or the word alone (lib/circles/invite_word.dart): the relay is asked
         // for the circle's link it is.
@@ -1648,14 +1667,21 @@ class _Nothing extends StatelessWidget {
     // window colour").
     final dialup = isBevelChrome(t);
     final ink = dialup ? DialupColors.of(t).onChrome : null;
+    // The logo as wide as a phone's loading page has it on this screen (lib/ui/launch_gate.dart). That page is the
+    // whole window, and in here the screen is the pane's own share of it (_sized), so the window itself is asked: in
+    // any window wide enough to have a pane it is the splash's widest, 340.
+    final view = View.maybeOf(context);
+    final across = view == null ? MediaQuery.sizeOf(context).width : view.physicalSize.width / view.devicePixelRatio;
     return ColoredBox(
       color: dialup ? DialupColors.of(t).chrome : t.color('glacier-bg'),
       child: Center(
         child: Padding(
           padding: EdgeInsets.all(t.space(6)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            GhostLogo(size: t.lenOf('3.5rem')),
-            SizedBox(height: t.space(4)),
+            // In the page's ink, as the loading page has it, and the words as close under it as a computer's splash
+            // has its own.
+            PaneLogo(width: PhoneSplash.logoWidth(across), color: ink ?? t.color('app-ink')),
+            SizedBox(height: t.space(2)),
             // The Circles tab lists circles, not conversations: it says so.
             ValueListenableBuilder(
               valueListenable: ConversationsScreen.shownTab,
@@ -1673,6 +1699,32 @@ class _Nothing extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The logo in the pane before anything is chosen: the loading page's (lib/art/loading_logo.dart), as wide as the
+/// loading page has it and, as there, by itself in the page's ink (Matt, 2026-11-28: "Make the uplink logo on the
+/// "choose a conversation" the animated version and make it the same size as it is on the loading page"), and
+/// standing, the film's first frame (the same day: "make the logo on this section static"). It was the still mark
+/// on its black tile, 56 across; on a computer, the ghost the mark used to be, 40.
+///
+/// [width] is the loading page's own: a phone's [PhoneSplash.logoWidth] of the window, a computer's splash's
+/// (lib/desktop/ui/launch_splash.dart). A pane with less room than that, across or down, has the logo as large as
+/// fits and never cut: it takes its place in the pane's column as a [Flexible], and what the words under it leave
+/// is what it has. In a window only just wide the pane has 271 across for it, and a small phone held on its side
+/// about 250 down.
+class PaneLogo extends StatelessWidget {
+  const PaneLogo({super.key, required this.width, required this.color});
+
+  /// How wide it is where the pane has the room.
+  final double width;
+
+  /// What it is drawn in: the page's ink.
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Flexible(
+        child: FittedBox(fit: BoxFit.scaleDown, child: LoadingLogo(key: const ValueKey('pane-logo'), width: width, color: color, turning: false)),
+      );
 }
 
 /// Dial-Up's list beside a pane in the era's raised window border, two rings of light and shade round all of it, the

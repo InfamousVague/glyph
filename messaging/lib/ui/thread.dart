@@ -4,8 +4,9 @@ import 'dart:convert' show utf8;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -14,6 +15,7 @@ import '../art/app_icon.dart';
 import '../app_state.dart';
 import '../mentions.dart';
 import '../l10n/words.dart' show ownDirection;
+import 'circles/blend_invite.dart' show BlendLinkCard, blendLinkIn, blendLinkLabel, openBlendInvite;
 import '../desktop/platform.dart' show MacPlatform;
 import '../art/lucide.g.dart';
 import '../art/pixel_emoji.dart';
@@ -65,6 +67,9 @@ import '../friends/buddies.dart';
 import '../net/net.dart' show Net;
 import '../souls/souls_send.dart' show SoulsCard;
 import 'souls_send.dart';
+import '../wallet/pay_card.dart' show WalletPayment, WalletRequest, walletCardLike;
+import 'wallet/wallet_cards.dart';
+import 'wallet/wallet_panel.dart';
 import '../me/me.dart' show Me;
 import 'encryption.dart';
 import 'message_popover.dart';
@@ -82,6 +87,7 @@ import 'schedule_ui.dart';
 import '../scheduled.dart' show ScheduleTarget;
 import 'translated_card.dart';
 import 'paste_images.dart';
+import '../analytics/analytics.dart';
 
 /// One conversation: its messages oldest at the top, newest by the composer.
 class ThreadScreen extends StatefulWidget {
@@ -595,6 +601,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final to = _people.map((p) => p.address).toList();
     if (to.isEmpty) return;
     final files = List<String>.of(_attachments);
+    Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'thread', 'files': files.length});
     final pending = body.isEmpty && files.isEmpty ? null : _showPending(body, files: files);
     setState(() => _sending = true);
     HapticFeedback.lightImpact();
@@ -760,6 +767,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// back into a reaction (lib/reactions.dart).
   Future<void> _react(Message m, String emoji) async {
     final mine = (_folded.reactions[m.key] ?? const <Reaction>[]).any((r) => r.by.isEmpty && r.emoji == emoji);
+    Analytics.instance.capture(UsageEvent.reactionAdded, {'chat': 'thread', 'on': !mine});
     HapticFeedback.lightImpact();
     if (!mine) Sounds.instance.play(UiSound.reaction);
     try {
@@ -1031,7 +1039,55 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (room && Sms.can('sendPictures')) Choice('Photos', Lucide.image, _attach),
       if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles, hint: 'Sealed, as your messages are'),
       Choice('Send souls', Lucide.flame, _sendSouls, hint: 'A thank-you from your souls to theirs'),
+      // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
+      if (_walletFriend case final friend?) ...walletChoices(context, friend),
     ]);
+  }
+
+  /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart; Matt, 2026-11-28:
+  /// "the ability to send crypto between friends within the app"): the one souls can be sent to ([_soulsFriend]),
+  /// with the way words are sent into this conversation.
+  WalletFriend? get _walletFriend {
+    final b = _soulsFriend;
+    if (b == null) return null;
+    final address = _people.first.address;
+    return (
+      id: b.id,
+      name: b.shown,
+      address: address,
+      write: (words) async {
+        final sent = await Friends.instance.sendText(address, words);
+        if (mounted) unawaited(_load());
+        return sent;
+      },
+    );
+  }
+
+  /// Opens the wallet's panel (lib/ui/wallet/wallet_panel.dart) with what has gone back and forth in this chat: its
+  /// payment and request cards, and which requests a payment answered.
+  void _openWallet() {
+    final friend = _walletFriend;
+    if (friend == null) return;
+    final msgs = _messages ?? const <Message>[];
+    final payments = <ChatPayment>[];
+    final requests = <ChatRequest>[];
+    for (var i = 0; i < msgs.length; i++) {
+      final m = msgs[i];
+      if (m.notice != null || !walletCardLike(m.body)) continue;
+      final paid = WalletPayment.of(m.body);
+      if (paid != null) payments.add((card: paid, mine: m.outgoing));
+      final asked = WalletRequest.of(m.body);
+      if (asked != null) requests.add((card: asked, mine: m.outgoing, paid: msgs.take(i).any((o) => o.outgoing != m.outgoing && WalletPayment.of(o.body)?.request == asked.id)));
+    }
+    unawaited(showWalletPanel(context, friend, payments: payments, requests: requests));
+  }
+
+  /// [m] as one of the Wallet plugin's cards, where it is one in a chat with a friend ([_walletFriend]); null for every
+  /// other message. Asked of its first words before anything else, so a message that is none costs a glance.
+  Widget? _walletCard(Message m, List<Message> msgs, int i, {double maxWidth = 320, Widget Function(String words)? line}) {
+    if (!walletCardLike(m.body)) return null;
+    final friend = _walletFriend;
+    return friend == null ? null : walletCardFor(context, m, friend, msgs, i, maxWidth: maxWidth, onLongPress: () => _messageMenu(m), line: line);
   }
 
   /// Any files, for a friend by username (the hangout's own picker: lib/files/file_platform.dart).
@@ -1051,6 +1107,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// are (lib/friends/file_card.dart; Matt, 2026-11-25: "also allow sending pictures and attachements to ghost
   /// users"). Throws with the reason where they did not go.
   Future<void> _sendFilesToFriend(String address, List<String> picks) async {
+    Analytics.instance.capture(UsageEvent.fileShared, {'chat': 'friend', 'count': picks.length});
     // The files are kept on this device's relay, and a friend who lives on another asks their own for them.
     final friend = _soulsFriend;
     if (friend != null && Buddies.instance.elsewhere(friend)) throw _NotSent('${friend.shown} is on another relay. Pictures and files can only be sent to friends on yours for now');
@@ -1092,6 +1149,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return GestureDetector(
       key: ValueKey('file-card-${m.key}'),
       onLongPress: () => _messageMenu(m),
+      onSecondaryTap: () => _messageMenu(m),
       child: SpaceChatFiles(
         channel: FileCard.channelOf(card.seed),
         message: HangoutMessage(id: m.key, from: m.outgoing ? 'me' : m.address, name: '', text: '', at: m.date.millisecondsSinceEpoch, files: card.files),
@@ -1445,6 +1503,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
         return items;
       }
+      // The Wallet plugin's cards (an ask, an address, a payment), on the side of whoever sent
+      // (lib/ui/wallet/wallet_cards.dart).
+      final coins = _walletCard(m, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8);
+      if (coins != null) {
+        items.add(Padding(
+          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          child: Align(alignment: m.outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: coins),
+        ));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        return items;
+      }
       if (_isLine(m)) {
         // A text that carried an encryption key, or a chat background: a line saying so, where its letters would
         // have been a bubble.
@@ -1567,6 +1636,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final souls = _soulsCardOf(m);
       if (souls != null) {
         items.add(_soulsCard(souls, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m))));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+        continue;
+      }
+      // The Wallet plugin's cards, as the room's speaker says them (lib/ui/wallet/wallet_cards.dart).
+      final coins = _walletCard(m, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m)));
+      if (coins != null) {
+        items.add(coins);
         if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
         continue;
       }
@@ -1967,6 +2043,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               },
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: canSend ? _saveEdit : null) : null,
               onSendMenu: editing ? null : _sendMenu,
+              // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
+              extra: [
+                if (!editing && _walletFriend != null && walletOn(context))
+                  IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: t.lenOf('2.25rem'), color: t.color('app-ink-2'), onPressed: _openWallet),
+              ],
             );
             return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               EmojiSuggestions(suggester: _shortcodes),
@@ -2133,6 +2214,7 @@ class _Notice extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onLongPress: onLongPress,
+      onSecondaryTap: onLongPress,
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: t.space(2)),
         child: Center(
@@ -2348,17 +2430,18 @@ class _Bubble extends StatelessWidget {
     // Where the bubble is on the screen goes with the long press, so what it brings up sits beside the bubble.
     final held = bubble;
     bubble = Builder(
-      builder: (at) => GestureDetector(
-        onLongPress: () {
+      builder: (at) {
+        void menu() {
           final box = at.findRenderObject();
           // Measured against the pane the conversation is in, which is where what it brings up is drawn: beside
           // the list (lib/ui/shell.dart) that is not the whole window.
           final pane = Navigator.of(at).context.findRenderObject();
           if (box is RenderBox && box.hasSize) onLongPress(box.localToGlobal(Offset.zero, ancestor: pane) & box.size);
-        },
-        onTap: ink0 ? onReveal : onTapFailed,
-        child: held,
-      ),
+        }
+
+        // A mouse's other button on it is the long press (a computer's window, a phone with a mouse).
+        return GestureDetector(onLongPress: menu, onSecondaryTap: menu, onTap: ink0 ? onReveal : onTapFailed, child: held);
+      },
     );
     if (sent.bubble != null && sent.bubble != BubbleEffect.invisibleInk) {
       bubble = BubbleEntrance(effect: sent.bubble!, play: playEntrance, child: bubble);
@@ -2549,6 +2632,13 @@ class _Pill extends StatelessWidget {
 }
 
 /// A message's picture, read from the phone by its part's [id]; a tap opens it over the whole screen ([_Viewer]).
+///
+/// It keeps the room it was last drawn in (GMFB-73, @kevin, Android 0.12.47: "When an image is present on mobile
+/// scrolling down seems to loop or jitter"). A picture scrolled away is let go and read again when scrolled back to
+/// (Sms.part keeps the last forty), and coming back it was a grey square, then nothing at all while its bytes were
+/// made into a picture, then its own shape: three heights in a list that holds its place from the foot, so everything
+/// above it jumped each time. Now the square is the picture's own shape from the first frame, and stays until the
+/// picture is drawn.
 class _Picture extends StatelessWidget {
   const _Picture({required this.id, required this.radius, required this.maxWidth, this.onTap, this.otherwise});
   final int id;
@@ -2562,16 +2652,35 @@ class _Picture extends StatelessWidget {
   /// What a tap does in place of opening the picture: sending a message that failed again.
   final VoidCallback? onTap;
 
+  /// Each picture's shape as it was last drawn, by its part's id: how wide it was of the width it was given, and how
+  /// tall. The last few hundred, far more than a conversation shows at once.
+  static final _shapes = <int, ({double across, double tall})>{};
+  static const _shapesKept = 400;
+
+  static void _keepShape(int id, Size size, double maxWidth) {
+    if (maxWidth <= 0 || size.width <= 0 || size.height <= 0) return;
+    _shapes.remove(id);
+    _shapes[id] = (across: size.width / maxWidth, tall: size.height / maxWidth);
+    while (_shapes.length > _shapesKept) {
+      _shapes.remove(_shapes.keys.first);
+    }
+  }
+
+  /// The room a picture takes before it is drawn: its own, where it was drawn before; else a square.
+  Size get _room {
+    final shape = _shapes[id];
+    return shape == null ? Size(maxWidth * 0.7, maxWidth * 0.7) : Size(maxWidth * shape.across, maxWidth * shape.tall);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    Widget waiting() => Container(key: const ValueKey('picture-waiting'), width: _room.width, height: _room.height, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
     return FutureBuilder<Uint8List?>(
       future: Sms.instance.part(id),
       builder: (context, snap) {
         final bytes = snap.data;
-        if (bytes == null) {
-          return Container(width: maxWidth * 0.7, height: maxWidth * 0.7, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
-        }
+        if (bytes == null) return waiting();
         return GestureDetector(
           onTap: onTap ?? () => Navigator.of(context).push(PageRouteBuilder<void>(
             opaque: false,
@@ -2587,8 +2696,18 @@ class _Picture extends StatelessWidget {
               // One that cannot be drawn is its file's row, which opens, saves and shares it ([otherwise]; its own
               // press wins over this one's); with none given it keeps its place as the grey of one coming: it drew as
               // nothing at all, and a picture message showed only its "Delivered".
-              child: Image.memory(bytes, fit: BoxFit.cover, cacheWidth: (maxWidth * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true,
-                  errorBuilder: (context, _, _) => otherwise ?? Container(width: maxWidth * 0.7, height: maxWidth * 0.7, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius))),
+              child: Image.memory(
+                bytes,
+                fit: BoxFit.cover,
+                cacheWidth: (maxWidth * MediaQuery.devicePixelRatioOf(context)).round(),
+                gaplessPlayback: true,
+                // Until its first frame is made an image has no size at all: the room it will take stands for it.
+                frameBuilder: (context, child, frame, _) {
+                  if (frame == null) return waiting();
+                  return _Sized(onSize: (size) => _keepShape(id, size, maxWidth), child: child);
+                },
+                errorBuilder: (context, _, _) => otherwise ?? Container(width: maxWidth * 0.7, height: maxWidth * 0.7, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius)),
+              ),
             ),
           ),
         );
@@ -2596,6 +2715,36 @@ class _Picture extends StatelessWidget {
     );
   }
 }
+
+/// Tells [onSize] how large [child] was laid out, each time that changes.
+class _Sized extends SingleChildRenderObjectWidget {
+  const _Sized({required this.onSize, super.child});
+  final ValueChanged<Size> onSize;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSized(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSized renderObject) => renderObject.onSize = onSize;
+}
+
+class _RenderSized extends RenderProxyBox {
+  _RenderSized(this.onSize);
+  ValueChanged<Size> onSize;
+  Size? _told;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (size == _told) return;
+    _told = size;
+    onSize(size);
+  }
+}
+
+/// A conversation's picture by itself, for a test.
+@visibleForTesting
+Widget threadPictureForTest({required int id, required double maxWidth}) => _Picture(id: id, radius: BorderRadius.zero, maxWidth: maxWidth);
 
 /// A sticker in the conversation: its picture as it is, clear round its edge.
 class _Sticker extends StatelessWidget {
@@ -2767,6 +2916,9 @@ class _LinkedTextState extends State<LinkedText> {
   }
 
   Future<void> _open(String address) async {
+    // A blend's invite: which circle to bring in is asked here, in the app (lib/ui/circles/blend_invite.dart), where
+    // the system would have taken the link to a browser.
+    if (blendLinkIn(address) != null && openBlendInvite(context, address)) return;
     var opened = false;
     try {
       opened = await Sms.instance.openLink(address);
@@ -2876,12 +3028,15 @@ class _LinkedTextState extends State<LinkedText> {
       } else if ((mark != null && !code) || r.link >= 0) {
         // A link as written, or the words of a [words](address) one.
         final i = r.link >= 0 ? r.link : mark!.$4;
+        // A blend's invite written out whole is some two hundred letters: what it is an invite into stands for them (its
+        // card under the words has the rest).
+        final invite = r.link < 0 && a == _links[i].start && b == _links[i].end ? blendLinkLabel(_links[i].address) : null;
         spans.add(TextSpan(
-          text: words,
+          text: invite ?? words,
           style: (style ?? const TextStyle()).merge(TextStyle(decoration: TextDecoration.underline, decorationColor: ink)),
           recognizer: _taps[i],
           mouseCursor: SystemMouseCursors.click,
-          semanticsLabel: r.link >= 0 ? 'Link: $words, ${_links[i].address}' : 'Link: $words',
+          semanticsLabel: r.link >= 0 ? 'Link: $words, ${_links[i].address}' : 'Link: ${invite ?? words}',
         ));
       } else {
         spans.add(TextSpan(text: words, style: style));
@@ -2895,6 +3050,15 @@ class _LinkedTextState extends State<LinkedText> {
 
   @override
   Widget build(BuildContext context) {
+    final words = _words(context);
+    // A blend's invite among the words: its card under them, with the way to bring a circle in.
+    final invite = _links.map((l) => blendLinkIn(l.address)).whereType<String>().firstOrNull;
+    if (invite == null) return words;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [words, BlendLinkCard(link: invite)]);
+  }
+
+  /// The words themselves, with their links, mentions and formatting.
+  Widget _words(BuildContext context) {
     final text = widget.text;
     // Links and mentions in the order they come in the words (none over another: a link in a mention was left out).
     final marks = <(int, int, bool, int)>[

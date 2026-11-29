@@ -1,4 +1,4 @@
-import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, slowModeLabel, slowModeLeft;
+import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 import 'dart:math' as math;
@@ -38,9 +38,11 @@ import '../app_state.dart';
 import '../backgrounds.dart';
 import '../sms.dart' show Person;
 import 'circles/circle_face.dart' show SpaceKindBadge, TitleBarMark, spaceKindIcon;
+import 'circles/blend_ui.dart' show BlendBadge, BlendCircleHeading, BlendOutFoot, BlendWritingAs, CircleTagChip, blendPeopleByCircle, shownTag, withBlendStrip;
+import '../circles/blend.dart' show BlendTag;
 import '../reactions.dart' show reactionChoices;
 import 'reaction_stickers.dart' show ReactionPickRow, ReactionStickers;
-import 'circles/circle_welcome.dart' show CircleSystemLine, CircleWelcomeCard, ReadOnlyAdminLine, ReadOnlyFoot;
+import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
 import 'circles/new_circle.dart' show circleHueInk;
 import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'drawer_head.dart';
@@ -89,6 +91,7 @@ import 'thread.dart' show LinkedText;
 import 'schedule_ui.dart';
 import '../scheduled.dart' show ScheduleTarget;
 import '../l10n/words.dart';
+import '../analytics/analytics.dart';
 
 /// A hangout: its chat, who is in it, and its call (Matt, 2026-11-15: "add a chat to hangouts so the whole group can
 /// send messages to the hangout as well as voice and video"; roles: "Implement a permissions system similar to
@@ -205,28 +208,43 @@ class _HangoutScreenState extends State<HangoutScreen> {
     final c = widget.channel;
     final line = spaceHeaderLine(c, room);
     final edit = room != null && room.canManage ? () => editSpaceAbout(context, room) : null;
+    final VoidCallback? menu = c.circle == null ? () => showHangoutMenu(context, c) : null;
     final live = c.hasVoice && Voice.instance.inChannel(c).isNotEmpty;
+    // A blend wears its mark, three circles of light, in place of its kind's (lib/ui/circles/blend_ui.dart): once
+    // another circle is in it, not while it is only opened to blend.
+    final blend = (room?.channel.blend ?? c.blend) && Circles.instance.blends.blended(c.seed);
+    // Who shares it, in a strip under the header that is always there (the header's line gives way to the description
+    // and to who is in voice), and the way to the blend's drawer.
+    final under = withBlendStrip(room?.channel ?? c, body);
     return GhostPage(
       title: c.name,
       actions: actions,
       // Dial-Up draws its own title bar and leaves titleWidget out: the line and the mark go there instead.
       subtitle: line,
       onTitle: edit,
-      titleLeading: TitleBarMark(icon: spaceKindIcon(c.kind), child: SpaceKindBadge(kind: c.kind, size: 18, live: live)),
-      titleWidget: GlacierPressable(
-        onPressed: edit,
-        builder: (context, state) => Row(children: [
-          SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
-          SizedBox(width: t.space(2)),
-          Expanded(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-              Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ]),
-          ),
-        ]),
+      titleLeading: TitleBarMark(icon: spaceKindIcon(c.kind), child: blend ? BlendBadge(size: 18, live: live) : SpaceKindBadge(kind: c.kind, size: 18, live: live)),
+      // Held, or pressed with a mouse's other button, a space of one's own brings up its menu, as its row in the list
+      // does and as a conversation's name does its own (lib/ui/thread.dart). A circle's space has its menu in the
+      // circle's list, which knows its place there.
+      titleWidget: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: menu,
+        onSecondaryTap: menu,
+        child: GlacierPressable(
+          onPressed: edit,
+          builder: (context, state) => Row(children: [
+            if (blend) BlendBadge(size: t.lenOf('2.1rem'), live: live) else SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
+            SizedBox(width: t.space(2)),
+            Expanded(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+              ]),
+            ),
+          ]),
+        ),
       ),
-      body: body,
+      body: under,
     );
   }
 
@@ -292,12 +310,15 @@ class _HangoutScreenState extends State<HangoutScreen> {
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Padding(
                       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(1)),
-                      child: Text('Waiting for the circle\'s new key. What you write goes once it arrives.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                      child: Text(room.channel.blend ? 'Waiting for the blend\'s key. What you write goes once it arrives.' : 'Waiting for the circle\'s new key. What you write goes once it arrives.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                     ),
                     Expanded(child: HangoutChat(room: room, bottom: bottom)),
                   ])
                 : HangoutChat(room: room, bottom: bottom);
         final chat = chatOver(bottom);
+        // A blend this device's circle is no longer in (lib/circles/blends.dart outOf): what was said while it was, and
+        // why nothing more comes, in the composer's place; no call to come into, where it would hear nobody.
+        if (room != null && room.outOfBlend) return _page(room, actions: [_membersButton(context, room)], body: chat);
         // A texting or Files space has no call: no Join, no one "in voice", just its chat (SpaceKind). So has every
         // space in a browser, which has no calls yet (Sms.callsHere).
         if (s == null && (!widget.channel.hasVoice || !Sms.callsHere)) {
@@ -918,6 +939,15 @@ class _HangoutChatState extends State<HangoutChat> {
     _text.clear();
   }
 
+  /// Whom this person has waved to here, by id, since the chat was opened: Wave is offered once for each.
+  final Set<String> _waved = {};
+
+  /// Wave beside a newcomer's line in the circle's greeting space: sends them a welcome (circle_welcome.dart).
+  void _wave(CircleSystemNote note) {
+    if (_slowLeft > Duration.zero) return;
+    if (widget.room.send(waveWords(note))) setState(() => _waved.add(note.id));
+  }
+
   /// Send: saves the message being edited, else sends the files picked with the words, else the words alone. Nothing
   /// goes while slow mode's wait is still running; the box is cleared only once the room has taken it.
   void _send() {
@@ -945,6 +975,7 @@ class _HangoutChatState extends State<HangoutChat> {
       return;
     }
     if (room.send(_text.text, mentions: _text.mentions, reply: _replying)) {
+      Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'space', 'reply': _replying != null});
       _text.clear();
       if (_replying != null) setState(() => _replying = null);
     }
@@ -1251,9 +1282,17 @@ class _HangoutChatState extends State<HangoutChat> {
   Widget _chatRoom(HangoutRoom room) {
     final c = DialupColors.of(context.tokens);
     final people = _people(room);
-    final entries = <({int at, HangoutMessage? m, ({int at, String id, bool came})? e})>[
-      for (final m in room.timeline) (at: m.at, m: m, e: null),
-      for (final e in _comings) (at: e.at, m: null, e: e),
+    final inCircle = (widget.circles ?? Circles.instance).circleOf(room.channel);
+    final greetIn = inCircle != null && inCircle.manifest.greetSpace == room.channel.seed ? inCircle : null;
+    final entries = <({int at, HangoutMessage? m, ({int at, String id, bool came})? e, CircleSystemNote? n})>[
+      for (final m in room.timeline) (at: m.at, m: m, e: null, n: null),
+      for (final e in _comings) (at: e.at, m: null, e: e, n: null),
+      // A blend's circles coming and going, said by Host as people's are (lib/circles/blends.dart notesIn).
+      if (room.channel.blend)
+        for (final n in (widget.circles ?? Circles.instance).blends.notesIn(room.channel.seed)) (at: n.at, m: null, e: null, n: n),
+      // A newcomer to the circle, in its greeting space (lib/circles/welcome.dart greetSpace).
+      if (greetIn != null)
+        for (final n in (widget.circles ?? Circles.instance).greetingsIn(greetIn)) (at: n.at, m: null, e: null, n: n),
     ]..sort((a, b) => a.at.compareTo(b.at));
     final list = entries.reversed.toList();
     final going = room.outgoing.reversed.toList();
@@ -1301,8 +1340,10 @@ class _HangoutChatState extends State<HangoutChat> {
           final newer = i > 0 ? list[i - 1] : null;
           final newDay = older == null || !sameDay(older.at, x.at);
           final Widget line;
-          final e = x.e, m = x.m;
-          if (e != null) {
+          final e = x.e, m = x.m, note = x.n;
+          if (note != null) {
+            line = HostLine(note.kind == SystemNoteKind.joined ? greetWords(note) : '${note.line}.');
+          } else if (e != null) {
             line = HostLine('${lineName(_nameOf(e.id))} has ${e.came ? 'entered' : 'left'} the room.');
           } else {
             final mine = m!.from == room.me;
@@ -1356,7 +1397,7 @@ class _HangoutChatState extends State<HangoutChat> {
           color: c.chrome,
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(child: transcript),
-            SizedBox(width: 200, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(0, 4, 6, 4), child: _DialupPeople(people: people, panel: true))),
+            SizedBox(width: 200, child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(0, 4, 6, 4), child: _DialupPeople(people: people, panel: true, onPerson: (p) => _openPerson(p.me ? widget.room.me : p.id)))),
           ]),
         );
       }
@@ -1364,7 +1405,7 @@ class _HangoutChatState extends State<HangoutChat> {
         color: c.chrome,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _DialupPeopleStrip(people: people, open: _peopleOpen, onToggle: () => setState(() => _peopleOpen = !_peopleOpen)),
-          if (_peopleOpen) Padding(padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 2), child: SizedBox(height: math.min(people.length, 4) * 44.0 + 8, child: _DialupPeople(people: people))),
+          if (_peopleOpen) Padding(padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 2), child: SizedBox(height: math.min(people.length, 4) * 44.0 + 8, child: _DialupPeople(people: people, onPerson: (p) => _openPerson(p.me ? widget.room.me : p.id)))),
           Expanded(child: transcript),
         ]),
       );
@@ -1385,13 +1426,18 @@ class _HangoutChatState extends State<HangoutChat> {
         // among its messages (Matt, 2026-11-20; lib/circles/welcome.dart): newest first, as the list runs.
         final welcome = circle != null && circle.manifest.welcomeSpace == room.channel.seed;
         final system = circle != null && circle.manifest.systemSpace == room.channel.seed;
+        // Its greeting space has a line for each newcomer, asking whoever reads it to say hello (Matt, 2026-11-29).
+        final greet = circle != null && circle.manifest.greetSpace == room.channel.seed;
         // A thread's replies are in its page, not here (GMFB-36).
         final threads = room.threads;
+        // A blend's chat is told of its circles coming and going the same way (lib/circles/blends.dart notesIn).
+        final blendNotes = room.channel.blend ? circles.blends.notesIn(room.channel.seed) : const <CircleSystemNote>[];
         final list = <Object>[
           ...room.timeline,
-          if (system) ...circles.systemNotesIn(circle),
+          if (system) ...circles.systemNotesIn(circle) else if (greet) ...circles.greetingsIn(circle),
+          ...blendNotes,
         ];
-        if (system) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
+        if (system || greet || blendNotes.isNotEmpty) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
         final rows = [...list.reversed, if (welcome) _welcomeRow];
         // Messages with files on their way, newest at the foot, under everything sent.
         final going = room.outgoing.reversed.toList();
@@ -1459,7 +1505,12 @@ class _HangoutChatState extends State<HangoutChat> {
                         final at = DateTime.fromMillisecondsSinceEpoch(row.at);
                         final prev = i == rows.length - 1 ? null : rows[i + 1];
                         final newDay = prev == null || !_sameDay(_atOf(prev), row.at);
-                        final line = CircleSystemLine(note: row);
+                        // Wave while they are new (Circles.joinNews): the general chat greets by itself now, so its lines
+                        // go back to everyone who came in since this device did, and a welcome weeks late is no welcome.
+                        final fresh = DateTime.now().millisecondsSinceEpoch - row.at < Circles.joinNews.inMilliseconds;
+                        final Widget line = greet && row.kind == SystemNoteKind.joined
+                            ? CircleGreetLine(note: row, onWave: fresh && mayWrite && !_waved.contains(row.id) && circles.mayPostIn(room.channel, room.me) ? () => _wave(row) : null)
+                            : CircleSystemLine(note: row);
                         if (!newDay) return line;
                         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           DayTurn(dayHeading(at)),
@@ -1526,7 +1577,10 @@ class _HangoutChatState extends State<HangoutChat> {
               // typing in a space the chat and chatbar don't slide up above the keyboard"): the list above, being the rest
               // of the column, shrinks to make room and keeps its newest messages in view.
               padding: composerFootPadding(t, bottom: MediaQuery.viewInsetsOf(context).bottom > 0 ? MediaQuery.viewInsetsOf(context).bottom : widget.bottom + MediaQuery.paddingOf(context).bottom),
-              child: mayWrite
+              child: room.outOfBlend
+                  // Its circle taken out of the blend: said in the box's place (lib/ui/circles/blend_ui.dart).
+                  ? BlendOutFoot(channel: room.channel, circles: widget.circles)
+                  : mayWrite
                   ? Builder(builder: (context) {
                       if (_recording != null) return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
                       // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart): files,
@@ -1585,6 +1639,8 @@ class _HangoutChatState extends State<HangoutChat> {
                         EmojiSuggestions(suggester: _shortcodes),
                         if (_editing != null) _EditingBar(words: _editing!.text, onClose: _stopEditing),
                         if (_replying != null && _editing == null) _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying),
+                        // In more than one of a blend's circles: which is written as, and a press to change it.
+                        if (_editing == null && room.channel.blend) BlendWritingAs(room: room, circles: widget.circles),
                         if (slow > 0 && _editing == null) _SlowModeLine(seconds: slow, left: left),
                         if (readOnly && _editing == null) const ReadOnlyAdminLine(),
                         if (_picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: (p) => setState(() => _picked.remove(p))),
@@ -1778,9 +1834,13 @@ class _DialupPeopleStrip extends StatelessWidget {
 /// filled while they talk (from the call's levels, as the faces ripple with them elsewhere). [panel] puts the count
 /// over it, for the wide window where it stands beside the transcript.
 class _DialupPeople extends StatelessWidget {
-  const _DialupPeople({required this.people, this.panel = false});
+  const _DialupPeople({required this.people, this.panel = false, this.onPerson});
   final List<_Here> people;
   final bool panel;
+
+  /// A name pressed, held, or pressed with a mouse's other button: their profile card and what can be done with them
+  /// here, as their name in the transcript opens it.
+  final ValueChanged<_Here>? onPerson;
 
   @override
   Widget build(BuildContext context) {
@@ -1793,34 +1853,37 @@ class _DialupPeople extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 4),
             children: [
               for (final p in people)
-                Semantics(
-                  label: '${p.name}${p.voice ? ', in voice' : ''}',
-                  excludeSemantics: true,
-                  child: SizedBox(
-                    height: 44,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Row(children: [
-                        SizedBox(
-                          width: 18,
-                          child: p.voice
-                              ? VoiceRipples(
-                                  level: loud[p.me ? 'me' : p.id] ?? 0,
-                                  reach: 8,
-                                  builder: (context, _) => CustomPaint(size: const Size(16, 14), painter: _Speaker(color: c.ink, talking: (loud[p.me ? 'me' : p.id] ?? 0) > RippleAvatar.talking)),
-                                )
-                              : null,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            lineName(p.name),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: pageText(t, lineSize(context), weight: p.me ? 'bold' : 'regular', color: p.me ? c.nameMine : c.ink),
+                GlacierPressable(
+                  onPressed: onPerson == null ? null : () => onPerson!(p),
+                  onLongPress: onPerson == null ? null : () => onPerson!(p),
+                  semanticLabel: '${p.name}${p.voice ? ', in voice' : ''}',
+                  builder: (context, _) => ExcludeSemantics(
+                    child: SizedBox(
+                      height: 44,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(children: [
+                          SizedBox(
+                            width: 18,
+                            child: p.voice
+                                ? VoiceRipples(
+                                    level: loud[p.me ? 'me' : p.id] ?? 0,
+                                    reach: 8,
+                                    builder: (context, _) => CustomPaint(size: const Size(16, 14), painter: _Speaker(color: c.ink, talking: (loud[p.me ? 'me' : p.id] ?? 0) > RippleAvatar.talking)),
+                                  )
+                                : null,
                           ),
-                        ),
-                      ]),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              lineName(p.name),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: pageText(t, lineSize(context), weight: p.me ? 'bold' : 'regular', color: p.me ? c.nameMine : c.ink),
+                            ),
+                          ),
+                        ]),
+                      ),
                     ),
                   ),
                 ),
@@ -2080,8 +2143,13 @@ class _Message extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(child: _toPerson(Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: spaceNameInk(t, room, m.from) ?? t.color('app-accent'))))),
                 VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: 12),
+                // In a blend, the circle they write from (lib/circles/blend.dart).
+                if (_tag case final tag?) ...[SizedBox(width: t.space(1)), CircleTagChip(tag: tag, small: true)],
               ]),
             ),
+          // Your own run in a blend says your circle too, over its first bubble.
+          if (first && mine && _tag != null)
+            Padding(padding: EdgeInsetsDirectional.only(end: t.space(1), bottom: 2), child: CircleTagChip(tag: _tag!, small: true)),
           Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
             // Their face by the run's last bubble, as in a group of texts.
             if (!mine) ...[
@@ -2103,6 +2171,9 @@ class _Message extends StatelessWidget {
 }
 
 extension on _Message {
+  /// The circle its writer wrote from, in a blend, as the blend's list names it; null elsewhere.
+  BlendTag? get _tag => room.channel.blend ? shownTag(room.channel.seed, message.circle ?? room.blendTags[message.from]) : null;
+
   /// The words, with their links and mentions pressable; a translation's as they are (the mentions are counted in the
   /// words as they came).
   Widget _words(Tokens t, ShownView? shown, TextStyle style, Color ink) {
@@ -2141,7 +2212,11 @@ extension on _Message {
       first: first,
       face: (size) => SpaceFace(room: room, id: m.from, name: name, size: size),
       nameInk: spaceNameInk(t, room, m.from),
-      badge: (size) => VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: size),
+      badge: (size) => Row(mainAxisSize: MainAxisSize.min, children: [
+        VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: size),
+        // In a blend, the circle they write from (lib/circles/blend.dart).
+        if (_tag case final tag?) ...[SizedBox(width: t.space(2)), CircleTagChip(tag: tag, small: true)],
+      ]),
       mentionsMe: mentionsMe,
       onMenu: menu,
       onPerson: onPerson == null ? null : () => onPerson!(m.from),
@@ -2255,6 +2330,14 @@ class SpaceMembers extends StatelessWidget {
           for (final role in r.ranked)
             if ([for (final id in byRole[role.id] ?? const <String>[]) if (!r.isOwner(id)) id] case final ids when ids.isNotEmpty) (role.name, role, ids..sort(byOrder)),
         ];
+        // A blend's people by the circle each is in it from (Matt, 2026-11-29; lib/ui/circles/blend_ui.dart): whose they
+        // are says more there than a role in a circle the reader may not be in.
+        final sections = <(Widget, List<String>)>[
+          if (room.channel.blend && Circles.instance.blends.blended(room.channel.seed))
+            for (final g in blendPeopleByCircle(room, byRole.values.expand((l) => l), mine: spaceCircleMembers(room).toSet())) (BlendCircleHeading(tag: g.tag, count: g.ids.length), g.ids..sort(byOrder))
+          else
+            for (final (heading, _, ids) in groups) (DrawerHeading('$heading · ${ids.length}'), ids),
+        ];
         // The count line and the headings on the drawer's gutter, where its head and Add people start.
         return ListView(
           shrinkWrap: shrinkWrap,
@@ -2264,8 +2347,8 @@ class SpaceMembers extends StatelessWidget {
               padding: EdgeInsets.only(bottom: t.space(3)),
               child: Text('$total member${total == 1 ? '' : 's'} · $here here now', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             ),
-            for (final (heading, role, ids) in groups) ...[
-              DrawerHeading('$heading · ${ids.length}'),
+            for (final (heading, ids) in sections) ...[
+              heading,
               PaneSection(
                 children: [
                   for (final id in ids)
@@ -2282,9 +2365,10 @@ class SpaceMembers extends StatelessWidget {
                       labelAfter: VerifiedBadge(id: id, username: room.usernames[id], me: id == room.me, size: 14),
                       // In voice, and what they show the call (GMFB-66).
                       hint: Text(inVoice.contains(id) ? switch (Voice.instance.pictureOf(room.channel, id == room.me ? 'me' : id)) { (camera: _, screen: true) => 'In voice · sharing a screen', (camera: true, screen: _) => 'In voice · camera on', _ => 'In voice' } : (room.present.containsKey(id) ? 'Here now' : 'Away')),
-                      labelColor: roleInk(t, role),
+                      labelColor: roleInk(t, r.roleOf(id)),
                       // Their profile card (Matt, 2026-11-19: "Clicking on a users profile picture or name should open the profile
                       // drawer as well"), with Change role where this device may.
+                      pressIsMenu: true,
                       onPress: () => showProfile(context, ProfileSubject.ghost(id: id, name: _nameOf(room, id), room: room), more: [
                         if (room.canManage && r.outranks(room.me, id)) Choice('Change role', Lucide.shieldCheck, () => pickRole(context, room, id, _nameOf(room, id))),
                       ]),
@@ -2351,6 +2435,8 @@ String spaceHeaderLine(VoiceChannel c, HangoutRoom? room) {
   if (about != null) return about.replaceAll(RegExp(r'\s+'), ' ');
   final here = room?.present.length ?? 0;
   if (c.hasVoice && here > 0) return '$here here';
+  // A blend says so; its circles are in the strip under the header (lib/ui/circles/blend_ui.dart BlendStrip).
+  if ((room?.channel.blend ?? c.blend) && Circles.instance.blends.blended(c.seed)) return 'Blend · ${c.kind.label}';
   return c.kind.label;
 }
 

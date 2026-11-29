@@ -68,12 +68,16 @@ LucideIcon noteIcon(String note) {
 final List<(List<String>, LucideIcon)> _noteIcons = [
   // Before the plainer words below: an open space is not any space, and a line of fixes names many things.
   (['open space'], Lucide.compass),
+  // Blends, spaces shared by several circles (Matt, 2026-11-29): a group of groups.
+  (['blend'], Lucide.group),
   // The look Runestone and its textures (Matt, 2026-11-27): a quest's scroll, as the look's own mark is.
   (['runestone'], Lucide.scrollText),
   // The looks and what each is drawn with (Matt, 2026-11-27: "add texture packs to all themes"): a palette, as making
   // a look of your own is marked. After Runestone's, so its own notes keep the scroll.
   (['textures', 'four looks'], Lucide.palette),
   (['ai model'], Lucide.wandSparkles),
+  // The Wallet plugin and what it holds (lib/wallet).
+  (['wallet', 'usdc'], LucideMore.wallet),
   (['language'], LucideMore.languages),
   (['fixes'], Lucide.listChecks),
   (['replies on'], LucideMore.reply),
@@ -94,6 +98,9 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['badge'], LucideMore.badgeCheck),
   // The docs at gogho.st/docs (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging").
   (['help and docs', 'gogho.st/docs'], Lucide.bookOpen),
+  // Another network's sign-in reaching the account's other devices (0.12.56, GMFB-69): a link, as linked accounts are.
+  // Before 'signed', which is a signed installer's.
+  (['sign-in', 'signed in on one'], Lucide.link),
   (['signed', 'publisher'], Lucide.shieldCheck),
   (['verified'], LucideMore.badgeCheck),
   (['slow mode'], Lucide.hourglass),

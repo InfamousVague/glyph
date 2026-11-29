@@ -209,6 +209,52 @@ void main() {
     await room.close();
   });
 
+  test('the general chat greets newcomers by itself; a circle\'s admins choose another space, or none', () {
+    // Matt, 2026-11-29, with the greeting space out for an hour: "I would like the general chat to show a system
+    // message when a user joins". It greeted nowhere until someone chose a space in the circle's settings.
+    CircleManifest of(List<CircleSpace> spaces, {Map<String, Object?> extra = const {}}) => CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Night Owls', spaces: spaces, extra: extra);
+    final lounge = CircleSpace(seed: 'c3' * 32, name: 'Lounge', order: 2);
+    final plain = of([news, general, lounge]);
+    expect(plain.greetSpace, general.seed, reason: 'nothing chosen: its general chat');
+    expect(of([news, CircleSpace(seed: 'd4' * 32, name: ' General ', kind: SpaceKind.text, order: 1)]).greetSpace, 'd4' * 32, reason: 'however it is written');
+    expect(of([news, lounge]).greetSpace, isNull, reason: 'no space called General: nowhere, until one is chosen');
+
+    // Chosen: that space. None: nowhere, and said so, where leaving it out would mean the general chat again.
+    expect(plain.next(extra: plain.withGreetSpace(lounge.seed)).greetSpace, lounge.seed);
+    final none = plain.next(extra: plain.withGreetSpace(null));
+    expect([none.greetSpace, none.extra['gr']], [null, greetNowhere]);
+    expect(none.spaces.any((s) => s.seed == none.extra['gr']), isFalse, reason: 'no space\'s seed, so 0.12.65, which greets only where `gr` names a space, greets nowhere too');
+    expect(of([news, general], extra: {'gr': 'ee' * 32}).greetSpace, general.seed, reason: 'the space chosen is gone: the general chat again');
+
+    // Not a general chat nobody could answer in, one that is a list of files, or one other circles read.
+    expect(of([news, general.copyWith(extra: {'rdo': true})]).greetSpace, isNull, reason: 'read-only');
+    expect(of([news, CircleSpace(seed: 'b2' * 32, name: 'General', kind: SpaceKind.files, order: 1)]).greetSpace, isNull, reason: 'a Files space');
+    expect(of([news, general.copyWith(extra: {'bg': {'x': 'aa' * 32}})]).greetSpace, isNull, reason: 'a blend');
+    final two = of([news, general.copyWith(extra: {'rdo': true}), CircleSpace(seed: 'f6' * 32, name: 'GENERAL', order: 3)]);
+    expect(two.greetSpace, 'f6' * 32, reason: 'the first that will do');
+  });
+
+  test('the greeting space: set by whoever may change the circle, and it asks for a welcome for each join heard since', () async {
+    final circles = Circles.instance;
+    expect(held().manifest.greetSpace, general.seed, reason: 'its general chat, before anything is chosen');
+    expect(await circles.setGreetSpace(held(), 'ff' * 32), isFalse, reason: 'not one of its spaces');
+    expect(await circles.setGreetSpace(held(), general.seed), isTrue);
+    expect(held().manifest.greetSpace, general.seed);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    circles.heardJoined(held(), admin.id, 'Maya Chen', now - const Duration(days: 1).inMilliseconds);
+    expect(circles.greetingsIn(held()), isEmpty, reason: 'a join from before this device came in is old news');
+    circles.heardJoined(held(), member.id, 'Sam Rivera', now + 1000);
+    circles.heardJoined(held(), member.id, 'Sam Rivera', now + 2000);
+    expect(circles.greetingsIn(held()).map((n) => n.name), ['Sam Rivera'], reason: 'each newcomer once');
+    await circles.grantAdmin(held(), member.id);
+    expect(circles.greetingsIn(held()).map((n) => n.kind), [SystemNoteKind.joined], reason: 'only joins');
+    expect(await circles.setGreetSpace(held(), null), isTrue);
+    expect(held().manifest.greetSpace, isNull);
+    // A member who can't change the circle can't set it.
+    circles.signerOverride = KeysSigner(NetKeys.generate());
+    expect(await circles.setGreetSpace(held(), general.seed), isFalse);
+  });
+
   test('the system space\'s notes: joins heard, removals and admins made or taken away', () async {
     final circles = Circles.instance;
     circles.noteSeen(held(), {member.id: 'Sam Rivera', admin.id: 'Maya Chen'});

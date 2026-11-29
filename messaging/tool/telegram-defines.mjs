@@ -23,10 +23,37 @@ function klipyDefine() {
   return [`--dart-define=KLIPY_APP_KEY=${m[1]}`];
 }
 
+// The app's WalletConnect project id (lib/wallet/wallet.dart: the Wallet plugin connects a person's own wallet over
+// WalletConnect's relay, which takes no connection without one), from ~/.config/ghostmessaging/walletconnect.env, one
+// line `WALLETCONNECT_PROJECT_ID=…`: 32 hex digits, made once at dashboard.reown.com. It is public where it is used
+// (every site that uses WalletConnect ships its own in its pages), but it is Matt's project and is kept out of the
+// repository as the others are. Without the file a release builds and the Wallet plugin says it can't connect a wallet.
+export const walletEnv = join(homedir(), '.config/ghostmessaging/walletconnect.env');
+function walletDefine() {
+  if (!existsSync(walletEnv)) return [];
+  const m = readFileSync(walletEnv, 'utf8').match(/^\s*WALLETCONNECT_PROJECT_ID\s*=\s*([0-9a-f]{32})\s*$/m);
+  if (!m) throw new Error(`${walletEnv} needs one line: WALLETCONNECT_PROJECT_ID=<32 hex digits>.`);
+  return [`--dart-define=WALLETCONNECT_PROJECT_ID=${m[1]}`];
+}
+
+// The PostHog project key usage events go to (lib/analytics/analytics.dart; Matt, 2026-11-29), from
+// ~/.config/ghostmessaging/posthog.env, one line `POSTHOG_KEY=phc_…`, from PostHog › Project settings. A project key
+// only sends events and is public in every app that uses it, but it is kept out of the repository as the others are.
+// Without the file a release builds with no usage events at all and no Settings › Share usage. Never printed.
+export const posthogEnv = join(homedir(), '.config/ghostmessaging/posthog.env');
+export function posthogDefine() {
+  if (!existsSync(posthogEnv)) return [];
+  const m = readFileSync(posthogEnv, 'utf8').match(/^\s*POSTHOG_KEY\s*=\s*(phc_[A-Za-z0-9]{20,100})\s*$/m);
+  if (!m) throw new Error(`${posthogEnv} needs one line: POSTHOG_KEY=phc_<the project key>.`);
+  return [`--dart-define=POSTHOG_KEY=${m[1]}`];
+}
+
 /** The `--dart-define`s, and a line saying which (without the values). */
 export function telegramDefines() {
-  const klipy = klipyDefine();
-  const andKlipy = klipy.length ? '; KLIPY previews on' : '; no KLIPY key';
+  const posthog = posthogDefine();
+  const wallet = [...walletDefine(), ...posthog];
+  const klipy = [...klipyDefine(), ...wallet];
+  const andKlipy = `${klipy.length > wallet.length ? '; KLIPY previews on' : '; no KLIPY key'}${wallet.length > posthog.length ? '; wallets connect' : '; no WalletConnect project id'}${posthog.length ? '; usage events on' : '; no PostHog key'}`;
   if (!existsSync(telegramEnv)) return { args: klipy, said: `  (no ${telegramEnv}: Telegram is off in this build${andKlipy})` };
   const kept = {};
   for (const line of readFileSync(telegramEnv, 'utf8').split('\n')) {

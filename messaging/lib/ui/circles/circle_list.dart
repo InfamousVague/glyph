@@ -35,6 +35,8 @@ import '../ripple_avatar.dart';
 import '../space_designs/space_design.dart' show callLevels;
 import '../spotify_panel.dart' show SongCover;
 import '../shell.dart';
+import '../../l10n/words.dart';
+import 'blend_ui.dart' show BlendBadge;
 import 'circle_face.dart';
 import 'circle_view.dart';
 import 'new_circle.dart' show circleHueInk;
@@ -296,7 +298,7 @@ class CircleSpaceList extends StatelessWidget {
           for (final s in g.spaces) ...[
             CircleSpaceTile(space: s, selected: s.seed == view.selected, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
             // Who is in its call, each a row under it.
-            if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s)),
+            if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
           ],
         ],
         if (view.spaces.isEmpty)
@@ -387,6 +389,8 @@ String talkingAlone(String name) => name == 'You' ? 'You\'re talking' : '$name i
 /// Their names are left out of a call's line where they are listed under the space, each with a face
 /// ([CircleVoicePeople]): there the line says how many.
 String? circleSpaceLine(CircleSpaceView s) {
+  // A blend this circle is no longer in (lib/circles/blends.dart outOf).
+  if (s.blendOut) return 'No longer shared with this circle'.t;
   if (s.live) {
     final names = s.inVoice.take(3).join(', ');
     if (s.inVoice.length == 1) return talkingAlone(names);
@@ -402,9 +406,12 @@ String? circleSpaceLine(CircleSpaceView s) {
 /// ([SpaceFace]), else their initials. While this device is in the call itself, whoever is talking has rings going
 /// out from their face and their name in the ink. A press opens the space, as a press on the space does.
 class CircleVoicePeople extends StatelessWidget {
-  const CircleVoicePeople({super.key, required this.space, required this.onPress});
+  const CircleVoicePeople({super.key, required this.space, required this.onPress, this.onLongPress});
   final CircleSpaceView space;
   final VoidCallback onPress;
+
+  /// Held, or pressed with a mouse's other button: the space's menu, as its row above has it.
+  final VoidCallback? onLongPress;
 
   /// At most this many are listed; the rest are counted in a last line.
   static const most = 12;
@@ -535,6 +542,8 @@ class CircleVoicePeople extends StatelessWidget {
     return GlacierPressable(
       key: ValueKey('circle-voice-${space.seed}'),
       onPressed: onPress,
+      // The space's menu from the people under it too, as from its own row.
+      onLongPress: onLongPress,
       semanticLabel: 'In ${space.name}${space.listening == null ? '' : ', a stage with ${space.listening} listening'}: ${space.inVoice.join(', ')}${space.music == null ? '' : ', and Spotify playing ${space.music!.song}'}',
       builder: (context, _) => levels == null ? rows(const {}) : ValueListenableBuilder<Map<String, double>>(valueListenable: levels, builder: (context, l, _) => rows(l)),
     );
@@ -568,7 +577,7 @@ class CircleSpaceTile extends StatelessWidget {
       key: ValueKey('circle-space-${space.seed}'),
       onPressed: onPress,
       onLongPress: onLongPress,
-      semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
+      semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.blend) 'blend', if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
       builder: (context, state) => Container(
         // A size nearer the conversations' rows (Matt, 2026-11-18: "The spaces should be a bit larger in the sidebar they
         // feel small compared to the rest of the app"): a larger mark, name and line, and more room round them.
@@ -580,7 +589,7 @@ class CircleSpaceTile extends StatelessWidget {
         ),
         child: Row(children: [
           // Dial-Up's chosen row is its navy highlight: the mark in the highlight's own ink, where its hue would sink.
-          if (highlit) SizedBox.square(dimension: mark, child: Center(child: AppIcon(space.icon, size: mark * 0.56, color: d.onHighlight, wash: false))) else SpaceKindBadge(kind: space.kind, live: space.live, size: mark),
+          if (highlit) SizedBox.square(dimension: mark, child: Center(child: AppIcon(space.icon, size: mark * 0.56, color: d.onHighlight, wash: false))) else if (space.blend) Opacity(opacity: space.blendOut ? 0.45 : 1, child: BlendBadge(live: space.live && !space.blendOut, size: mark)) else SpaceKindBadge(kind: space.kind, live: space.live, size: mark),
           SizedBox(width: t.space(3) + 2),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

@@ -25,6 +25,71 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.12.67', '2026-11-29', [
+    'A circle\'s General chat now says when someone joins, with Wave beside it to welcome them. There is nothing to set up. To greet in another space, or not at all, choose it in the circle\'s settings under Welcome.',
+  ]),
+  ReleaseNotes('0.12.66', '2026-11-29', [
+    'Fixed: someone\'s profile in a space offers Add as a friend even when they are not in the space just then. It used to offer it only while they were there.',
+    'Usage sharing now works on computers too, with your username, as it does on phones. Turn it off in Settings › Share usage.',
+    'Fixed: a circle\'s picture could look blurry, most of all a round logo with clear corners seen in the circle\'s settings on a computer. It is drawn sharp now. If yours still looks soft in a browser, choose the picture again.',
+  ]),
+  ReleaseNotes('0.12.65', '2026-11-29', [
+    'Usage sharing: Uplink now tells us which buttons you press and which pages you open, with your username, so we can see what\'s used and what\'s confusing. Never what you write, your files, your contacts or anyone else\'s name. Turn it off in Settings › Share usage.',
+    'Circles can greet new members: choose a space in the circle\'s settings, and when someone joins it says so there, with Wave beside it to welcome them in your own name.',
+    'Press and hold, or right-click on a computer, for a menu on circles, spaces, conversations, people and more.',
+    'Fixed: the arrow at the top left of a circle goes back to your conversations again.',
+    'Linux: Uplink starts on Ubuntu 24.04.',
+  ]),
+  ReleaseNotes('0.12.64', '2026-11-29', [
+    'A blend invite is a link that opens in the app now: tap it on Android, or open it from its page on a computer, and choose which of your circles to bring in. Pasting it into Join a circle by link works too.',
+    'Inviting a circle into a blend is one drawer: bring in another circle of your own with a tap, send a friend an invite in the app, or share a link or its QR code. Invites still waiting show who they went to, and lapse after a week.',
+    'A blend\'s chat shows the circles sharing it in a strip under its name. Tap the strip for the blend\'s drawer: who is here from each circle, inviting, leaving, and which circle you write as when you are in more than one.',
+    'A blend\'s chat says when a circle joins or leaves, and its members are listed by circle.',
+    'Fixed in blends: Invite people gave out a link that could read nothing there, and a circle taken out could keep writing to nobody. Invite people now adds to your own circle or invites another one, and a circle that is out is told so.',
+    'Sharing a space is called Open to blend everywhere, and the space keeps its usual mark until another circle has joined the blend.',
+  ]),
+  ReleaseNotes('0.12.63', '2026-11-29', [
+    'Blends: share any space with other circles. Its admins turn Blend on in the space\'s settings and send another circle an invite; that circle\'s admins paste it under New space › Join a blend. Up to eight circles share one chat and one call.',
+    'In a blend every message, and everyone in its call, carries a tag in their circle\'s colour with its name, so you can see which circle each person is in it from.',
+    'A blend wears its own mark, three overlapping circles of red, green and blue light, in your circle\'s list and over its chat.',
+    'Each circle\'s admins can moderate their own people in a blend, and the host circle\'s admins everyone. When a circle leaves or is taken out, the blend gets a new key, so it reads nothing said after.',
+  ]),
+  ReleaseNotes('0.12.62', '2026-11-28', [
+    'The wallet opens as a drawer over your chat, with Send, Request and your address up top and your coins grouped by network.',
+    'ETH, MON and USDC each have their own icon, and USDC wears a small Ethereum or Monad badge so the two are easy to tell apart.',
+  ]),
+  ReleaseNotes('0.12.61', '2026-11-28', [
+    'A wallet in the message bar of a chat with a friend, once Wallet is added: your balances on Ethereum and Monad, what you and your friend have sent each other, and Send, Request and Share my address.',
+    'Ask a friend for coins: a request card in the chat they pay with one press, with the coin, amount and address filled in. It says Paid once they have.',
+  ]),
+  ReleaseNotes('0.12.60', '2026-11-28', [
+    'Wallet can now connect: add it in the Marketplace, connect MetaMask or another wallet, and send to a friend from your chat. Your wallet asks you before anything is sent.',
+    'Wallet sends USDC too: USDC on Ethereum and USDC on Monad, always named with their network so they can\'t be mixed up.',
+    'Your wallet\'s page has How to receive: which network to choose when you withdraw from an exchange, and why USDC on Ethereum and USDC on Monad are kept apart.',
+  ]),
+  ReleaseNotes('0.12.59', '2026-11-28', [
+    'A new Wallet plugin in the Marketplace: send Ether and Monad to a friend from your chat, from a wallet you already have, like MetaMask. Connecting a wallet isn\'t switched on yet in this update.',
+    'With no conversation open, the Uplink logo beside your list stands still.',
+    'Circles: messages and calls sealed with a key that was taken out of use are no longer taken in.',
+  ]),
+  ReleaseNotes('0.12.58', '2026-11-28', [
+    'With no conversation open, the pane beside your list shows the Uplink logo turning, as large as on the loading screen, where it showed a small still mark (a ghost on a computer).',
+    'Your picture fills its round face in a call, under the ring that lights up as you talk, where it was a square cut flat inside it.',
+  ]),
+  ReleaseNotes('0.12.57', '2026-11-28', [
+    'The launch splash plays the Uplink logo all the way round once as the app opens, on your phone and your computer, where it often went part way through.',
+    'What\'s new comes up again after an update: the last two updates didn\'t show their notes, and Settings › About named the wrong version.',
+  ]),
+  ReleaseNotes('0.12.56', '2026-11-28', [
+    'Discord, Slack, Messenger and Instagram signed in on one device now reach your other devices, even one where the network was off only because it had never been used there.',
+    'Discord and the other networks: a sign-in that fails to reach a device is tried again by itself, where it stayed at Sign in.',
+  ]),
+  ReleaseNotes('0.12.55', '2026-11-28', [
+    'Pictures from Discord, Slack, X, Messenger, Instagram, LinkedIn, WhatsApp and Matrix come through whole: one that was still loading could fail with an error about renaming a file, or arrive broken.',
+    'Your souls open over the whole app from the sidebar on a phone, where they were squeezed into the sidebar.',
+    'A file added to a Files space reaches the synced folder on your computer within moments, without opening the space first.',
+    'Scrolling a chat with pictures in it no longer jumps: a picture keeps its place as you scroll away from it and back.',
+  ]),
   ReleaseNotes('0.12.54', '2026-11-27', [
     'A loading splash on your phone: the Uplink logo turns on the screen for a moment as the app opens, then fades away over the app. Open the app from a notification, a link or something shared into it and it steps aside sooner.',
     'The launch splash on a computer: the logo is about twice as large and turns while the app looks for an update, where it stood still.',

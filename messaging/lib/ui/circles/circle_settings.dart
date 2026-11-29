@@ -49,6 +49,7 @@ import '../common.dart';
 import '../dialup/bevel.dart';
 import '../shell.dart';
 import 'arrange_spaces.dart';
+import 'blend_ui.dart';
 import 'circle_face.dart';
 import 'circle_invite.dart';
 import 'circle_picture.dart';
@@ -629,10 +630,12 @@ class _SectionBody extends StatelessWidget {
           for (final s in c.spaces)
             SettingRow(
               key: ValueKey('circle-settings-space-${s.seed}'),
-              icon: AppIcon(spaceKindIcon(s.kind), size: 18),
+              icon: s.isBlended ? const BlendMark(size: 18) : AppIcon(spaceKindIcon(s.kind), size: 18),
               label: s.name,
               hint: Text([
                 spaceKindTitle(s.kind),
+                // Shared with another circle, or only opened to it so far (lib/circles/blend.dart isBlended).
+                if (s.isBlended) 'Blend'.t else if (s.isBlend) 'Open to blend'.t,
                 if (s.section != null) s.section!,
                 if (m.overrides[s.seed] case final per?) _count(per.length, 'role changed', 'roles changed'),
               ].join(' · ')),
@@ -812,7 +815,7 @@ class _RolesList extends StatelessWidget {
           description: const Tr('Made by the owner, with no role: just under the owner, they can do everything but delete the circle or make admins.'),
           children: [
             for (final p in admins)
-              SettingRow(key: ValueKey('circle-role-admin-${p.id}'), icon: AppIcon(Lucide.shieldCheck, size: 18), label: p.me ? 'You' : p.name, labelColor: circleRoleInk(t, p), onPress: _isOwner(c) ? () => circlePersonMenu(context, c, p) : null),
+              SettingRow(key: ValueKey('circle-role-admin-${p.id}'), icon: AppIcon(Lucide.shieldCheck, size: 18), label: p.me ? 'You' : p.name, labelColor: circleRoleInk(t, p), onPress: _isOwner(c) ? () => circlePersonMenu(context, c, p) : null, onMenu: () => circlePersonMenu(context, c, p)),
           ],
         ),
       ],
@@ -865,6 +868,8 @@ class _RoleRow extends StatelessWidget {
       decoration: BoxDecoration(border: ruled ? Border(top: BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'))) : null),
       child: GlacierPressable(
         onPressed: onOpen,
+        // The dots' menu from the row itself, held or pressed with a mouse's other button.
+        onLongPress: menu,
         semanticLabel: '${role.name}, ${_count(count, 'person', 'people')}${manage ? '' : ', above your own role'}',
         builder: (context, s) => GlacierFocusRing(
           visible: s.focused,
@@ -1201,7 +1206,7 @@ class _SpacePermissionsState extends State<_SpacePermissions> {
         ),
         // Only the owner and admins write here (Matt, 2026-11-20: "read only channels for system messages and admin /
         // moderation announcements"); the relay holds everyone else to it too (lib/circles/welcome.dart).
-        if (s.kind != SpaceKind.files)
+        if (s.kind != SpaceKind.files && !s.isBlend)
           SettingRow(
             key: const ValueKey('space-read-only'),
             icon: AppIcon(Lucide.lock, size: 18),
@@ -1218,6 +1223,9 @@ class _SpacePermissionsState extends State<_SpacePermissions> {
             ),
           ),
       ]),
+      gap,
+      // Shared with other circles, or to be (Matt, 2026-11-29: blends; lib/circles/blend.dart).
+      BlendSection(circle: c, space: s),
       gap,
       PaneSection(
         title: 'Permissions',
@@ -1317,6 +1325,9 @@ class _MembersState extends State<_Members> {
                     ),
               value: CircleRoleTag(person: p),
               onPress: !p.owner && manage ? () => widget.onOpen((kind: 'person', id: p.id)) : null,
+              // Held, or pressed with a mouse's other button: their card and what may be done with them here, for
+              // anyone, as the members' drawer has it.
+              onMenu: () => circlePersonMenu(context, c, p),
             ),
           if (people.isEmpty) SettingRow(label: 'No one matches "$_find"', disabled: true),
         ],

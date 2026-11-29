@@ -33,6 +33,166 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A circle's general chat says who joined** (0.12.67, 2026-11-29; Matt: "I would like the general chat to show
+  a system message when a user joins"). The greeting space came out an hour before, in 0.12.65 (`gr` in the circle's
+  manifest, `lib/circles/welcome.dart`; Matt: "sends a message in general chat on alpha testers when a new user joins
+  inviting others to welcome them"): each member's app draws "{name} just joined. Say hello!" with Wave in the space
+  the circle's admins chose, for each join it has heard since it came in. But it greeted nowhere until someone chose a
+  space in the circle's settings (Welcome › Greet new members), so no general chat said anything. Now a circle that
+  has chosen nothing greets in its space named General (`CircleWelcome.generalSpace`: however it is capitalised, with
+  a chat everyone may write in, so not a Files space, a read-only one or a blend); its admins can still choose another
+  space, or None, which is written as `gr: none` (`greetNowhere`) so that it is not taken for nothing chosen. That is
+  no space's seed, so 0.12.65 greets nowhere for it too. A circle with no space called General greets nowhere until
+  one is chosen. Wave is offered for three days after someone joins (`Circles.joinNews`), since the lines now go back
+  to everyone who came in since the device did. Tests: circle_welcome_test (the default, a chosen space, None, a
+  General that won't do), circle_welcome_screens_test (the general chat with nothing chosen;
+  `test/shots/circle-welcome-greet-default-light.png`).
+- **Blends: one space shared by several circles** (0.12.63, 2026-11-29; Matt: "add a new feature called blends, blends
+  will allow us to habe spaces that transcend multiple circles ... it should allow users to connect to a voice chat
+  from multiple circles as well mark blends with a three overlapping circles icon like a color blend of rgb ... each
+  message should habe a tag with the circle name they're chatting from", then ten choices: the host invites circles,
+  the guest's admins accept, the blend is listed among each circle's own spaces, at most eight circles, each circle
+  moderates its own and the host everyone, a new key when a circle leaves with what it saw kept, every kind of space,
+  a hue chip with the circle's name, the circle someone came in by, and the RGB mark the same everywhere).
+  - **What each circle keeps** (`lib/circles/blend.dart`): the host's manifest has the blend's key, its epoch and a
+    secret made for each guest circle invited (`bl` on the space); a guest's has its secret and the host's owner key,
+    name and colour (`bg`). No circle's seed, spaces or members go to another. `Circle.channelOf` makes a blend's space
+    `VoiceChannel.blend`, owned by the host's owner in every circle so everyone believes the same roster.
+  - **The key**: a blend's chat and call are sealed under its own key (`BlendKeys`, `GB1` packets, HKDF from the
+    blend's key and the space's room key), never a circle's. A host admin's device says a signed list in the blend's
+    room (`BlendRoster`: the circles, who moderates each, the key in a box for each circle under its secret), signed by
+    the host's owner or an admin with the owner's grant. Taking a circle out (or it leaving, `blend-bye`) raises the
+    epoch: what is sealed under an older key is dropped after two minutes, and history is said again under the new one.
+    Only the blend's own words (`blend`, `blend?`, `blend-hi`, `blend-bye`) are taken sealed with the seed's key, and
+    never under the blend's (`HangoutRoom.blendWords`). Files in a blend's chat are still kept under the space's seed,
+    as every space's are, so a circle taken out could fetch a file whose message it can no longer read.
+  - **What it does** (`lib/circles/blends.dart`, `Circles.blends`): turning it on and off, invites (`BlendInvite`,
+    gogho.st/join/#b.…), accepting, leaving, taking a circle out, the guest's `blend-hi` (its name, colour and
+    moderators, signed), the tag (`BlendTag`, `cb` on a message and a greeting) and `mayModerate` (the host's owner and
+    admins anyone, a guest's its own people by their tag). A blend is never read-only.
+  - **What it looks like** (`lib/ui/circles/blend_ui.dart`): `BlendMark`, three circles added as light is, on a dark
+    round (`BlendBadge`) in the circle's list, the arrange list, the settings list and the space's header; `CircleTagChip`
+    beside each name in the chat (bubbles and lines) and in the call; the Blend section of a space's settings (turn on,
+    invite a circle, show or call back an invite, take a circle out, leave); Join a blend under New space; Invite a
+    circle in a blend's menu. Its words are in all 27 other languages. Tests: `test/blend_test.dart`,
+    `test/blend_ui_test.dart`.
+  - **Easier to follow, and invites that send cleanly** (0.12.64, 2026-11-29; Matt: "Look over the blends and
+    find ways to make it more intuitive to use and ways to send blend invites cleanly", then "Build all 14"). Three
+    things misled people and are put right: an invite's link opened nothing (a phone sent it to a browser, where the
+    page said it was no space; now Android, the computers and an iPhone hand `#b.…` to the app, `site/join` says what
+    it is, and Join a circle by link takes one); Invite people inside a blend gave out the space's own link, which
+    reads nothing there (it now offers adding people to one's own circle, or inviting a circle: `showBlendAdd`); and a
+    circle taken out kept writing to nobody (`HangoutRoom.outOfBlend`: nothing is said, the composer's place and the
+    list say the circle is out, and its admins take the space off the list).
+    - **Invites** (`lib/ui/circles/blend_invite.dart`, `CircleBlends.sendInvites`, `bringIn`, `offers`): Invite a
+      circle is a drawer: another circle of one's own at a press with no code, a friend in the app (it reaches them as a
+      `BlendOffer`, with a banner, a card in the Circles tab and a sheet to choose which circle to bring), or a link, its
+      QR code or the share sheet. Each makes its own invite as it is used; the host's record says who each went to
+      (`BlendCircle.to`) and when, and one nobody took up in a week is taken back with a new key (`sweepLapsed`). The
+      link is packed bytes now, about 200 characters where it was 380 (the JSON of 0.12.63 is still read), and says
+      when it was made. In any chat an invite's link reads "Invite into …" with a card under it (`BlendLinkCard`, in
+      `LinkedText`), and a press on it asks in the app.
+    - **In the chat** (`lib/ui/circles/blend_ui.dart`): a strip of the circles' tags under the header that is always
+      there (`BlendStrip`), which opens the blend's drawer (`showBlendDrawer`: what a blend is, the circles and who is
+      here from each, invite, leave, which circle one writes as); lines for circles coming and going
+      (`CircleBlends.notesIn`, from when the list says each came in, `BlendMember.joined`), a toast to the host's
+      admins, and a line in a guest circle's system space when a blend is added or left; members listed by circle;
+      "Writing as" beside the composer for someone in more than one of the blend's circles (`speakFrom`; the room is
+      held as that circle has it, `channelAs`, so a list drawn behind no longer changes the tag).
+    - **One name**: Open to blend, in the space's menu and its settings, each going straight on to the invite drawer. A
+      space only opened to blend, with no other circle in it yet, keeps its kind's mark (`isBlended`).
+    - Someone still on 0.12.63 cannot read the new links or a friend's invite until they update. The site's page
+      changes with the next deploy of the site.
+- **The wallet opens as a drawer, and the coins have faces** (0.12.62, 2026-11-28; Matt: "Add icons for all the
+  currencies and make the wallet open in a drawer with better iconography and colors"). `lib/ui/wallet/coin_icon.dart`
+  draws ETH, MON and USDC (USDC with its network's badge); the panel rises as a drawer (`showWalletPanel`) with coloured
+  actions, coins under their networks and totals as tiles.
+- **A wallet in a chat's message bar, and payment requests** (0.12.61, 2026-11-28; Matt: "I'd like to have a physical
+  wallet icon in the chatbar that shows stats like balances send request etc"). In a chat with a friend, with Wallet
+  added, a wallet beside Stickers opens its panel (`lib/ui/wallet/wallet_panel.dart`): balances network by network,
+  what went each way with the friend, their requests to pay, and Send, Request and Share my address. Requests are a
+  new card (`WalletRequest`, `lib/ui/wallet/wallet_request.dart`) the friend pays with a press; the payment names it.
+  The wallet's words are in all 27 other languages. Tests: `test/wallet_panel_test.dart`.
+- **Wallet connects, and sends USDC on Ethereum and on Monad** (0.12.60, 2026-11-28; Matt: "Make sure we support USDC on
+  Ethereum and Monad USDC with clear distinctions about how to deposit each so we dont get confused"). Built with the
+  app's WalletConnect project id, so wallets connect; checked against WalletConnect's real relay, which refuses an
+  `origin` a project hasn't listed, so computers name none. USDC on Ethereum and USDC on Monad are two assets
+  (`WalletAsset`, `lib/wallet/chains.dart`), each always said with its network; the send page groups by network and
+  the wallet's page has How to receive. docs/wallet.md, "USDC, and keeping the two apart". Tests:
+  `test/wallet_usdc_test.dart`.
+- **Wallet: coins sent to a friend from a chat, from your own wallet** (0.12.59, 2026-11-28, built without a
+  WalletConnect project id, so connecting says it isn't set up yet; Matt: "Is it
+  possible to make a plugin to enable a crypto wallet in app through wallet connect or metamask or something with the
+  ability to send crypto between friends within the app?", then "Support Monad and Ethereum sends, go ahead with this
+  and call the plugin whatever wallet provider we use or just Wallet"). A plugin of the app's own, off until added
+  (`lib/plugins/wallet.dart`). It connects a wallet the person already has over WalletConnect and holds no keys and no
+  coins: a transfer is asked of that wallet, which shows it and signs it (`lib/wallet/wallet.dart`; the protocol is
+  written here on what the app already had, `lib/wallet/wc/`). In a chat with a friend by username the + offers **Send
+  coins** (Ether on Ethereum, MON on Monad) and **Share my wallet address**; a friend's address is only ever the one
+  they sent in that chat. Three messages are drawn as cards (`lib/wallet/pay_card.dart`, `lib/ui/wallet/`): an ask, an
+  address, and a payment, which says coins were sent only once its chain shows that transfer
+  (`lib/wallet/payments.dart`). A build needs a WalletConnect project id (`tool/telegram-defines.mjs`), and it has not
+  yet been run against the real relay or a real wallet: docs/wallet.md says what is left before it ships. Tests:
+  `test/wallet_curve25519_test.dart`, `test/wallet_connect_test.dart`, `test/wallet_cards_test.dart`,
+  `test/wallet_ui_test.dart`.
+- **The empty pane has the turning logo; a picture fills its face in a call** (0.12.58, 2026-11-28).
+  - **The pane with nothing open has the logo that turns** (Matt: "Make the uplink logo on the "choose a conversation"
+    the animated version and make it the same size as it is on the loading page", then of the computer's pane: "this
+    screen should show the uplink logo from the boot screen animated"). `PaneLogo` (`lib/ui/shell.dart`) draws
+    `LoadingLogo` in the page's ink at the loading page's width: `PhoneSplash.logoWidth` on a phone, tablet or browser,
+    `LaunchSplash.logoWidth` (248) on a computer (`lib/desktop/ui/shell.dart`), where the still mark on its tile (56) and
+    the computer's ghost (40) stood; as large as fits in a smaller pane, and turning only while it is seen. Two logos
+    can be up at once (a phone's splash over an app whose pane has one), so the film is let go of with the last
+    (`lib/art/loading_logo.dart`). Tests: `test/pane_logo_test.dart`, `test/desk_screens_test.dart`,
+    `test/loading_logo_test.dart`.
+  - **A picture fills its round face in a call, under the talking ring** (Matt: his picture was a square cut flat inside
+    the ring in voice spaces). `lib/ui/ripple_avatar.dart` draws the ring over the picture, which fills the round.
+    Tests: `test/voice_face_test.dart`.
+- **The launch splash plays the logo's film through once** (0.12.57, 2026-11-28; Matt: "make it so that the splash
+  screen loading plays at least once on loading all the way through"). The phone's splash went 0.9 s after the logo
+  was seen and at most 3 s after the app was ready, and the computer's as soon as the app had loaded, so the film (97
+  frames at 24 a second, about 4.1 s) was usually cut off part way round. `LogoLoop` (`lib/art/logo_loop.dart`)
+  listens to the film from its first frame and is whole once all 97 frames have been shown and the first has come
+  round again: counted in frames shown, not seconds, so a busy device that plays it late still shows all of it. The
+  phone's splash (`lib/ui/launch_gate.dart`) goes only once it is whole, even when the app was opened to show
+  something, and after `LaunchGate.longest` (8 s) whatever; the computer's (`lib/desktop/main.dart`) waits for it, 8 s
+  more at most, before the window gives way to the app. Done at once where the device asks for less motion or the film
+  can't be read. Tests: `test/logo_loop_test.dart`, `test/launch_gate_test.dart`.
+  - **What's New comes up again.** `appVersion` (`lib/ui/settings_panes.dart`) is what What's New compares with the
+    last version seen, and what Settings › About and feedback report; 0.12.55 and 0.12.56 went out still saying 0.12.54,
+    so neither showed its notes. A release now refuses an `appVersion` that isn't its version (`tool/lib/notes.mjs`,
+    `requireAppVersion`).
+- **A sign-in kept for the account reaches a device that was off or failed once** (0.12.56, 2026-11-28; GMFB-69,
+  Matt: his second Mac had Discord switched on and stuck at "Sign in" while his phone was signed in). A device settles
+  every network it finds no session of as off at its first start, and the sign-in sync (`lib/inbox/curl_sync.dart`)
+  took that for the person's own switch, so a computer never signed in with what the phone had. A network is now left
+  off only where the person switched it off (`inbox_off_<id>` = `hand`, set by `Inbox.disable` and cleared by
+  `Inbox.enable`, `lib/inbox/inbox.dart`; or an off line in the plugins' sync, `lib/plugins/plugin_sync.dart`). And a
+  synced sign-in was marked tried before it was asked for, so one failure was its only try on that device: a failure is
+  now tried again after 5 minutes, 30 minutes, 3 hours and 20 hours (`curl_failed_<id>`), while one that worked and was
+  signed out of is still not signed in again (`curl_done_<id>`). Tests: `test/curl_relay_test.dart`.
+- **Fixes from the feedback board, and chat files downloaded once** (0.12.55, 2026-11-28).
+  - **A chat's file is downloaded once** (Matt, Mac: "rename …/discord/files/330240540.png.part …: no such file or
+    directory"). A picture asks for its file every time it is drawn (`lib/ui/inbox_ui.dart`), so a second download of
+    one file started while the first was still coming; both wrote through the helper's one `.part` path, and the
+    second's rename found it gone, or the first moved a file the second was still writing. The account helpers
+    (`lib/inbox/account_helper.dart`: Discord, Slack, X, Messenger, Instagram, LinkedIn), WhatsApp and Matrix now wait
+    on the download already under way, as Signal did (`lib/inbox/signal.dart`); and the Discord helper gives each fetch
+    a `.part` file of its own (`sidecar/discord/main.go`, `fetchTo`). Tests: `test/inbox_account_helper_test.dart`
+    ("downloaded once": five asks, one download, where the old code sent five) and `sidecar/discord/main_test.go`
+    (`TestDownloadTwiceAtOnce`, which failed with the reported error on the old code).
+  - **Souls open over the whole app** (GMFB-76, Matt, Android 0.12.48): `showSouls` (`lib/ui/souls.dart`) goes on the
+    root navigator, as Share feedback's drawer does, where from the sidebar it stopped at the rail.
+  - **A synced folder follows its drive as it changes** (GMFB-74, @kevin, Android 0.12.47: a file added to the server
+    reached the desktop folder only once the space was opened). `FolderSync` (`lib/files/folder_sync.dart`) listens to
+    its drive's log and runs a pass a moment after it grows, where it ran on choosing, on opening the page and every
+    four minutes.
+  - **A picture keeps its room while it is read again** (GMFB-73, @kevin, Android 0.12.47: scrolling past an image
+    looped or jittered). A picture scrolled back to keeps the shape it was last drawn in until it is decoded
+    (`lib/ui/thread.dart`), where it went from a grey square to nothing to its own shape and moved what was above it.
+  - **Releases log in to the box themselves** (`tool/lib/box.mjs`): the login is read from
+    `~/.config/uplink/release.env` (`UPLINK_DEPLOY_HOST`, `UPLINK_DEPLOY_USER`, `UPLINK_DEPLOY_PASS`), where the scripts
+    borrowed a Ghost.md checkout's box code and `tauri/.env`.
 - **The logo turns while the app loads: larger on a computer's splash, and a splash on the phone** (0.12.54;
   Matt, 2026-11-27: "update the update screen to use the loading_logo.mp4 and make it larger so it is visible, also
   on the phone add a loading splash screen using the same logo"). His film (`art/loading_logo.mp4`: the white logo
@@ -540,6 +700,19 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   circle's settings, each with its cut on the relay and in the app's cache at the picture's own size (3000 by 1000,
   2000 by 2000) and no temporary file left behind; and with the relay stopped, a banner set from its stand-in once
   the two minutes were up. Not tried on a Mac, which is where he met the refusal, nor on an iPhone.
+  - **A round logo's picture was still soft** (0.12.66, 2026-11-29; Matt, with a circle's settings on a computer:
+    "the space logos are uploading at a low resolution"). Two things together. A logo saved round has clear corners,
+    and any clear pixel made its stand-in a PNG, which for a logo with grain in it fits the manifest at 128 pixels
+    across, or 72 in the lighter one a full circle takes, against a JPEG's 256. And a face was drawn from the stand-in
+    whenever it was 160 pixels or fewer, whatever the stand-in's own size: a circle's settings draw it 76 points
+    across, which is 152 pixels on a computer. Now what is clear outside a face's round is not counted
+    (`pictureStandIn(round:)`, `_seeThrough`: a face is round wherever it is drawn, so the corners are never seen; clear
+    inside the round still keeps the PNG, and a banner is as before), and a face is drawn from the full picture
+    whenever it has more pixels than its stand-in does (`CircleFace.sharpTo`, `pictureWidthOf`, read from the
+    stand-in's first bytes), so a circle whose picture was set before is sharp without choosing it again, wherever its
+    full copy is. In a browser, which keeps no files, such a picture is soft until it is chosen again. Tests:
+    circle_picture_test (a round badge with clear corners, and one clear inside the round; the width read from a PNG
+    and a JPEG; 152 pixels from a stand-in of 256 and from a smaller one).
 - **Looks and their packs** (0.12.50; `lib/looks.dart`, `lib/app_state.dart`, `lib/packs/resource_pack.dart`,
   `lib/ui/resource_packs_ui.dart`, `lib/ui/look_picker.dart`, the look blocks in `assets/css/app.css`; Matt, 2026-11-27, of
   0.12.48 on his phone: "I see the runestone theme but I wanted it to use the duckscape look", then "I think we should

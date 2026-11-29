@@ -35,6 +35,7 @@ import 'rtc.dart';
 import 'open_space.dart';
 import 'voice.dart';
 import 'voice_settings.dart';
+import '../analytics/analytics.dart';
 
 /// Someone calling a group: its channel, and who. Or, with [invite], a friend who invited this phone into a space.
 @immutable
@@ -115,9 +116,9 @@ class Voice extends ChangeNotifier {
 
   /// Sets [circled] and looks again at what is held.
   void setCircled(List<VoiceChannel> spaces) {
-    final before = circled.map((c) => '${c.seed}${c.kind.wire}${c.name}').join();
+    final before = circled.map((c) => '${c.seed}${c.kind.wire}${c.name}${c.blend}').join();
     circled = spaces;
-    if (spaces.map((c) => '${c.seed}${c.kind.wire}${c.name}').join() != before) _look();
+    if (spaces.map((c) => '${c.seed}${c.kind.wire}${c.name}${c.blend}').join() != before) _look();
     // A space made read-only or opened again, or its circle's admins changed: its chat follows (into the room bound to
     // the owner's key, or out of it; lib/circles/welcome.dart).
     for (final c in spaces) {
@@ -647,7 +648,7 @@ class Voice extends ChangeNotifier {
       // A circle's space made another kind (or renamed): its room, held already, follows, so its roles and its
       // call match what it now is (HangoutRoom.updateChannel).
       final held = _hangouts[c.seed];
-      if (held != null && (held.channel.kind != c.kind || held.channel.name != c.name)) held.updateChannel(c);
+      if (held != null && (held.channel.kind != c.kind || held.channel.name != c.name || held.channel.blend != c.blend || held.channel.owner != c.owner)) held.updateChannel(c);
       if (!_listening.add(c.seed)) continue;
       // A space first listened to starts read: what was said in it before is not news.
       if (!_readAt.containsKey(c.seed)) {
@@ -748,6 +749,7 @@ class Voice extends ChangeNotifier {
 
   /// Rings everyone in [group]: their apps say the group is calling.
   Future<int> ring(Group group) async {
+    Analytics.instance.capture(UsageEvent.callStarted, {'kind': 'group', 'size': group.others.length + 1});
     var told = 0;
     final name = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
     for (final m in group.others) {
@@ -886,9 +888,20 @@ class Voice extends ChangeNotifier {
   HangoutRoom? hangoutFor(VoiceChannel c) {
     if (!c.hangout) return null;
     final have = _hangouts[c.seed];
-    if (have != null) return have;
+    if (have != null) {
+      // A blend more than one circle of this device's is in: its room is held as the circle it speaks from has it (the
+      // one whose list it was last opened from, or chosen beside the composer; CircleBlends.channelAs), whichever
+      // circle's list asks for the room. Before, whichever asked last decided, so a list drawn behind could change the
+      // circle a message was tagged with.
+      if (c.blend && c.circle != null) {
+        final as = Circles.instance.blends.channelAs(c);
+        if (have.channel.circle != as.circle) have.updateChannel(as);
+      }
+      return have;
+    }
     final route = _route;
     if (route == null) return null;
+    if (c.blend && c.circle != null) c = Circles.instance.blends.channelAs(c);
     final room = HangoutRoom(
       channel: c,
       route: route,
@@ -903,6 +916,9 @@ class Voice extends ChangeNotifier {
     // In a circle's read-only space, only its owner and admins are heard, and its room is the one bound to the owner's
     // key, where the relay holds everyone else to it too (Matt, 2026-11-20; lib/circles/welcome.dart).
     room.mayPost = (id) => Circles.instance.mayPostIn(room.channel, id);
+    // A blend's words, key, tag and moderators (lib/circles/blends.dart).
+    Circles.instance.blends.wire(room);
+    room.onOpened = () => Circles.instance.blends.opened(room);
     unawaited(room.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     // Someone mentioning this device: its notification (lib/voice/mention_alerts.dart).
     room.onFresh = (fresh) {
@@ -1002,10 +1018,14 @@ class Voice extends ChangeNotifier {
     if (!Sms.callsHere) throw StateError('Calls aren\'t in the browser yet.');
     final route = _route;
     if (route == null) throw StateError('The relay server isn\'t connected.');
+    Analytics.instance.capture(UsageEvent.callJoined, {'video': video});
     // A texting or Files space has no call (SpaceKind).
     if (!c.hasVoice) throw StateError('${c.name} is a ${c.kind.label.toLowerCase()} space, with no voice.');
     // In a circle, as its roles say (lib/circles: CirclePerm.voice).
     if (!Circles.instance.allows(c, CirclePerm.voice)) throw StateError('Your role in this circle can\'t talk in voice spaces.');
+    // A blend this device's circle was taken out of: its call is sealed under a key it no longer has, so it would
+    // come in to silence (lib/circles/blends.dart outOf).
+    if (c.blend && Circles.instance.blends.outOf(c.seed)) throw StateError('Your circle is no longer in this blend.');
     if (session?.channel.room == c.room) return;
     // Pressed again while it is being come into: the one coming in is enough.
     if (joining?.room == c.room) return;
@@ -1206,6 +1226,7 @@ class Voice extends ChangeNotifier {
   /// and lets go of the hangout's chat held for the call.
   Future<void> leave() async {
     final s = session;
+    if (s != null) Analytics.instance.capture(UsageEvent.callLeft);
     session = null;
     CallCaptions.instance.follow();
     WatchTogether.instance.follow();

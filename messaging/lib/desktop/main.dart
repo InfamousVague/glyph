@@ -12,6 +12,7 @@ import '../games/game_activity.dart';
 import '../accent.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
+import '../art/logo_loop.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../looks.dart';
@@ -33,6 +34,7 @@ import 'ui/desk_title_bar.dart';
 import 'ui/launch_splash.dart';
 import 'window_size.dart';
 import '../ui/settings_panes.dart' show appVersion;
+import '../analytics/analytics.dart';
 import 'desk.dart';
 import 'link/link.dart';
 import 'platform.dart';
@@ -162,6 +164,10 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   await AppLock.start(state, folder: store.dir, keychain: store.keychain);
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
   runApp(_SplashApp(sheet: accents.of(state), state: state, step: step));
+  // The logo's film, listened to from its first frame: the splash goes only once it has played through once
+  // (lib/art/logo_loop.dart; Matt, 2026-11-28: "make it so that the splash screen loading plays at least once on loading
+  // all the way through"), however quick the loading. Still where the computer asks for less motion.
+  final logoLoop = LogoLoop.start(moving: !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations);
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from gogho.st, silently; Linux swaps in the
@@ -224,6 +230,8 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // folder beside everything else this computer keeps: GHOST_DESK_DIR's when it is set, as the store's is.
   InstalledPlugins.instance = InstalledPlugins(root: Directory('${store.dir.path}${PlatformInfo.pathSeparator}plugins'));
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
+  // Usage events to PostHog, under the username (lib/analytics), as the phone's start does (lib/main.dart).
+  Analytics.instance.start(state, appVersion: appVersion);
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
   // person's switches heard from here on; the account's list is met once the relay is reached.
   PluginSync.instance.start(state);
@@ -240,6 +248,9 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   });
   // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
   // signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign in window smaller").
+  // The film through once first, or [LogoLoop.longest] more at most where it stalled.
+  await logoLoop.whole.timeout(LogoLoop.longest, onTimeout: () {});
+  logoLoop.cancel();
   await leaveSplashWindow(compact: alone && state.choice('me_username', '').isEmpty);
   runApp(DesktopApp(sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents));
 }
@@ -400,7 +411,7 @@ class _DesktopAppState extends State<DesktopApp> {
             navigatorKey: _navigator,
             pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
             // Each page that opens asks for a look for a newer version, as on the phone.
-            navigatorObservers: [UpdateWatch()],
+            navigatorObservers: [UpdateWatch(), AnalyticsWatch()],
             builder: (context, child) => Directionality(textDirection: Words.instance.direction, child: GlacierTheme(
               sheet: accents?.of(state) ?? sheet,
               attrs: ghostAttrs(state, 'desktop'),
