@@ -33,7 +33,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
-- **Typing indicators** (0.12.78, 2026-11-30; Matt: "Add typing indicators next for all chats that show above the
+- **Typing indicators** (0.12.79, 2026-11-30; Matt: "Add typing indicators next for all chats that show above the
   compose bar (if people are typing scoot the "writing as" over to the right then release").
   - **Where** (`lib/typing.dart`): a friend's chat and a group of friends' (`lib/ui/thread.dart`), a space's chat and
     its threads (`hangout_screen.dart`, `space_thread.dart`). SMS and the other networks say nothing of typing, so
@@ -49,7 +49,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
     it forgets it after 6 s without another, and an `on` stamped more than 30 s off is passed over.
   - Tests: typing_test (the model, the sender's pace, the line and its slide), friends_test, hangout_test.
 
-- **Stardust's mark, from the icon pack** (0.12.78, 2026-11-30; Matt: "use an icon from the icon pack we're using
+- **Stardust's mark, from the icon pack** (0.12.79, 2026-11-30; Matt: "use an icon from the icon pack we're using
   instead of the emoji and do some effects to the icon subtly"): `SoulFlame` draws Lucide's sparkles in star-gold
   (`stardustGold`), washed paler at the top, over a soft radial glow; three seconds after it is shown, then every 5 to
   9 s at random, and at once as the count goes up, it twinkles for 0.9 s (a lift of 15%, a small turn, the glow
