@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.12.78', '2026-11-30', [
+    'Typing: see when a friend, a group of friends or someone in a space is typing, just above where you write. In a blend, Writing as moves aside while they do.',
+    'Stardust has a star of its own beside your count, in gold with a soft glow, that twinkles now and then and as you get more.',
+  ]),
   ReleaseNotes('0.12.77', '2026-11-30', [
     'Souls are Stardust now, with ✨ beside your count. Everything you had is still yours.',
     'Everyone new starts with 1,000 Stardust, given as they choose their username.',
