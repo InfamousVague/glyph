@@ -25,6 +25,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.12.75', '2026-11-30', [
+    'Signing up is two steps: pick a username, which is also the name people see, then write down your recovery words, or skip that and do it later.',
+    'No password is asked when you sign up. Set one in Settings › Me whenever you want to sign in on another device with your username.',
+  ]),
+  ReleaseNotes('0.12.74', '2026-11-30', [
+    'Usage sharing is more reliable: signing in on a new device no longer drops what was about to be sent, and the build checks we run on our own machines no longer count as people.',
+  ]),
   ReleaseNotes('0.12.73', '2026-11-29', [
     'A circle\'s members open in a panel at the side: beside the chat on a computer, where it stays open while you use the circle, and from the right edge on a phone. Every Members button opens and closes the same panel.',
     'Setting up a new phone no longer starts by asking to be your texting app. You go straight to your username, and can turn texts on later in Settings › Texts.',
