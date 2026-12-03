@@ -33,7 +33,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
-- **Your look, beside the profile** (0.13.00, 2026-12-02; Matt: "update the profile page editing to include an aside
+- **Your look, beside the profile** (0.13.0, 2026-12-02; Matt: "update the profile page editing to include an aside
   to change things like the frames and nameplates and other profile decorations without having to go to the store").
   `LookAside` in lib/ui/cosmetics_picker.dart, opened by `ProfileScreen` as it opens (`openLookAside`) in the shell's
   aside where the window is wide (`threadPlaceOf` is `aside`). A section per worn kind in `LookAside.order`, each a
@@ -42,7 +42,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   the rows push `CosmeticPickerScreen` as before. "More in the shop" when any piece is still locked. The aside goes
   with the page, as every shell aside does.
 
-- **Nameplates** (0.13.00, 2026-12-02; Matt's direction: game-signature plates, distinctly Uplink's). A new
+- **Nameplates** (0.13.0, 2026-12-02; Matt's direction: game-signature plates, distinctly Uplink's). A new
   `CosmeticKind.nameplate` (`np` on the wire, priced by the relay): a plate drawn from code behind the name
   (lib/ui/name_tags.dart), so it fits any name. Twenty with a medallion fused to the left end bearing an emblem
   (vector art from tool/name_tags/generate.py), twenty slim ones with a narrow fin, tab or rank chip instead, and

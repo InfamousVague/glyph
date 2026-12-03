@@ -25,7 +25,7 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
-  ReleaseNotes('0.13.00', '2026-12-02', [
+  ReleaseNotes('0.13.0', '2026-12-02', [
     'Nameplates: a plate behind your name in a circle\'s members list, with a badge of its own and an effect round it. Sixty of them are in the shop for 500 Stardust each.',
     'Your look: on a computer, your profile opens a panel beside it where you wear or take off the nameplates, picture borders, name effects, banners, profile effects and frames you have, without going to the shop.',
   ]),
