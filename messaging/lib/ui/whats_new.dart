@@ -70,6 +70,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.27: a space's chat follows the app to another relay.
+  (['chats on another relay'], Lucide.messageSquare),
   // 0.13.26: the title strip on Windows, eleven more relays, the map from tiles, the Mac's relay map opening again.
   (['title bar on windows'], Lucide.panelLeft),
   (['fastest relay'], Lucide.gauge),
