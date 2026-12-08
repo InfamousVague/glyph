@@ -14,6 +14,7 @@
 #include "title_strip.h"
 #include "music_sink.h"
 #include "spotify.h"
+#include "vpn_channel.h"
 
 #include <optional>
 #include <utility>
@@ -60,6 +61,8 @@ bool FlutterWindow::OnCreate() {
   RegisterClipboard(flutter_controller_->engine()->messenger());
   // Circles' invite links opened into the app (links.cpp).
   RegisterLinks(flutter_controller_->engine()->messenger(), link_);
+  // The built-in VPN, kept by its helper beside the app (vpn_channel.cpp).
+  RegisterVpn(flutter_controller_->engine()->messenger(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   // The launch splash first: small and centred until the app says it is ready (splash.cpp).
   RegisterSplash(flutter_controller_->engine()->messenger(), GetHandle());
@@ -80,6 +83,7 @@ void FlutterWindow::OnDestroy() {
   // Its threads and its track go before the engine does.
   ShutdownSpotify();
   ShutdownMusicSink();
+  ShutdownVpn();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

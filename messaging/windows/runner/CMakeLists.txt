@@ -27,6 +27,7 @@ add_executable(${BINARY_NAME} WIN32
   "spotify.cpp"
   "spotify_sound.cpp"
   "music_sink.cpp"
+  "vpn_channel.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
   "runner.exe.manifest"
@@ -87,6 +88,9 @@ if(EXISTS "${VOICEFX_DF}")
 else()
   message(STATUS "voicefx: RNNoise alone (no ${VOICEFX_DF})")
 endif()
+
+# The VPN (vpn_channel.cpp): the pipe's secret from BCryptGenRandom, and the helper started with ShellExecuteEx.
+target_link_libraries(${BINARY_NAME} PRIVATE "bcrypt.lib")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

@@ -163,6 +163,19 @@ jobs:
           description: Uplink
           description-url: https://gogho.st
 
+      # The VPN's driver goes out as WireGuard LLC signed it (messaging/windows/wireguard-nt; its license allows no
+      # change to it, and the helper, uplink-vpn.exe, which was signed above with the app, loads it only with that
+      # signature). The step above signs every DLL in the folder, so it is put back as it came.
+      - name: Put WireGuardNT's own wireguard.dll back
+        shell: pwsh
+        run: |
+          $dll = 'build\windows\x64\runner\Release\wireguard.dll'
+          Copy-Item windows\wireguard-nt\bin\amd64\wireguard.dll $dll -Force
+          $sig = Get-AuthenticodeSignature -FilePath $dll
+          Write-Host "$dll : $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=WireGuard LLC') { throw "$dll is not WireGuard LLC's" }
+          if (-not (Test-Path build\windows\x64\runner\Release\uplink-vpn.exe)) { throw 'no uplink-vpn.exe beside the app' }
+
       - name: Build the installer
         shell: pwsh
         env:
@@ -196,8 +209,13 @@ jobs:
           if ($setup.ExitCode -ne 0) { throw "the installer failed (exit $($setup.ExitCode))" }
           $exe = "$env:LOCALAPPDATA\Programs\Ghost Messaging\ghost_messaging.exe"
           if (-not (Test-Path $exe)) { throw "not installed at $exe" }
-          # Signed where it should be: the installer, the app and the uninstaller.
-          foreach ($f in @('build\windows-installer\ghost-messaging-setup.exe', $exe, "$env:LOCALAPPDATA\Programs\Ghost Messaging\unins000.exe")) {
+          # Signed where it should be: the installer, the app, the VPN's helper and the uninstaller; and the VPN's driver
+          # as WireGuard LLC signed it.
+          $vpnDll = "$env:LOCALAPPDATA\Programs\Ghost Messaging\wireguard.dll"
+          $wg = Get-AuthenticodeSignature -FilePath $vpnDll
+          Write-Host "$vpnDll : $($wg.Status) $($wg.SignerCertificate.Subject)"
+          if ($wg.Status -ne 'Valid' -or $wg.SignerCertificate.Subject -notmatch 'CN=WireGuard LLC') { throw "$vpnDll is not WireGuard LLC's" }
+          foreach ($f in @('build\windows-installer\ghost-messaging-setup.exe', $exe, "$env:LOCALAPPDATA\Programs\Ghost Messaging\uplink-vpn.exe", "$env:LOCALAPPDATA\Programs\Ghost Messaging\unins000.exe")) {
             $sig = Get-AuthenticodeSignature -FilePath $f
             Write-Host "$f : $($sig.Status) $($sig.SignerCertificate.Subject)"
             if ($env:SIGNING -eq 'true' -and $sig.Status -ne 'Valid') { throw "$f is not signed ($($sig.Status))" }

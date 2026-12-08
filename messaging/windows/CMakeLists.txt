@@ -52,6 +52,9 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
+# The VPN's helper, run as administrator beside the app, and WireGuardNT's own wireguard.dll; see vpn/CMakeLists.txt.
+add_subdirectory("vpn")
+
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
@@ -77,6 +80,15 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
+
+# The VPN (windows/runner/vpn_channel.cpp): its helper and wireguard.dll beside the app, where the app looks for them,
+# with WireGuardNT's license.
+install(TARGETS uplink_vpn RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
+install(FILES "${WIREGUARD_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+install(FILES "${WIREGUARD_LICENSE}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  RENAME "wireguard-nt-LICENSE.txt" COMPONENT Runtime)
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
