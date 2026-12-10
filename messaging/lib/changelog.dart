@@ -30,6 +30,7 @@ const List<ReleaseNotes> changelog = [
     'Home scrolls with the rail: the Uplink button at the top of the rail now scrolls with your circles and workspaces.',
     'Profile panel: what scrolls under it fades away behind it, it no longer lights up under the pointer, and its Settings button is round.',
     'Settings list like your chats: the sections beside Settings are chosen and hovered as a soft card, as your conversations are, with no lines between them.',
+    'Android status bar: the strip under the status bar is the sidebar\'s dark grey, not black, with a fine line under it.',
     'Claude on the right computer: a computer with no Anthropic key leaves a Claude task to one of your computers that has a key, instead of failing it with "no API key".',
   ]),
   ReleaseNotes('0.13.54', '2026-12-10', [
