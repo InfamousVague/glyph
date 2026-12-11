@@ -3231,9 +3231,15 @@
   "w32d7a557": "Dilewati",
   "w275cd0fc": "{commit} dengan perubahan yang belum di-commit",
   "w4bba06d2": "Uji E2E & Unit",
-  "wc032c41b": "Jalannya terakhir tiap suite, disertakan dalam build ini: ponsel atau komputer tidak bisa menjalankannya. Tiap tanda pada bilah adalah satu uji.",
   "wc6d8a0cd": "Uji end-to-end",
   "wccb734fd": "Jalannya terakhir",
   "wcf7e29c5": "Belum dijalankan",
-  "wd57aae62": "Uji unit"
+  "wd57aae62": "Uji unit",
+  "wa079b1d9": "Periksa hasil yang lebih baru di CI",
+  "w7c96166d": "Diperiksa {time}",
+  "w3ebf79b4": "CI tidak bisa dijangkau",
+  "w9882f3fe": "Hasil CI tidak bisa dibaca",
+  "wb811ffb1": "Dijalankan oleh CI",
+  "wa35b69a8": "Disertakan dalam build ini",
+  "wc477ad67": "Jalannya terakhir tiap suite, dari CI atau seperti yang disertakan dalam build ini: ponsel atau komputer tidak bisa menjalankannya. Tiap tanda pada bilah adalah satu uji."
 }

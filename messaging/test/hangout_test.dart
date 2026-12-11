@@ -129,6 +129,24 @@ class _Uploads implements ChatUploads {
   void drop(OutgoingFile f) => dropped.add(f.name);
 }
 
+/// A signer whose key is kept elsewhere, as a phone's is in its keystore: it answers in its own time, and not at all
+/// while [hold] is set and not yet completed.
+class _KeptSigner implements NetSigner {
+  _KeptSigner(this.keys);
+  final NetKeys keys;
+  Completer<void>? hold;
+  @override
+  String get id => keys.id;
+  @override
+  Uint8List get publicKey => keys.public;
+  @override
+  Future<Uint8List> sign(List<int> message) async {
+    await hold?.future;
+    await Future<void>.delayed(Duration.zero);
+    return NetCrypto.sign(keys, message);
+  }
+}
+
 class _Install {
   _Install(this.hub, this.name) : keys = NetKeys.generate();
   final _Hub hub;
@@ -837,6 +855,35 @@ void main() {
       await settled([o, a]);
       expect(o.tally(poll).counts, [0, 1]);
       expect(reacted(o, poll), ['🔥 ${ann.id}']);
+    });
+
+    test('a key kept elsewhere (a phone\'s keystore) is waited for: nothing goes unsigned, what was said goes in its order, and what was being signed when the app closed goes signed when it opens again', () async {
+      final o = owner.room(channel);
+      // The app on Ann's phone, whose keystore doesn't answer before it is closed.
+      final stuck = _KeptSigner(ann.keys)..hold = Completer<void>();
+      final a = HangoutRoom(channel: channel, route: ann.route, name: 'Ann', signer: stuck, store: ann.store);
+      await o.open();
+      await a.open();
+      await _settle();
+      expect(a.send('First'), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      expect(a.send('Second'), isTrue);
+      expect(a.edit(a.messages.first, 'First!'), isTrue);
+      await _settle();
+      expect(o.messages, isEmpty, reason: 'nothing goes before it is signed');
+      expect(a.unsent, 3, reason: 'each waits to go');
+      await a.close();
+      await _settle();
+
+      // Opened again, and its keystore answers.
+      final again = HangoutRoom(channel: channel, route: ann.route, name: 'Ann', signer: _KeptSigner(ann.keys), store: ann.store);
+      await again.open();
+      await settled([o, again]);
+      expect(lines(o), 'First! (Ann) | Second (Ann)');
+      expect([for (final m in o.messages) (m.handable, SpaceSeals.signer(m.seal))], [(true, ann.id), (true, ann.id)]);
+      expect(SpaceSeals.signer(o.messages.first.editSeal), ann.id);
+      expect([for (final m in again.messages) m.handable], [true, true], reason: 'its own seals kept with its own copy, to hand on');
+      expect(again.unsent, 0);
     });
   });
 

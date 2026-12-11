@@ -3231,9 +3231,15 @@
   "w32d7a557": "Pominięte",
   "w275cd0fc": "{commit} z niezatwierdzonymi zmianami",
   "w4bba06d2": "Testy E2E i jednostkowe",
-  "wc032c41b": "Ostatnie uruchomienie każdego zestawu, dołączone do tej wersji: telefon ani komputer nie może ich uruchomić. Każdy znak na pasku to jeden test.",
   "wc6d8a0cd": "Testy end-to-end",
   "wccb734fd": "Ostatnie uruchomienia",
   "wcf7e29c5": "Jeszcze nie uruchomiono",
-  "wd57aae62": "Testy jednostkowe"
+  "wd57aae62": "Testy jednostkowe",
+  "wa079b1d9": "Sprawdź w CI nowsze wyniki",
+  "w7c96166d": "Sprawdzono {time}",
+  "w3ebf79b4": "Nie udało się połączyć z CI",
+  "w9882f3fe": "Nie udało się odczytać wyników CI",
+  "wb811ffb1": "Uruchomione przez CI",
+  "wa35b69a8": "Dołączone do tej wersji",
+  "wc477ad67": "Ostatnie uruchomienie każdego zestawu, z CI albo dołączone do tej wersji: telefon ani komputer nie może ich uruchomić. Każdy znak na pasku to jeden test."
 }

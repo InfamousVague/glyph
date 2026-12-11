@@ -19,8 +19,9 @@ import 'support/space_call_harness.dart';
 /// maintain a section in the app when developer is enabled that says "E2E & Unit Tests" and it shows the status of
 /// every test in segmented progress bars"), drawn from made-up results: only in developer mode; each suite's counts;
 /// each area a bar with a mark for each test in its outcome's colour, read off the screen dot by dot; an area opened to
-/// its files and a file to its tests, the failing ones first; and the bars drawn from the right where the app is.
-/// Pictures, with --update-goldens: test/shots/5-settings-tests*.png.
+/// its files and a file to its tests, the failing ones first; the bars drawn from the right where the app is; and CI's
+/// newest results beside this build's, each suite saying which it is (Matt, 2026-12-11: "wire this to a CI so it keeps
+/// itself current and deploy when done"). Pictures, with --update-goldens: test/shots/5-settings-tests*.png.
 
 /// Two suites: the live one with a failure at the start of the network's file and a skip among the circles', the unit
 /// tests run with changes not committed, a failing settings test, and a file of 400 with one failure, too many to set
@@ -91,10 +92,13 @@ void main() {
   setUp(() {
     Words.instance.setForTest('en', const {});
     TestStatusStore.instance.seed(_status());
+    // CI out of reach unless a test says otherwise: no test reaches the network.
+    TestStatusStore.fetch = (url, limit) async => null;
   });
   tearDown(() {
     Words.instance.setForTest('en', const {});
     TestStatusStore.instance.seed(null);
+    TestStatusStore.fetch = TestStatusStore.fetchUnlessTesting;
   });
 
   Finder row(String key) => find.byKey(ValueKey(key));
@@ -143,7 +147,7 @@ void main() {
     String said(String key) => [
           for (final e in find.descendant(of: row(key), matching: find.byType(RichText)).evaluate()) (e.widget as RichText).text.toPlainText(),
         ].join('\n');
-    expect(said('test-suite-e2e'), allOf(contains('4 / 6'), contains('4 passed · 1 failed · 1 skipped'), contains('Uplink 0.13.61 · aa870b07 · '), contains('14 min')));
+    expect(said('test-suite-e2e'), allOf(contains('4 / 6'), contains('4 passed · 1 failed · 1 skipped'), contains('Shipped with this build · Uplink 0.13.61 · aa870b07 · '), contains('14 min')));
     expect(said('test-suite-unit'), allOf(contains('403 / 406'), contains('403 passed · 2 failed · 1 skipped'), contains('aa870b07 with changes not committed'), contains('40 min')));
 
     // Areas with a failure first: the network before the circles.
@@ -221,6 +225,67 @@ void main() {
       }
       expect(row('test-suite-${suite.id}'), findsOneWidget);
     }
+  });
+
+  testWidgets('CI\'s newest where it ran later, each suite saying where it came from; asked again from its row', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    // CI ran the live suite the next morning, of the release's commit; its unit tests are older than this build's.
+    var answer = utf8.encode(jsonEncode({
+      'v': 1,
+      'e2e': {
+        'at': '2026-12-12T07:41:00Z',
+        'commit': '99908a2a',
+        'version': '0.13.61',
+        'ms': 846000,
+        'files': [
+          {
+            'path': 'test/live/network_live_test.dart',
+            'area': 'net',
+            'tests': [
+              ['Direct: every relay names link helpers', 'p', 1100],
+              ['every relay signs in a new identity', 'p', 900],
+              ['TURN answers on every relay', 'p', 300],
+            ],
+          },
+        ],
+      },
+      'unit': {'at': '2026-12-11T07:41:00Z', 'commit': '99908a2a', 'version': '0.13.61', 'ms': 1500000, 'files': <Object>[]},
+    }));
+    var asked = 0;
+    TestStatusStore.fetch = (url, limit) async {
+      asked++;
+      return answer;
+    };
+    String said(String key) => [
+          for (final e in find.descendant(of: row(key), matching: find.byType(RichText)).evaluate()) (e.widget as RichText).text.toPlainText(),
+        ].join('\n');
+
+    // Asked as the page opens.
+    await h.shoot(tester, const SettingsSectionScreen('tests'), '5-settings-tests-ci', size: const Size(412, 1100), dark: true, choices: const {'dev_mode': 'on'});
+    expect(asked, 1);
+    expect(said('test-suite-e2e'), allOf(contains('3 / 3'), contains('Run by CI · Uplink 0.13.61 · 99908a2a · '), contains('14 min')));
+    expect(said('test-suite-unit'), allOf(contains('403 / 406'), contains('Shipped with this build · Uplink 0.13.61 · aa870b07 with changes not committed')));
+    expect(said('test-ci-check'), allOf(contains('Check CI for newer results'), contains('Checked ')));
+    // CI's live suite has only the network's file: the circles' area is gone with the build's run.
+    expect(row('test-area-e2e-net'), findsOneWidget);
+    expect(row('test-area-e2e-circles'), findsNothing);
+
+    // Asked again from its row: an answer that isn't a results file is said, and CI's from before stays.
+    answer = utf8.encode('<html><a href="https://example.com">results</a></html>');
+    await tester.ensureVisible(row('test-ci-check'));
+    await tester.tap(row('test-ci-check'));
+    await tester.pumpAndSettle();
+    expect(asked, 2);
+    expect(said('test-ci-check'), contains('CI\'s results couldn\'t be read'));
+    expect(said('test-suite-e2e'), contains('Run by CI'));
+
+    // And out of reach.
+    TestStatusStore.fetch = (url, limit) async => null;
+    await tester.tap(row('test-ci-check'));
+    await tester.pumpAndSettle();
+    expect(said('test-ci-check'), contains('Couldn\'t reach CI'));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('right to left, a bar starts at the right and a row\'s name stands there', (tester) async {

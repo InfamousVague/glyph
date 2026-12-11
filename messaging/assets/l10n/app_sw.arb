@@ -3231,9 +3231,15 @@
   "w32d7a557": "Yamerukwa",
   "w275cd0fc": "{commit} pamoja na mabadiliko ambayo hayajawekwa kwenye commit",
   "w4bba06d2": "Majaribio ya E2E na ya vipande",
-  "wc032c41b": "Uendeshaji wa mwisho wa kila kundi, umejumuishwa kwenye toleo hili: simu au kompyuta haiwezi kuyaendesha. Kila alama kwenye upau ni jaribio moja.",
   "wc6d8a0cd": "Majaribio ya mwanzo hadi mwisho",
   "wccb734fd": "Uendeshaji wa mwisho",
   "wcf7e29c5": "Bado haijaendeshwa",
-  "wd57aae62": "Majaribio ya vipande"
+  "wd57aae62": "Majaribio ya vipande",
+  "wa079b1d9": "Angalia CI kwa matokeo mapya zaidi",
+  "w7c96166d": "Imeangaliwa {time}",
+  "w3ebf79b4": "Imeshindwa kufikia CI",
+  "w9882f3fe": "Matokeo ya CI hayakuweza kusomwa",
+  "wb811ffb1": "Yameendeshwa na CI",
+  "wa35b69a8": "Yamejumuishwa kwenye toleo hili",
+  "wc477ad67": "Uendeshaji wa mwisho wa kila kundi, kutoka CI au kama ulivyojumuishwa kwenye toleo hili: simu au kompyuta haiwezi kuyaendesha. Kila alama kwenye upau ni jaribio moja."
 }

@@ -3231,9 +3231,15 @@
   "w32d7a557": "Overgeslagen",
   "w275cd0fc": "{commit} met niet-gecommitte wijzigingen",
   "w4bba06d2": "E2E- en unittests",
-  "wc032c41b": "De laatste run van elke suite, meegeleverd met deze build: een telefoon of computer kan ze niet draaien. Elk streepje op een balk is één test.",
   "wc6d8a0cd": "End-to-end-tests",
   "wccb734fd": "Laatste runs",
   "wcf7e29c5": "Nog niet gedraaid",
-  "wd57aae62": "Unittests"
+  "wd57aae62": "Unittests",
+  "wa079b1d9": "Bij CI naar nieuwere resultaten kijken",
+  "w7c96166d": "Gecontroleerd {time}",
+  "w3ebf79b4": "CI is niet bereikbaar",
+  "w9882f3fe": "De resultaten van CI waren niet leesbaar",
+  "wb811ffb1": "Gedraaid door CI",
+  "wa35b69a8": "Meegeleverd met deze build",
+  "wc477ad67": "De laatste run van elke suite, door CI of zoals meegeleverd met deze build: een telefoon of computer kan ze niet draaien. Elk streepje op een balk is één test."
 }

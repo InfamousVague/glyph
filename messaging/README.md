@@ -138,6 +138,10 @@ node tool/build-web.mjs                                       # the app in a bro
 (cd relay && dart test && dart run bin/relay.dart)            # the relay, at ws://127.0.0.1:8787
 ```
 
+CI keeps those results current: [`tool/ci/messaging-tests.yml`](tool/ci/messaging-tests.yml), copied to glyph's
+`.github/workflows/` with a release, runs the unit tests on each push and the live suite then and daily at 07:41 UTC,
+and commits the results to glyph's `test-status` branch, which the page reads in developer mode.
+
 A few parts have build scripts of their own in [`tool/`](tool): the direct-link core (Rust, `build-p2p.sh`), the
 helpers for other chat networks (Go, `build-*sidecar.sh`) and Telegram's library (`build-tdlib.sh`). The app builds
 without them and leaves those features out.

@@ -12,6 +12,7 @@
 //     dart run tool/test_status.dart unit --shard 2/8 --save a.jsonl   every eighth file from the third: one runner's share
 //     dart run tool/test_status.dart unit --from a.jsonl --from b.jsonl   the shares' logs read as one run
 //     dart run tool/test_status.dart unit --commit 99908a2a   the commit said to be run, where git here can't say it
+//     dart run tool/test_status.dart unit --dirty              said to have been run with changes not committed
 //
 // Each suite's results go into assets/dev/test_status.json (--out for another file); a suite not run keeps its last
 // results there, and a run of a few files (`-- paths`, a test just written or put right, or a --shard) keeps the rest
@@ -384,7 +385,7 @@ Future<RunResult> run(String root, List<String> paths, {required bool live, Stri
 
 Never _usage(String why) {
   stderr.writeln('$why\n\nUsage: dart run tool/test_status.dart unit|e2e|both [--from machine.jsonl]… [--save machine.jsonl] '
-      '[--out file.json] [--shard i/n] [--commit sha] [-- paths…]');
+      '[--out file.json] [--shard i/n] [--commit sha] [--dirty] [-- paths…]');
   exit(64);
 }
 
@@ -395,8 +396,11 @@ Future<void> main(List<String> argv) async {
   final paths = dash < 0 ? <String>[] : argv.sublist(dash + 1);
   final options = <String, List<String>>{};
   final which = <String>[];
+  var saidDirty = false;
   for (var i = 0; i < own.length; i++) {
-    if (const ['--from', '--save', '--out', '--shard', '--commit'].contains(own[i])) {
+    if (own[i] == '--dirty') {
+      saidDirty = true;
+    } else if (const ['--from', '--save', '--out', '--shard', '--commit'].contains(own[i])) {
       if (i + 1 >= own.length) _usage('${own[i]} needs a value.');
       (options[own[i]] ??= []).add(own[++i]);
     } else {
@@ -428,7 +432,7 @@ Future<void> main(List<String> argv) async {
     // as not to stand in the way of another session's git while this one reads. CI names the app's commit (--commit):
     // its checkout's own is the glyph repository's, which holds the app in messaging/.
     final commit = named ?? _git(root, ['rev-parse', '--short=8', 'HEAD']);
-    final dirty = _git(root, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no']).isNotEmpty;
+    final dirty = saidDirty || _git(root, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no']).isNotEmpty;
     final RunResult result;
     final DateTime at;
     if (from.isNotEmpty) {

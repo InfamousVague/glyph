@@ -17,8 +17,12 @@ shift
 
 # The app's commit, as glyph's commit message gives it ("Uplink 0.13.61 (UplinkMessenger/Uplink 99908a2a…)", "Uplink
 # 0.13.60 (c29b4509)"): glyph's own commit means nothing in the app. Glyph's, marked so, where the message names none.
-commit=$(git log -1 --format=%B | grep -oE '\b[0-9a-f]{8,40}\b' | tail -1 | cut -c1-8 || true)
+said=$(git log -1 --format=%B)
+commit=$(printf '%s' "$said" | grep -oE '\b[0-9a-f]{8,40}\b' | tail -1 | cut -c1-8 || true)
 [ -n "$commit" ] || commit="glyph:$(git rev-parse --short=8 HEAD)"
+# A trial of unreleased work says so in its message, and the page says it beside the commit.
+dirty=()
+case "$said" in *'changes not committed'*) dirty=(--dirty) ;; esac
 
 from=()
 for log in "$@"; do from+=(--from "$log"); done
@@ -36,7 +40,7 @@ for attempt in 1 2 3; do
     git -C "$out" checkout -q --orphan "$RESULTS"
     git -C "$out" rm -rfq --cached --ignore-unmatch .
   fi
-  dart run tool/test_status.dart "$suite" "${from[@]}" --commit "$commit" --out "$out/test_status.json" | tee "$RUNNER_TEMP/said.txt"
+  dart run tool/test_status.dart "$suite" "${from[@]}" --commit "$commit" ${dirty[@]+"${dirty[@]}"} --out "$out/test_status.json" | tee "$RUNNER_TEMP/said.txt"
   git -C "$out" add test_status.json
   git -C "$out" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit -qm "$suite tests of Uplink $commit, run $GITHUB_RUN_ID"

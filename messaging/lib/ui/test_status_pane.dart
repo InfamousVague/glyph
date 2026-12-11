@@ -7,7 +7,14 @@
 ///
 /// Test names, file paths and areas are data: drawn as they are, never translated, each kept to its own direction where
 /// the app is drawn right to left. The bars are drawn from the reading direction's start, mirrored there.
+///
+/// CI's newest results are asked for as the page first opens, and again from its row under the last runs (Matt,
+/// 2026-12-11: "wire this to a CI so it keeps itself current and deploy when done"); each suite says whether it is
+/// CI's or the one shipped with this build, and the commit it was of. In a browser, this build's alone
+/// ([TestStatusStore.asksCi]).
 library;
+
+import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -40,24 +47,54 @@ String testStatusSummary(SettingsModel m) {
 /// The page's cards: the last runs, then the end-to-end suite's areas and the unit tests'. Each is drawn again once the
 /// results are read.
 List<Widget> testStatusPane(BuildContext context, SettingsModel m) {
-  final store = TestStatusStore.instance..load();
+  final store = TestStatusStore.instance
+    ..load()
+    ..checkOnce();
   return [
-    PaneLive(listenable: store, cards: () => _lastRuns(store.status)),
+    PaneLive(listenable: store, cards: () => _lastRuns(store)),
     PaneLive(listenable: store, cards: () => _suiteCard(store.status?.e2e, 'End-to-end tests')),
     PaneLive(listenable: store, cards: () => _suiteCard(store.status?.unit, 'Unit tests')),
   ];
 }
 
-Widget _lastRuns(TestStatus? status) {
+Widget _lastRuns(TestStatusStore store) {
+  final status = store.status;
   if (status == null) return const SizedBox.shrink();
   return PaneSection(
     title: 'Last runs',
-    footer: const Tr('The last run of each suite, shipped with this build: a phone or a computer can\'t run them. Every mark on a bar is one test.'),
+    footer: const Tr('The last run of each suite, by CI or as shipped with this build: a phone or a computer can\'t run them. Every mark on a bar is one test.'),
     children: [
       _SuiteRow(key: const ValueKey('test-suite-e2e'), name: 'End-to-end tests'.t, suite: status.e2e),
       _SuiteRow(key: const ValueKey('test-suite-unit'), name: 'Unit tests'.t, suite: status.unit),
+      if (TestStatusStore.asksCi) _CiRow(key: const ValueKey('test-ci-check'), store: store),
     ],
   );
+}
+
+/// CI asked again for its newest results, and what came of asking last: when, or why there was nothing.
+class _CiRow extends StatelessWidget implements PaneRow {
+  const _CiRow({super.key, required this.store});
+  final TestStatusStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = store.lastCheck;
+    final said = store.checking
+        ? 'Checking…'.t
+        : switch (last?.answer) {
+            null => null,
+            CiAnswer.read => 'Checked {time}'.tf({'time': ownWords(messageWhen(last!.at))}),
+            CiAnswer.unreachable => 'Couldn\'t reach CI'.t,
+            CiAnswer.unreadable => 'CI\'s results couldn\'t be read'.t,
+          };
+    return SettingRow(
+      icon: AppIcon(Lucide.refreshCw, size: 18),
+      label: 'Check CI for newer results',
+      hint: said == null ? null : Text(said),
+      disabled: store.checking,
+      onPress: store.checking ? null : () => unawaited(store.check()),
+    );
+  }
 }
 
 Widget _suiteCard(TestSuite? suite, String title) {
@@ -153,7 +190,17 @@ class _SuiteRow extends StatelessWidget implements PaneRow {
         SizedBox(height: t.lenOf('0.15rem')),
         // Each piece kept to its own direction, so where the app reads right to left a time's "PM" stays beside it and
         // the minutes' number beside their word.
-        Text([if (s.version.isNotEmpty) 'Uplink ${s.version}', if (s.commit.isNotEmpty) commit, messageWhen(s.at), testTook(s.ms)].map(ownWords).join(' · '), style: sm),
+        // Where they came from first: CI's newest, or the file this build shipped with.
+        Text(
+          [
+            s.source == TestSource.ci ? 'Run by CI'.t : 'Shipped with this build'.t,
+            if (s.version.isNotEmpty) 'Uplink ${s.version}',
+            if (s.commit.isNotEmpty) commit,
+            messageWhen(s.at),
+            testTook(s.ms),
+          ].map(ownWords).join(' · '),
+          style: sm,
+        ),
       ]),
     );
   }

@@ -490,7 +490,8 @@ signs it again.
   role may write there, not banned, not put out of the circle, may post in a read-only space). A deletion is taken
   only where whoever signed it may delete that message: its writer, the owner, or a role above it with Manage
   messages. Unsigned entries of anyone else's are passed over as before. A device hands on only what it can: its own
-  person's, and anyone else's signed whole.
+  person's, and anyone else's signed whole. A message taken away is not taken again when it comes again, from a device
+  that hadn't had the deletion yet or from the relay's kept copy.
 - **Live**, what comes is still taken on the relay's word who sent it, since a build from before signs nothing. A
   signature that is there and doesn't hold drops it: a message is taken out once its signature is checked, and an
   edit, a deletion, a vote or a reaction is taken only once it is.
@@ -500,6 +501,8 @@ signs it again.
 - **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, lib/voice/p256_check.dart, against pointycastle's 12),
   more than a few at once on an isolate of their own; in a browser, the browser's own WebCrypto
   (lib/voice/seal_check_web.dart), as Dart compiled to JavaScript takes hundreds of milliseconds a signature.
+  Signing is the device's own net key (`netSign`), which in a browser is still pointycastle compiled to JavaScript:
+  a pause of a few hundred milliseconds for each thing said there, until it is WebCrypto's too.
 - **Builds from before** read none of it: the fields are ones they pass over, a vote's and a reaction's signatures go
   in maps of their own beside them (`vs`, `rs`), and `dels` is a kind they have no case for.
 - **Not covered:** messages kept from before (no signature) stay shown where they are and are handed on by nobody but
