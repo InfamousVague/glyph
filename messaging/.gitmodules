@@ -16,9 +16,6 @@
 [submodule "extension"]
 	path = extension
 	url = https://github.com/Satellite-im/uplink-keys-extension.git
-[submodule "discord"]
-	path = discord
-	url = https://github.com/Satellite-im/uplink-discord-bridge.git
 [submodule "packages/uplink_icons"]
 	path = packages/uplink_icons
 	url = https://github.com/Satellite-im/uplink-icons.git
@@ -28,3 +25,15 @@
 [submodule "docs-src"]
 	path = docs-src
 	url = https://github.com/Satellite-im/uplink-docs.git
+[submodule "packages/uplink_crypto"]
+	path = packages/uplink_crypto
+	url = https://github.com/UplinkMessenger/uplink-crypto.git
+[submodule "packages/uplink_routes"]
+	path = packages/uplink_routes
+	url = https://github.com/UplinkMessenger/uplink-routes.git
+[submodule "packages/uplink_plugin_kit"]
+	path = packages/uplink_plugin_kit
+	url = https://github.com/UplinkMessenger/uplink-plugin-kit.git
+[submodule "packages/uplink_voice"]
+	path = packages/uplink_voice
+	url = https://github.com/UplinkMessenger/uplink-voice.git
