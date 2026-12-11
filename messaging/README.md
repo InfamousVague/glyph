@@ -131,6 +131,7 @@ You need [Flutter](https://docs.flutter.dev/get-started/install) (stable, with D
 ```sh
 flutter pub get
 flutter test                                                  # the app's tests
+dart run tool/test_status.dart unit                           # their results, for Settings › E2E & Unit Tests (developer mode)
 flutter build apk --release --target-platform android-arm64   # the phone app
 flutter build macos                                           # the Mac app; or `flutter build windows`, `flutter build linux`
 node tool/build-web.mjs                                       # the app in a browser, into build/web
