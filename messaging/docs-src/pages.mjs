@@ -27,6 +27,8 @@ export const sections = [
       { slug: 'share-links', icon: 'link-2', title: 'Share files as a link', summary: 'Give anyone a link to a file or folder, with a time limit, a watermark, and a list of who opened it.' },
       { slug: 'blends', icon: 'shapes', title: 'Blends', summary: 'One space shared by up to eight circles: one chat, one call, each person tagged with their circle.' },
       { slug: 'claude', icon: 'bot', title: 'Claude in a circle', summary: 'Ask Claude in any space with @Claude, with your circle\'s own API key.' },
+      // Uplink Admin (apps/admin), and its downloads for every computer (Matt, 2026-12-11: "we should instead offer uplink admin through the docs pages now that I think about it and offer downloads for all systems").
+      { slug: 'uplink-admin', icon: 'shield', title: 'Uplink Admin', summary: 'An app for looking after your circles and spaces: people, roles, kicks and bans, invites, the automod and the chat. Downloads for a Mac, Windows and Linux, or in a browser.' },
     ],
   },
   {
