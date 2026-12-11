@@ -1,14 +1,14 @@
 // Uplink's Slack helper (README.md, PROTOCOL.md). AGPL-3.0, as mautrix-slack and its slack-go fork, on
 // whose Slack client it is built.
 //
-// It signs in to Slack workspaces as the person, each with the token and cookie of a browser signed in to it, behaves
-// as Slack's website does (its API with the browser's session, and its live RTM stream, one for each workspace), and
-// speaks JSON lines over standard input and output: the protocol all of Uplink's account helpers share
-// (../ACCOUNT_HELPERS.md). Requests, each with an "id" its answer carries back:
+// It signs in to one Slack workspace as the person, with the token and cookie of a browser signed in to it, behaves
+// as Slack's website does (its API with the browser's session, and its live RTM stream), and speaks JSON lines over
+// standard input and output: the protocol all of Uplink's account helpers share (../ACCOUNT_HELPERS.md). Requests,
+// each with an "id" its answer carries back:
 //
-//	{"id":1,"op":"status"}                                       → {"linked","connected","me","name","handle","workspaces"}
-//	{"id":2,"op":"sign_in","cookies":{"d":"xoxd-…","token":"xoxc-…"}} → {"me","name","handle","team",…}, and "linked"
-//	{"id":3,"op":"unlink","team":"T…"}                           → null; that workspace forgotten (all, with no team)
+//	{"id":1,"op":"status"}                                       → {"linked","connected","me","name","handle"}
+//	{"id":2,"op":"sign_in","cookies":{"d":"xoxd-…","token":"xoxc-…"}} → {"me","name","handle"}, and the event "linked"
+//	{"id":3,"op":"unlink"}                                       → null; everything kept is forgotten
 //	{"id":4,"op":"chats"}                                        → [<chat>…], the chats with the newest messages
 //	{"id":5,"op":"history","chat":"T…-C…","before":"<ts>"}       → {"messages":[…],"more":bool}, oldest first
 //	{"id":6,"op":"send","to":"…","text":"…","quote":{"id"}}      → {"id":"<ts>","ts":…} (a quote: a reply in its thread)
@@ -19,13 +19,8 @@
 //	{"id":11,"op":"download","pointer":{…},"path":"…"}           → null once written
 //	{"id":12,"op":"who","who":"U…"}                              → {"id","name","handle","avatar"}
 //
-// and Slack's own (channels.go): workspaces, channels, channel_members, join, leave, create_channel, topic, purpose,
-// edit, thread, pins, pin, search, profile, emoji, typing, presence. An op that names a chat is done in the workspace
-// the chat id begins with; one that names none in its "team", else the first signed in to.
-//
 // Answers: {"id":1,"ok":true,"result":…} or {"id":1,"ok":false,"error":"…"}. Events, unasked, each with "ev": ready,
-// linked, unlinked, connected, disconnected, chat, message, edited, deleted, reaction, receipt, name, typing, presence,
-// left.
+// linked, unlinked, connected, disconnected, chat, message, edited, deleted, reaction, receipt, name.
 package main
 
 import (
@@ -43,7 +38,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -93,49 +87,9 @@ type request struct {
 	Emoji    string          `json:"emoji"`
 	Remove   bool            `json:"remove"`
 	Pointer  json.RawMessage `json:"pointer"`
-	// `who`, `open`, `profile`: a person's id; `presence`: a list of them.
-	Who names `json:"who"`
-	// `people`: what is looked for in the workspace's members, by name or handle; empty for all of them. `search`:
-	// what is looked for in messages.
+	Who      string          `json:"who"`
+	// `people`: what is looked for in the workspace's members, by name or handle; empty for all of them.
 	Query string `json:"query"`
-	// The workspace an op that names no chat is for; the first signed in to where there is none. `unlink`: the one to
-	// forget, all of them where there is none.
-	Team string `json:"team"`
-	// `channels`: archived channels too.
-	All bool `json:"all"`
-	// `active`: whether the person is online in the app (active.go).
-	On bool `json:"on"`
-	// `create_channel`: a private channel.
-	Private bool `json:"private"`
-	// `channel_members`: where the last page ended.
-	Cursor string `json:"cursor"`
-}
-
-// names is a request's `who`: one id, or a list of them. Anything else is taken as none, so the request is still
-// answered.
-type names []string
-
-func (n *names) UnmarshalJSON(b []byte) error {
-	var one string
-	if json.Unmarshal(b, &one) == nil {
-		*n = names{one}
-		return nil
-	}
-	var list []string
-	if json.Unmarshal(b, &list) == nil {
-		*n = list
-		return nil
-	}
-	*n = nil
-	return nil
-}
-
-// one is the id named, or "".
-func (n names) one() string {
-	if len(n) == 0 {
-		return ""
-	}
-	return n[0]
 }
 
 // account is one signed-in session: the library's client, its live stream, and who it is.
@@ -151,15 +105,6 @@ type account struct {
 	helloed atomic.Bool
 	// Whether the client has the website's version (what sign_in's client already asked for).
 	versioned bool
-	// Whether this account's stream is up; guarded by mu.
-	up bool
-	// The people whose presence the stream is asked to say (presence_sub), guarded by mu.
-	subs map[string]bool
-	// The workspace's icon as a file once fetched (guarded by mu), and whether team.info has been asked for it
-	// (guarded by iconLock, held while asking).
-	icon     string
-	iconDone bool
-	iconLock sync.Mutex
 
 	syncLock sync.Mutex
 }
@@ -172,19 +117,15 @@ var (
 	out     = json.NewEncoder(os.Stdout)
 	outLock sync.Mutex
 
-	// mu guards accts (the workspaces signed in to, in the order they were; empty while signed out), their streams'
-	// fields, and connected (whether any stream is up).
+	// mu guards acct (the session, nil while signed out), its stream's fields, and connected (whether the stream is
+	// up).
 	mu        sync.Mutex
-	accts     []*account
+	acct      *account
 	connected bool
 	// One sign-in or sign-out at a time.
 	signLock sync.Mutex
-	// One writing of sessions.json at a time, from the list as it then is.
-	persistLock sync.Mutex
-	// The requests being answered, and the work they and the stream left going on (telling the app of names and
-	// chats), which quitting waits for.
+	// The requests being answered, which quitting waits for.
 	inflight sync.WaitGroup
-	behind   sync.WaitGroup
 
 	// How Slack is reached: the library's requests, files, pictures, and the live stream. The tests point them at a
 	// stand-in for Slack; nothing else changes them.
@@ -242,15 +183,15 @@ func setup(errOut io.Writer) {
 
 // serve says the helper is ready, answers what [in] asks until it closes, then lets the session go.
 func serve(in io.Reader) {
-	var kept []*account
-	for _, s := range keptSessions() {
-		kept = append(kept, newAccount(s, nil))
+	var a *account
+	if s := loadSession(sessionPath()); s != nil {
+		a = newAccount(*s, nil)
+		mu.Lock()
+		acct = a
+		mu.Unlock()
 	}
-	mu.Lock()
-	accts = append([]*account(nil), kept...)
-	mu.Unlock()
-	event("ready", map[string]any{"linked": len(kept) > 0})
-	for _, a := range kept {
+	event("ready", map[string]any{"linked": a != nil})
+	if a != nil {
 		start(a)
 	}
 
@@ -271,10 +212,9 @@ func serve(in io.Reader) {
 	waited := make(chan struct{})
 	go func() {
 		inflight.Wait()
-		for _, a := range accounts() {
+		if a := current(); a != nil {
 			drop(a)
 		}
-		behind.Wait()
 		close(waited)
 	}()
 	select {
@@ -308,15 +248,6 @@ func handle(r request) {
 	say(answer(r.ID, result, err))
 }
 
-// later does [f] on its own goroutine, as work quitting waits for.
-func later(f func()) {
-	behind.Add(1)
-	go func() {
-		defer behind.Done()
-		f()
-	}()
-}
-
 // bg is the context of work no request bounds, carrying the log for the library to write to.
 func bg() context.Context { return log.WithContext(context.Background()) }
 
@@ -325,50 +256,11 @@ func bg() context.Context { return log.WithContext(context.Background()) }
 // errNotLinked answers every op but status, sign_in and unlink while no one is signed in.
 var errNotLinked = errors.New("not signed in to Slack")
 
-// accounts is the workspaces signed in to, in the order they were.
-func accounts() []*account {
+// current is the signed-in account, or nil.
+func current() *account {
 	mu.Lock()
 	defer mu.Unlock()
-	return append([]*account(nil), accts...)
-}
-
-// first is the workspace signed in to first, or nil: the one an op that names no workspace is for.
-func first() *account {
-	mu.Lock()
-	defer mu.Unlock()
-	if len(accts) == 0 {
-		return nil
-	}
-	return accts[0]
-}
-
-// byTeam is the account of workspace [team], or nil.
-func byTeam(team string) *account {
-	mu.Lock()
-	defer mu.Unlock()
-	for _, a := range accts {
-		if a.s.Team == team {
-			return a
-		}
-	}
-	return nil
-}
-
-// liveLocked is whether [a] is still signed in; the caller holds mu.
-func liveLocked(a *account) bool {
-	for _, b := range accts {
-		if b == a {
-			return true
-		}
-	}
-	return false
-}
-
-// live is whether [a] is still signed in: not signed out, ended by Slack, or replaced by a new sign-in.
-func live(a *account) bool {
-	mu.Lock()
-	defer mu.Unlock()
-	return liveLocked(a)
+	return acct
 }
 
 // newAccount makes the account for a session, on [cli] where sign_in already made the client. Nothing is asked of
@@ -378,13 +270,13 @@ func newAccount(s session, cli *slack.Client) *account {
 	if cli == nil {
 		cli = slack.New(s.Token, clientOptions(s.Cookies)...)
 	}
-	return &account{s: s, cli: cli, versioned: versioned, subs: map[string]bool{}}
+	return &account{s: s, cli: cli, versioned: versioned}
 }
 
 // start asks for the chats (said as `chat` events), which is also the check that a saved session still holds, then
-// opens the live stream, then fetches the workspace's icon.
+// opens the live stream.
 func start(a *account) {
-	later(func() {
+	go func() {
 		ctx := bg()
 		if fetchVersion && !a.versioned {
 			// What the website sends with each request; without it Slack still answers.
@@ -393,12 +285,11 @@ func start(a *account) {
 			}
 		}
 		a.syncChats(ctx)
-		if !live(a) {
+		if current() != a {
 			return
 		}
 		a.connect()
-		a.loadIcon(ctx)
-	})
+	}()
 }
 
 // connect opens the live stream (Slack's RTM websocket, as the website's own), which connects again by itself.
@@ -411,7 +302,7 @@ func (a *account) connect() {
 	}
 	rtm := a.cli.NewRTM(opts...)
 	mu.Lock()
-	if !liveLocked(a) {
+	if acct != a {
 		mu.Unlock()
 		cancel()
 		return
@@ -441,43 +332,33 @@ func (a *account) consume(ctx context.Context, rtm *slack.RTM) {
 	}
 }
 
-// anyUpLocked is whether any workspace's stream is up; the caller holds mu.
-func anyUpLocked() bool {
-	for _, a := range accts {
-		if a.up {
-			return true
-		}
-	}
-	return false
-}
-
-// setConnected notes whether [a]'s stream is up, and says `connected` or `disconnected` when that changes whether
-// any stream is. Nothing is noted for an account no longer signed in.
+// setConnected notes whether [a]'s stream is up, and says `connected` or `disconnected` when that changes. Nothing
+// is noted or said for an account that is no longer the session.
 func setConnected(a *account, now bool) {
 	mu.Lock()
-	if !liveLocked(a) || a.up == now {
+	if acct != a || connected == now {
 		mu.Unlock()
 		return
 	}
-	a.up = now
-	upNow := anyUpLocked()
-	changed := upNow != connected
-	connected = upNow
+	connected = now
 	mu.Unlock()
-	switch {
-	case !changed:
-	case upNow:
+	if now {
 		event("connected", nil)
-	default:
+	} else {
 		event("disconnected", nil)
 	}
 }
 
-// stopStream closes [a]'s live stream, if it was opened.
-func stopStream(a *account) {
+// drop lets go of [a], if it is still the session: its stream closed, what was remembered of it forgotten.
+func drop(a *account) bool {
 	mu.Lock()
+	if acct != a {
+		mu.Unlock()
+		return false
+	}
+	acct = nil
+	connected = false
 	rtm, stop := a.rtm, a.stop
-	a.up = false
 	mu.Unlock()
 	if stop != nil {
 		stop()
@@ -485,107 +366,30 @@ func stopStream(a *account) {
 	if rtm != nil {
 		_ = rtm.Disconnect()
 	}
-}
-
-// drop lets go of [a], if it is still signed in: its stream closed, what was kept of its workspace for a while
-// forgotten, and once no workspace is left, everything this run remembered. Where others are left and none of their
-// streams is up, `disconnected` is said.
-func drop(a *account) bool {
-	mu.Lock()
-	i := slices.Index(accts, a)
-	if i < 0 {
-		mu.Unlock()
-		return false
-	}
-	accts = slices.Delete(accts, i, i+1)
-	a.up = false
-	was := connected
-	connected = anyUpLocked()
-	left := len(accts)
-	mu.Unlock()
-	stopStream(a)
-	forgetTeam(a.s.Team)
-	if left == 0 {
-		seen.reset()
-	} else if was && !connected {
-		event("disconnected", nil)
-	}
+	seen.reset()
 	return true
 }
 
-// install puts [a] among the workspaces signed in to: in the place of the account of the same workspace, whose stream
-// is closed, else after the others.
-func install(a *account) {
-	mu.Lock()
-	var old *account
-	if i := slices.IndexFunc(accts, func(b *account) bool { return b.s.Team == a.s.Team }); i >= 0 {
-		old, accts[i] = accts[i], a
-	} else {
-		accts = append(accts, a)
-	}
-	mu.Unlock()
-	if old == nil {
-		return
-	}
-	stopStream(old)
-	forgetTeam(old.s.Team)
-	mu.Lock()
-	was := connected
-	connected = anyUpLocked()
-	mu.Unlock()
-	if was && !connected {
-		event("disconnected", nil)
-	}
-}
-
-// ended is Slack turning a session away: that workspace is forgotten and the app told, to ask for a new sign-in. The
-// other workspaces go on.
+// ended is Slack turning the session away: everything is forgotten and the app told, to ask for a new sign-in.
 func ended(a *account, err error) {
 	if !drop(a) {
 		return
 	}
-	log.Warn().Err(err).Str("team", a.s.Team).Msg("Slack ended the session")
-	keepOrForget()
-	event("unlinked", map[string]any{"error": endedWords(err), "team": a.s.Team})
+	log.Warn().Err(err).Msg("Slack ended the session")
+	forgetFiles()
+	event("unlinked", map[string]any{"error": endedWords(err)})
 }
 
-// persist writes sessions.json from the workspaces signed in to now.
-func persist() error {
-	persistLock.Lock()
-	defer persistLock.Unlock()
-	list := []session{}
-	for _, a := range accounts() {
-		list = append(list, a.s)
-	}
-	return saveSessions(sessionsPath(), list)
-}
-
-// keepOrForget writes sessions.json where a workspace is left, and forgets everything kept on disk where none is.
-func keepOrForget() {
-	if len(accounts()) == 0 {
-		forgetFiles()
-		return
-	}
-	if err := persist(); err != nil {
-		log.Err(err).Msg("save sessions")
-	}
-}
-
-// forgetFiles removes what the sessions keep on disk: the saved sign-ins (and one half written, and the session.json
-// of before), and the cached pictures.
+// forgetFiles removes what a session keeps on disk: the saved sign-in, one half written, and the cached pictures.
 func forgetFiles() {
-	persistLock.Lock()
-	defer persistLock.Unlock()
-	for _, p := range []string{sessionsPath(), oldSessionPath()} {
-		_ = os.Remove(p)
-		_ = os.Remove(p + ".new")
-	}
+	_ = os.Remove(sessionPath())
+	_ = os.Remove(sessionPath() + ".new")
 	_ = os.RemoveAll(avatarDir())
 }
 
-// identity is who the account is and in which workspace, as sign_in's answer and the `linked` event give it.
+// identity is who the account is, as sign_in's answer and the `linked` event give it.
 func (a *account) identity() map[string]any {
-	return map[string]any{"me": a.s.Me, "name": a.s.Name, "handle": a.s.Handle, "team": a.s.Team, "team_name": a.s.TeamName, "team_domain": a.s.TeamDomain}
+	return map[string]any{"me": a.s.Me, "name": a.s.Name, "handle": a.s.Handle}
 }
 
 // view is what convert.go needs beside a chat or message to put it in the protocol's shape: the workspace, who the
@@ -600,27 +404,18 @@ func (a *account) view() view {
 	}
 }
 
-// status answers `status`: whether any session is held, whether any stream is up, whose the first is, and every
-// workspace (the icon as far as it is fetched already).
+// status answers `status`: whether a session is held, whether its stream is up, and whose it is.
 func status() map[string]any {
-	list := accounts()
-	ws := []map[string]any{}
-	for _, a := range list {
-		ws = append(ws, a.workspace())
-	}
 	mu.Lock()
-	up := connected
-	mu.Unlock()
-	if len(list) == 0 {
-		return map[string]any{"linked": false, "connected": false, "me": "", "name": "", "handle": "", "workspaces": ws}
+	defer mu.Unlock()
+	if acct == nil {
+		return map[string]any{"linked": false, "connected": false, "me": "", "name": "", "handle": ""}
 	}
-	a := list[0]
-	return map[string]any{"linked": true, "connected": up, "me": a.s.Me, "name": a.s.Name, "handle": a.s.Handle, "workspaces": ws}
+	return map[string]any{"linked": true, "connected": connected, "me": acct.s.Me, "name": acct.s.Name, "handle": acct.s.Handle}
 }
 
 // signIn takes the browser's token and cookies, asks Slack whose they are (which is also the check that it takes
-// them), keeps the session and connects. The workspace is the one the token is for: a new one is added beside those
-// signed in to already, and one signed in to already is replaced.
+// them), keeps the session and connects. The workspace is the one the token is for.
 func signIn(ctx context.Context, given map[string]string) (any, error) {
 	signLock.Lock()
 	defer signLock.Unlock()
@@ -660,28 +455,14 @@ func signIn(ctx context.Context, given map[string]string) (any, error) {
 		Token:      token,
 		Cookies:    cookies,
 	}
-	a := newAccount(s, cli)
-	// Kept first, then put among the workspaces: what is kept is never less than what runs.
-	persistLock.Lock()
-	list := []session{}
-	replaced := false
-	for _, b := range accounts() {
-		if b.s.Team == team {
-			list, replaced = append(list, s), true
-			continue
-		}
-		list = append(list, b.s)
+	if old := current(); old != nil {
+		drop(old)
 	}
-	if !replaced {
-		list = append(list, s)
-	}
-	if err := saveSessions(sessionsPath(), list); err != nil {
-		persistLock.Unlock()
-		log.Err(err).Msg("save sessions")
+	if err := saveSession(sessionPath(), s); err != nil {
+		log.Err(err).Msg("save session")
 		return nil, errors.New("the sign-in could not be kept on this device: " + err.Error())
 	}
-	install(a)
-	persistLock.Unlock()
+	a := newAccount(s, cli)
 	seen.meet(me)
 	for _, ch := range boot.Channels {
 		seen.noteChat(ch.Channel)
@@ -689,42 +470,29 @@ func signIn(ctx context.Context, given map[string]string) (any, error) {
 	for _, ch := range boot.IMs {
 		seen.noteChat(ch.Channel)
 	}
+	mu.Lock()
+	acct = a
+	mu.Unlock()
 	event("linked", a.identity())
 	start(a)
 	return a.identity(), nil
 }
 
-// unlink forgets the session of workspace [team] here, or every session where [team] is "". Slack is not told: its
-// sign-out would end the browser's session too, since the token and cookie are the browser's own.
-func unlink(team string) {
+// unlink forgets the session here. Slack is not told: its sign-out would end the browser's session too, since the
+// token and cookie are the browser's own.
+func unlink() {
 	signLock.Lock()
 	defer signLock.Unlock()
-	if team == "" {
-		for _, a := range accounts() {
-			drop(a)
-		}
-		forgetFiles()
-		return
-	}
-	if a := byTeam(team); a != nil {
+	if a := current(); a != nil {
 		drop(a)
 	}
-	keepOrForget()
+	forgetFiles()
 }
 
 // --- requests -------------------------------------------------------------------------------------------------------
 
-// chatOps are the ops that name a chat (in `to`, or `chat` for history): each is done by the account of the
-// workspace the chat id begins with, or the first one signed in to for a bare channel id.
-var chatOps = map[string]bool{
-	"history": true, "send": true, "send_media": true, "read": true, "react": true, "delete": true,
-	"channel_members": true, "join": true, "leave": true, "topic": true, "purpose": true, "edit": true,
-	"thread": true, "pins": true, "pin": true, "typing": true,
-}
-
-// do answers one request: status, sign_in and unlink here, the rest by the account of the workspace it is for. A
-// request has a minute, and one that moves a file nearly three. A failure that means Slack turned the session away
-// also ends that workspace's session.
+// do answers one request: status, sign_in and unlink here, the rest by the account. A request has a minute, and one
+// that moves a file nearly three. A failure that means Slack turned the session away also ends it.
 func do(r request) (any, error) {
 	limit := 60 * time.Second
 	if r.Op == "download" || r.Op == "send_media" {
@@ -743,24 +511,12 @@ func do(r request) (any, error) {
 	case "sign_in":
 		return signIn(ctx, r.Cookies)
 	case "unlink":
-		unlink(strings.TrimSpace(r.Team))
+		unlink()
 		return nil, nil
 	}
-	if first() == nil {
+	a := current()
+	if a == nil {
 		return nil, errNotLinked
-	}
-	switch {
-	case r.Op == "active":
-		setActive(r.On)
-		return nil, nil
-	case r.Op == "chats" && r.Team == "":
-		return allChats(ctx)
-	case r.Op == "workspaces":
-		return workspaces(ctx), nil
-	}
-	a, err := route(r)
-	if err != nil {
-		return nil, err
 	}
 	result, err := a.do(ctx, r)
 	if err != nil {
@@ -771,83 +527,6 @@ func do(r request) (any, error) {
 		return nil, plain(err)
 	}
 	return result, nil
-}
-
-// errNoWorkspace answers a request for a workspace not signed in to here.
-var errNoWorkspace = errors.New("that Slack workspace is not signed in here")
-
-// route is the account a request is for: by the chat it names, else by its `team` (a file's, for download), else
-// the first signed in to.
-func route(r request) (*account, error) {
-	if chatOps[r.Op] {
-		id := strings.TrimSpace(cmp.Or(r.Chat, r.To))
-		if id == "" {
-			return nil, errors.New("no chat was named")
-		}
-		team, _, ok := strings.Cut(id, "-")
-		if !ok {
-			return first(), nil
-		}
-		if a := byTeam(team); a != nil {
-			return a, nil
-		}
-		return nil, errors.New("that is not a chat of a Slack workspace signed in here")
-	}
-	team := strings.TrimSpace(r.Team)
-	if team == "" && r.Op == "download" {
-		if p, err := parsePointer(r.Pointer); err == nil {
-			team = teamOfFile(p.URL)
-		}
-		if team != "" && byTeam(team) == nil {
-			team = ""
-		}
-	}
-	if team == "" {
-		return first(), nil
-	}
-	if a := byTeam(team); a != nil {
-		return a, nil
-	}
-	return nil, errNoWorkspace
-}
-
-// teamOfFile is the workspace a Slack file's address names ("…/files-pri/T0123-F0456/…"), or "".
-func teamOfFile(link string) string {
-	u, err := url.Parse(link)
-	if err != nil {
-		return ""
-	}
-	for _, part := range strings.Split(u.Path, "/") {
-		if team, file, ok := strings.Cut(part, "-"); ok && strings.HasPrefix(team, "T") && slackIDPattern.MatchString(team) && slackIDPattern.MatchString(file) {
-			return team
-		}
-	}
-	return ""
-}
-
-// allChats answers `chats` without a workspace: every workspace's, in the order they were signed in to. A workspace
-// that fails is left out (and its session ended where Slack turned it away); only where all fail is it an error.
-func allChats(ctx context.Context) (any, error) {
-	out := []chatOut{}
-	var firstErr error
-	for _, a := range accounts() {
-		list, err := a.chats(ctx)
-		if err != nil {
-			log.Warn().Err(err).Str("team", a.s.Team).Msg("chats")
-			if rejected(err) {
-				ended(a, err)
-			}
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		out = append(out, list...)
-	}
-	if len(out) == 0 && firstErr != nil {
-		return nil, plain(firstErr)
-	}
-	return out, nil
 }
 
 // channelOf is the Slack channel of chat [id], or an error in words.
@@ -864,76 +543,57 @@ func (a *account) channelOf(id string) (string, error) {
 
 // do answers the ops that need a session, each on the Slack channel its chat id names.
 func (a *account) do(ctx context.Context, r request) (any, error) {
-	var ch string
-	if chatOps[r.Op] {
-		var err error
-		if ch, err = a.channelOf(cmp.Or(r.Chat, r.To)); err != nil {
-			return nil, err
-		}
-	}
 	switch r.Op {
 	case "chats":
 		return a.chats(ctx)
 	case "history":
+		ch, err := a.channelOf(r.Chat)
+		if err != nil {
+			return nil, err
+		}
 		return a.history(ctx, ch, r.Before)
 	case "send":
+		ch, err := a.channelOf(r.To)
+		if err != nil {
+			return nil, err
+		}
 		return a.send(ctx, ch, r)
 	case "send_media":
+		ch, err := a.channelOf(r.To)
+		if err != nil {
+			return nil, err
+		}
 		return a.sendMedia(ctx, ch, r)
 	case "read":
+		ch, err := a.channelOf(r.To)
+		if err != nil {
+			return nil, err
+		}
 		return nil, a.read(ctx, ch, r.Upto)
 	case "react":
+		ch, err := a.channelOf(r.To)
+		if err != nil {
+			return nil, err
+		}
 		return nil, a.react(ctx, ch, r.Target, r.Emoji, r.Remove)
 	case "delete":
+		ch, err := a.channelOf(r.To)
+		if err != nil {
+			return nil, err
+		}
 		if r.Target == "" {
 			return nil, errors.New("no message to delete")
 		}
-		_, _, err := a.cli.DeleteMessageContext(ctx, ch, r.Target)
+		_, _, err = a.cli.DeleteMessageContext(ctx, ch, r.Target)
 		return nil, err
 	case "download":
 		return nil, a.download(ctx, r.Pointer, r.Path)
 	case "who":
-		return a.who(ctx, r.Who.one())
+		return a.who(ctx, r.Who)
 	case "people":
 		return a.people(ctx, r.Query)
 	case "open":
-		return a.open(ctx, r.Who.one())
-	case "channels":
-		return a.channels(ctx, r.All)
-	case "channel_members":
-		return a.channelMembers(ctx, ch, r.Cursor)
-	case "join":
-		return a.join(ctx, ch)
-	case "leave":
-		return nil, a.leave(ctx, ch)
-	case "create_channel":
-		return a.createChannel(ctx, r.Name, r.Private)
-	case "topic":
-		_, err := a.cli.SetTopicOfConversationContext(ctx, ch, r.Text)
-		forgetChannels(a.s.Team)
-		return nil, err
-	case "purpose":
-		_, err := a.cli.SetPurposeOfConversationContext(ctx, ch, r.Text)
-		forgetChannels(a.s.Team)
-		return nil, err
-	case "edit":
-		return nil, a.edit(ctx, ch, r.Target, r.Text)
-	case "thread":
-		return a.thread(ctx, ch, r.Target)
-	case "pins":
-		return a.pins(ctx, ch)
-	case "pin":
-		return nil, a.pin(ctx, ch, r.Target, r.Remove)
-	case "search":
-		return a.search(ctx, r.Query)
-	case "profile":
-		return a.profile(ctx, r.Who.one())
-	case "emoji":
-		return a.emoji(ctx)
-	case "typing":
-		return nil, a.typing(ch)
-	case "presence":
-		return a.presence(ctx, r.Who)
+		return a.open(ctx, r.Who)
 	}
 	return nil, fmt.Errorf("the Slack helper does not know %q", r.Op)
 }
@@ -1012,13 +672,6 @@ func (m *memory) noteChat(ch slack.Channel) {
 		}
 	}
 	m.chats[ch.ID] = ch
-}
-
-// unsay forgets that the app was told of chat [id] (it was left): a message in it later says it again first.
-func (m *memory) unsay(id string) {
-	m.Lock()
-	defer m.Unlock()
-	delete(m.said, id)
 }
 
 // markSaid notes that the app was told of chat [id], and says whether it had been before.
@@ -1239,26 +892,22 @@ const (
 	peopleFor   = 10 * time.Minute
 )
 
-// rosterList is a workspace's members as last listed.
-type rosterList struct {
+// roster is the workspace's members as last listed, for this run: users.list is the whole workspace a page at a
+// time, too much to ask at every letter typed.
+var roster struct {
+	sync.Mutex
+	team string
 	at   time.Time
 	list []person
 }
-
-// roster is each workspace's members as last listed, for this run: users.list is the whole workspace a page at a
-// time, too much to ask at every letter typed.
-var roster = struct {
-	sync.Mutex
-	of map[string]rosterList
-}{of: map[string]rosterList{}}
 
 // members is the workspace's people, listed once every ten minutes: no apps, no one removed, not the person
 // themself. The first thousand in a workspace of more; anyone met in a chat is known besides (seen).
 func (a *account) members(ctx context.Context) ([]person, error) {
 	roster.Lock()
 	defer roster.Unlock()
-	if got, ok := roster.of[a.s.Team]; ok && time.Since(got.at) < peopleFor {
-		return got.list, nil
+	if roster.team == a.s.Team && roster.list != nil && time.Since(roster.at) < peopleFor {
+		return roster.list, nil
 	}
 	list := []person{}
 	p := a.cli.GetUsersPaginated(slack.GetUsersOptionLimit(200), slack.GetUsersOptionTeamID(a.s.Team))
@@ -1283,7 +932,7 @@ func (a *account) members(ctx context.Context) ([]person, error) {
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool { return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name) })
-	roster.of[a.s.Team] = rosterList{at: time.Now(), list: list}
+	roster.team, roster.at, roster.list = a.s.Team, time.Now(), list
 	return list, nil
 }
 
@@ -1475,8 +1124,6 @@ func (a *account) chats(ctx context.Context) ([]chatOut, error) {
 		if ch.IsIM && ch.IsUserDeleted {
 			continue
 		}
-		// Every conversation it lists is one the person is in.
-		ch.IsMember = true
 		list = append(list, ch)
 	}
 	sort.SliceStable(list, func(i, j int) bool { return side[list[i].ID].Latest > side[list[j].ID].Latest })
@@ -1493,7 +1140,7 @@ func (a *account) chats(ctx context.Context) ([]chatOut, error) {
 func (a *account) syncChats(ctx context.Context) {
 	a.syncLock.Lock()
 	defer a.syncLock.Unlock()
-	if !live(a) {
+	if current() != a {
 		return
 	}
 	if _, err := a.chats(ctx); err != nil {
@@ -1507,25 +1154,16 @@ func (a *account) syncChats(ctx context.Context) {
 // sayChat tells the app of one chat again (it was renamed, joined, or a message came in it): asked of Slack, with
 // [latest] as its newest message where one just came.
 func (a *account) sayChat(ctx context.Context, ch string, latest *slack.Msg) {
-	if _, err := a.chatNow(ctx, ch, latest); err != nil {
-		log.Warn().Err(err).Msg("conversations.info")
-	}
-}
-
-// chatNow is one chat as Slack has it now (conversations.info), said as a `chat` event too; [latest] is its newest
-// message where one just came.
-func (a *account) chatNow(ctx context.Context, ch string, latest *slack.Msg) (chatOut, error) {
-	info, err := a.cli.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: ch, IncludeNumMembers: true})
+	info, err := a.cli.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: ch})
 	if err != nil {
-		return chatOut{}, err
+		log.Warn().Err(err).Msg("conversations.info")
+		return
 	}
 	var given map[string]*slack.Msg
 	if latest != nil {
 		given = map[string]*slack.Msg{ch: latest}
 	}
-	got := a.chatsOf(ctx, []slack.Channel{*info}, nil, given)
-	a.sayChats(got)
-	return got[0], nil
+	a.sayChats(a.chatsOf(ctx, []slack.Channel{*info}, nil, given))
 }
 
 // groupOf is whether chat [ch] is a group, from what this run knows of it, else asked of Slack.
@@ -1602,12 +1240,6 @@ func (a *account) history(ctx context.Context, ch, before string) (any, error) {
 			page = append(page, m.Msg)
 		}
 	}
-	return map[string]any{"messages": a.messagesOf(ctx, ch, page), "more": more}, nil
-}
-
-// messagesOf puts messages of channel [ch] into the protocol's shape, oldest first: those to show, with everyone
-// they name known first. Each is remembered, and the app is told the names of who sent them.
-func (a *account) messagesOf(ctx context.Context, ch string, page []slack.Msg) []messageOut {
 	var ids []string
 	for _, m := range page {
 		ids = append(ids, senderOf(m))
@@ -1618,23 +1250,21 @@ func (a *account) messagesOf(ctx context.Context, ch string, page []slack.Msg) [
 	}
 	a.lookUp(ctx, ids)
 	group := a.groupOf(ctx, ch)
-	for _, m := range page {
-		a.noteMessage(ch, m)
-	}
 	list := []messageOut{}
 	v := a.view()
 	for _, m := range page {
+		a.noteMessage(ch, m)
 		if shown(m) {
 			list = append(list, messageOf(v, ch, group, m))
 		}
 	}
 	sort.SliceStable(list, func(i, j int) bool { return list[i].ID < list[j].ID })
-	later(func() {
+	go func() {
 		for _, m := range page {
 			a.sayName(senderOf(m))
 		}
-	})
-	return list
+	}()
+	return map[string]any{"messages": list, "more": more}, nil
 }
 
 // --- sending --------------------------------------------------------------------------------------------------------
@@ -1857,16 +1487,15 @@ func (a *account) chatOfChannel(ch string) string { return chatID(a.s.Team, ch) 
 // onEvent takes one thing the live stream said: the connection's own state, messages, reactions, reads, and changes
 // to chats and people. Nothing once [a] is no longer the session.
 func (a *account) onEvent(ctx context.Context, data any) {
-	if !live(a) {
+	if current() != a {
 		return
 	}
 	switch ev := data.(type) {
 	case *slack.HelloEvent:
 		setConnected(a, true)
-		a.resubscribe()
 		if a.helloed.Swap(true) && !ev.Resume {
 			// Connected again: what changed meanwhile. Not on the stream's own goroutine.
-			later(func() { a.syncChats(bg()) })
+			go a.syncChats(bg())
 		}
 	case *slack.DisconnectedEvent:
 		if !ev.Intentional {
@@ -1889,7 +1518,7 @@ func (a *account) onEvent(ctx context.Context, data any) {
 		log.Error().Msg("the live connection gave up; trying again in a minute")
 		go func() {
 			time.Sleep(reconnectAfterFatal)
-			if live(a) {
+			if current() == a {
 				a.connect()
 			}
 		}()
@@ -1909,76 +1538,26 @@ func (a *account) onEvent(ctx context.Context, data any) {
 		a.onMarked(ev.Subscription.Channel, ev.Subscription.LastRead)
 	case *slack.ChannelJoinedEvent:
 		seen.noteChat(ev.Channel)
-		a.changed(ev.Channel.ID)
+		go a.sayChat(bg(), ev.Channel.ID, nil)
 	case *slack.GroupJoinedEvent:
 		seen.noteChat(ev.Channel)
-		a.changed(ev.Channel.ID)
-	case *slack.ChannelCreatedEvent:
-		// Said to everyone in the workspace; only one the person made is one they are in.
-		if ev.Channel.Creator == a.s.Me {
-			a.changed(ev.Channel.ID)
-		} else {
-			forgetChannels(a.s.Team)
-		}
+		go a.sayChat(bg(), ev.Channel.ID, nil)
 	case *slack.ChannelRenameEvent:
-		a.changed(ev.Channel.ID)
+		go a.sayChat(bg(), ev.Channel.ID, nil)
 	case *slack.GroupRenameEvent:
-		a.changed(ev.Group.ID)
+		go a.sayChat(bg(), ev.Group.ID, nil)
 	case *slack.ChannelUpdateEvent:
-		a.changed(ev.Channel)
-	case *slack.ChannelUnarchiveEvent:
-		a.changed(ev.Channel)
-	case *slack.GroupUnarchiveEvent:
-		a.changed(ev.Channel)
-	case *slack.ChannelLeftEvent:
-		a.onLeft(ev.Channel)
-	case *slack.GroupLeftEvent:
-		a.onLeft(ev.Channel)
-	case *slack.ChannelDeletedEvent:
-		a.onLeft(ev.Channel)
-	case *slack.ChannelArchiveEvent:
-		a.onLeft(ev.Channel)
-	case *slack.GroupArchiveEvent:
-		a.onLeft(ev.Channel)
-	case *slack.UserTypingEvent:
-		if ev.Channel != "" && ev.User != "" && ev.User != a.s.Me {
-			event("typing", map[string]any{"chat": a.chatOfChannel(ev.Channel), "from": ev.User})
-		}
-	case *slack.PresenceChangeEvent:
-		ids := ev.Users
-		if ev.User != "" {
-			ids = append(ids, ev.User)
-		}
-		for _, id := range ids {
-			event("presence", map[string]any{"id": id, "presence": ev.Presence})
-		}
-	case *slack.ManualPresenceChangeEvent:
-		// The person's own presence, set by them.
-		event("presence", map[string]any{"id": a.s.Me, "presence": ev.Presence})
+		go a.sayChat(bg(), ev.Channel, nil)
 	case *slack.UserChangeEvent:
 		seen.meet(personOfUser(ev.User))
-		later(func() { a.sayName(ev.User.ID) })
+		go a.sayName(ev.User.ID)
 	case *slack.UserProfileChangedEvent:
 		seen.meet(personOfUser(ev.User))
-		later(func() { a.sayName(ev.User.ID) })
+		go a.sayName(ev.User.ID)
+	case *slack.ChannelLeftEvent, *slack.GroupLeftEvent:
+		// The protocol has no word for a chat left; the app keeps what it has.
+		log.Info().Msg("a chat was left on Slack")
 	}
-}
-
-// changed tells the app of a chat again, as Slack has it now, after it was joined, made, renamed or changed. The
-// workspace's list of channels is asked for afresh next time.
-func (a *account) changed(ch string) {
-	forgetChannels(a.s.Team)
-	later(func() { a.sayChat(bg(), ch, nil) })
-}
-
-// onLeft is the person no longer in a chat: left (here or in Slack's own app), or the channel archived or deleted.
-func (a *account) onLeft(ch string) {
-	if ch == "" {
-		return
-	}
-	forgetChannels(a.s.Team)
-	seen.unsay(ch)
-	event("left", map[string]any{"chat": a.chatOfChannel(ch)})
 }
 
 // onMessage takes a message event, which is also how Slack says a deletion, an edit and a chat's renaming: the
@@ -2007,11 +1586,6 @@ func (a *account) onMessage(ctx context.Context, ev *slack.MessageEvent) {
 		// Slack changes a message for many things (a reply's count, a link's preview): only a change of its words is
 		// an edit.
 		before, known := seen.msg(ch, sub.Timestamp)
-		// An app's cards changed (an alert resolved, its colour and fields with it): said on their own (cards.go).
-		if cards := cardsOf(a.view(), *sub); ev.PreviousMessage == nil && len(cards) > 0 || ev.PreviousMessage != nil && !sameCards(cardsOf(a.view(), *ev.PreviousMessage), cards) {
-			event("cards", map[string]any{"chat": a.chatOfChannel(ch), "target": sub.Timestamp, "cards": cards,
-				"cards_only": len(cards) > 0 && strings.TrimSpace(sub.Text) == "" && len(sub.Files) == 0})
-		}
 		if ev.PreviousMessage != nil && ev.PreviousMessage.Text == sub.Text {
 			return
 		}
@@ -2025,7 +1599,7 @@ func (a *account) onMessage(ctx context.Context, ev *slack.MessageEvent) {
 		return
 	case slack.MsgSubTypeChannelName, slack.MsgSubTypeGroupName, slack.MsgSubTypeChannelTopic, slack.MsgSubTypeGroupTopic,
 		slack.MsgSubTypeChannelPurpose, slack.MsgSubTypeGroupPurpose:
-		a.changed(ch)
+		go a.sayChat(bg(), ch, nil)
 		return
 	}
 	if !shown(ev.Msg) || ev.Timestamp == "" {
@@ -2047,7 +1621,7 @@ func (a *account) onMessage(ctx context.Context, ev *slack.MessageEvent) {
 	}
 	m := messageOf(a.view(), ch, a.groupOf(ctx, ch), ev.Msg)
 	event("message", fields(m))
-	later(func() { a.sayName(senderOf(ev.Msg)) })
+	go a.sayName(senderOf(ev.Msg))
 }
 
 // onReaction says a reaction added or removed, Slack's name for the emoji turned back into the emoji.

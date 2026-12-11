@@ -88,22 +88,6 @@ class StardustBridge {
 
   /// Pauses the bridge contract with its guardian key (eth_tx.dart), where this relay holds it: the alarm's own hand.
   final StardustPause? guardian;
-
-  /// Stardust v2 (stardust_v2.dart), where it is on: told as a wallet links, so what is kept here moves to it at once
-  /// (how much did, said in the answer); what `GET /stardust` says of it. Withdrawing and deposit codes are refused
-  /// while it is on: the Stardust is in the wallet already. Set by bin/relay.dart.
-  int Function(String id, String wallet)? onLinked;
-  Map<String, Object?> Function()? v2Info;
-
-  /// `POST /stardust/spend`, `/stardust/sign` and `/stardust/spent` (stardust_v2.dart), answered for the asker once
-  /// its request is checked here as every other: the HTTP status and the body.
-  Future<(int, Map<String, Object?>)> Function(String asker, String what, Map<String, dynamic> j)? v2Route;
-
-  /// What the souls message would tell [id] here (handles.dart): its Stardust, locks, badges and what it owns, for
-  /// `POST /stardust/souls`. Each relay counts Stardust apart, and an app on another of Uplink's relays (the nearest,
-  /// since 0.13.26) asks Uplink's own for it here (Matt, 2026-12-10: "my desktop account says 50 stardust, while the
-  /// phone app is reporting 0"). Null: the route is off.
-  Future<Map<String, Object?>> Function(String id)? soulsSaid;
   final DateTime Function() _now;
   final Random _random;
 
@@ -151,7 +135,6 @@ class StardustBridge {
     'not_free': 'Not enough of your stardust can be withdrawn. Gifts stay in the app, and earnings wait 30 days.',
     'ask_used': 'That was asked already. Start again.',
     'paused': 'Withdrawals are paused while something is checked. Your stardust is safe here; try again later.',
-    'chain_only': 'Your Stardust is in your wallet already.',
     'phone_new': 'Your phone number was verified recently. Withdrawing opens a month after.',
     'no_name': 'Claim a username first.',
     'too_many_codes': 'You have several deposit codes open already. Use one of those.',
@@ -293,9 +276,6 @@ class StardustBridge {
 
   /// The wallet linked to [id], or null.
   String? walletOf(String id) => _wallets[id]?.address;
-
-  /// Every account's linked wallet, by id.
-  Map<String, String> get linkedWallets => {for (final e in _wallets.entries) e.key: e.value.address};
 
   /// [old] moved to new keys as [next] (moves.dart, once settled): what was [old]'s here is [next]'s, and nothing is
   /// withdrawn for [StardustConfig.moveFreeze], in case the move was not theirs. A wallet [next] linked itself, where
@@ -622,7 +602,6 @@ class StardustBridge {
   /// What `GET /stardust` says.
   Map<String, Object?> info() => {
     'on': !_broken,
-    'v2': ?v2Info?.call(),
     if (_stopped != null || _broken) 'paused': true,
     'chain': config.chainId,
     'token': config.token,
@@ -654,8 +633,7 @@ class StardustBridge {
     return true;
   }
 
-  /// `GET /stardust`, and `POST /stardust/wallet`, `/stardust/withdraw`, `/stardust/code`, `/stardust/list` and
-  /// `/stardust/souls`.
+  /// `GET /stardust`, and `POST /stardust/wallet`, `/stardust/withdraw`, `/stardust/code` and `/stardust/list`.
   Future<void> handle(HttpRequest r, List<String> segments) async {
     Future<void> answer(int status, Map<String, Object?> body) async {
       r.response
@@ -677,9 +655,7 @@ class StardustBridge {
 
     if (segments.length == 1 && r.method == 'GET') return answer(HttpStatus.ok, info());
     if (_broken) return unread(HttpStatus.serviceUnavailable, 'off');
-    final v2Asked = segments.length == 2 && const {'spend', 'sign', 'spent'}.contains(segments[1]);
-    if (v2Asked && v2Route == null) return unread(HttpStatus.notFound, 'off');
-    if (segments.length != 2 || !(v2Asked || const {'wallet', 'withdraw', 'code', 'list', 'souls'}.contains(segments[1]))) return unread(HttpStatus.notFound, 'bad_request');
+    if (segments.length != 2 || !const {'wallet', 'withdraw', 'code', 'list'}.contains(segments[1])) return unread(HttpStatus.notFound, 'bad_request');
     if (r.method != 'POST') return unread(HttpStatus.methodNotAllowed, 'method');
     if (r.contentLength > most) return unread(HttpStatus.requestEntityTooLarge, 'too_large');
     final now = _now().millisecondsSinceEpoch;
@@ -740,17 +716,6 @@ class StardustBridge {
     // Linking a wallet and asking for a deposit code are for someone with a username (2026-12-08 audit: any fresh key
     // could grow the kept file without end).
     if ((segments[1] == 'wallet' || segments[1] == 'code') && sinceOf(asker) == null) return refuse(HttpStatus.forbidden, 'no_name');
-    if ((segments[1] == 'withdraw' || segments[1] == 'code') && v2Info != null) return refuse(HttpStatus.gone, 'chain_only');
-    if (segments[1] == 'souls') {
-      final said = await soulsSaid?.call(asker);
-      if (said == null) return refuse(HttpStatus.notFound, 'off');
-      return answer(HttpStatus.ok, {...said, 'ok': true});
-    }
-    final route = v2Route;
-    if (v2Asked && route != null) {
-      final (status, body) = await route(asker, segments[1], j);
-      return answer(status, body);
-    }
     switch (segments[1]) {
       case 'wallet':
         final address = j['address'], at = j['at'], wsig = j['sig'];
@@ -764,8 +729,7 @@ class StardustBridge {
         final no = link(asker, address, at, sigBytes);
         if (no != null) return refuse(no == 'bad_request' ? HttpStatus.badRequest : HttpStatus.forbidden, no);
         final w = _wallets[asker]!;
-        final moved = onLinked?.call(asker, w.address);
-        return answer(HttpStatus.ok, {'ok': true, 'wallet': w.address, 'ready': readyAt(asker), 'moved': ?moved});
+        return answer(HttpStatus.ok, {'ok': true, 'wallet': w.address, 'ready': readyAt(asker)});
       case 'withdraw':
         final n = j['n'], ask = j['ask'];
         if (n is! int) return refuse(HttpStatus.badRequest, 'amount');
@@ -1010,15 +974,6 @@ class RpcChain implements StardustChain {
     }
     return out;
   }
-
-  /// [method] asked of every RPC: each one's answer, or null where any gave none (stardust_v2.dart reads with it).
-  Future<List<Object?>?> ask(String method, List<Object?> params) => _all(method, params);
-
-  /// [method] asked of one RPC.
-  Future<Object?> askOne(String url, String method, List<Object?> params) => _post(url, {'jsonrpc': '2.0', 'id': ++_n, 'method': method, 'params': params});
-
-  /// A JSON-RPC call over HTTP: its result, or null.
-  static Future<Object?> postTo(String url, Map<String, Object?> body) => _defaultPost(url, body);
 
   static String _hex(int n) => '0x${n.toRadixString(16)}';
 

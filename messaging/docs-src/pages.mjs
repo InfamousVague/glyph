@@ -95,8 +95,8 @@ export const sections = [
   {
     title: 'Computers',
     pages: [
-      { slug: 'computers', icon: 'laptop', title: 'Mac, Windows and Linux apps', summary: 'Uplink on a computer, with or without your phone.' },
-      { slug: 'pairing', icon: 'qr-code', title: 'Pair a computer with your phone', summary: 'Your texts on your computer: scan, match the six digits, and keep it connected.' },
+      { slug: 'computers', icon: 'laptop', title: 'Mac, Windows and Linux apps', summary: 'Uplink on a computer, a device of its own; your phone\'s texts too, if you like.' },
+      { slug: 'pairing', icon: 'qr-code', title: 'Link your phone for texts', summary: 'Optional: your phone\'s texts on your computer too. Scan, match the six digits, and keep it connected.' },
       { slug: 'browser-extension', icon: 'puzzle', title: 'The browser extension', summary: 'Sign in to your chat networks once, in your browser, and every device of yours is signed in too.' },
     ],
   },
