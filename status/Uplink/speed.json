@@ -1,1 +1,1 @@
-{"repo":"Uplink","check":"speed","state":"unknown","says":"not counted","commit":"8552bc39621a54fbb6a13c00d0960a6da3fedb49","at":"2026-12-12T03:00:56Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48919254679"}
+{"repo":"Uplink","check":"speed","state":"passed","says":"first run: 31 counts","commit":"8552bc39621a54fbb6a13c00d0960a6da3fedb49","at":"2026-12-12T03:46:32Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48922688392"}
