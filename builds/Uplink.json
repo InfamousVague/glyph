@@ -5,8 +5,242 @@
    "commit": "",
    "at": "2026-12-11T19:15:15Z",
    "run": "",
-   "sizes": {"android": 175938993, "mac": 231740960, "windows": 114266528, "linux": 68580366}
+   "sizes": {
+    "android": 175938993,
+    "mac": 231740960,
+    "windows": 114266528,
+    "linux": 68580366
+   }
+  },
+  {
+   "version": "0.13.62",
+   "commit": "8552bc39621a54fbb6a13c00d0960a6da3fedb49",
+   "at": "2026-12-12T03:00:51Z",
+   "run": "https://github.com/InfamousVague/glyph/actions/runs/48919254679",
+   "sizes": {
+    "linux": 68838738,
+    "web": 8329102,
+    "windows": 89995048
+   }
   }
  ],
- "parts": {}
+ "parts": {
+  "linux": {
+   "download": 68838738,
+   "installed": 235420907,
+   "parts": [
+    {
+     "name": "the app's Dart code",
+     "bytes": 37651336
+    },
+    {
+     "name": "libggml-vulkan.so",
+     "bytes": 26871648
+    },
+    {
+     "name": "libggml-vulkan.so.0",
+     "bytes": 26871648
+    },
+    {
+     "name": "libwebrtc.so",
+     "bytes": 25390064
+    },
+    {
+     "name": "libghost_p2p.so",
+     "bytes": 17485192
+    },
+    {
+     "name": "libflutter_linux_gtk.so",
+     "bytes": 17218152
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 11431061
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114323
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 7763514
+    },
+    {
+     "name": "libllama.so",
+     "bytes": 5063184
+    },
+    {
+     "name": "libllama.so.1",
+     "bytes": 5063184
+    },
+    {
+     "name": "libllama.so.0",
+     "bytes": 5063184
+    },
+    {
+     "name": "libllama-common.so.0",
+     "bytes": 4460968
+    },
+    {
+     "name": "libllama-common.so",
+     "bytes": 4460968
+    },
+    {
+     "name": "libllama-common.so.1",
+     "bytes": 4460968
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "libmtmd.so.1",
+     "bytes": 2614536
+    },
+    {
+     "name": "libmtmd.so.0",
+     "bytes": 2614536
+    },
+    {
+     "name": "libmtmd.so",
+     "bytes": 2614536
+    },
+    {
+     "name": "the rest",
+     "bytes": 16070617
+    }
+   ],
+   "partsOf": "installed"
+  },
+  "web": {
+   "download": 8329102,
+   "installed": 134721372,
+   "parts": [
+    {
+     "name": "Flutter's engine (CanvasKit)",
+     "bytes": 58921959
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 23199474
+    },
+    {
+     "name": "the app's Dart code",
+     "bytes": 22306809
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114323
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 7763514
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "assets, other",
+     "bytes": 2386506
+    },
+    {
+     "name": "assets/fonts",
+     "bytes": 1905497
+    },
+    {
+     "name": "the rest",
+     "bytes": 5986002
+    }
+   ],
+   "partsOf": "installed"
+  },
+  "windows": {
+   "download": 89995048,
+   "installed": 274473401,
+   "parts": [
+    {
+     "name": "the app's Dart code",
+     "bytes": 37847944
+    },
+    {
+     "name": "ggml-vulkan.dll",
+     "bytes": 34678064
+    },
+    {
+     "name": "libmpv-2.dll",
+     "bytes": 29780288
+    },
+    {
+     "name": "ghost_messaging.exe",
+     "bytes": 27048240
+    },
+    {
+     "name": "flutter_windows.dll",
+     "bytes": 21289776
+    },
+    {
+     "name": "libwebrtc.dll",
+     "bytes": 20546352
+    },
+    {
+     "name": "ghost_p2p.dll",
+     "bytes": 15883568
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 11432984
+    },
+    {
+     "name": "llama-common.dll",
+     "bytes": 9728304
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114328
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 7856213
+    },
+    {
+     "name": "libGLESv2.dll",
+     "bytes": 7419184
+    },
+    {
+     "name": "d3dcompiler_47.dll",
+     "bytes": 4898096
+    },
+    {
+     "name": "vk_swiftshader.dll",
+     "bytes": 4813104
+    },
+    {
+     "name": "unins000.exe",
+     "bytes": 4381496
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "llama.dll",
+     "bytes": 4060976
+    },
+    {
+     "name": "mtmd.dll",
+     "bytes": 3969328
+    },
+    {
+     "name": "resources",
+     "bytes": 3397546
+    },
+    {
+     "name": "the rest",
+     "bytes": 13190322
+    }
+   ],
+   "partsOf": "installed"
+  }
+ }
 }
