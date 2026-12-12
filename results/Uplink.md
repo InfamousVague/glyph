@@ -10,5 +10,5 @@ The last result of each check on [Uplink](https://github.com/UplinkMessenger/Upl
 | End to end | ![](../badges/Uplink/e2e.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919182602) | 2026-12-12 02:32 UTC |  |  |
 | Coverage | ![](../badges/Uplink/coverage.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48920918998) | 2026-12-12 02:55 UTC | `6c86c521` |  |
 | Builds | ![](../badges/Uplink/builds.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919254679) | 2026-12-12 03:00 UTC | `8552bc39` |  |
-| size | ![](../badges/Uplink/size.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919254679) | 2026-12-12 03:00 UTC | `8552bc39` |  |
-| speed | ![](../badges/Uplink/speed.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919254679) | 2026-12-12 03:00 UTC | `8552bc39` |  |
+| Size | ![](../badges/Uplink/size.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919254679) | 2026-12-12 03:00 UTC | `8552bc39` |  |
+| Speed | ![](../badges/Uplink/speed.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919254679) | 2026-12-12 03:00 UTC | `8552bc39` |  |
