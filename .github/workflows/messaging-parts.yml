@@ -16,6 +16,12 @@
 #   uplink-sdk       uplink-relay, which its live tests run on this machine: never one of Uplink's relays
 # uplink-sdk is not in the app: it is tested here as its main branch is, since its own CI can't run.
 #
+# Three are tested on a Mac, where their tests were written to run:
+#   uplink-notes     holds where each letter is drawn to a fraction of a pixel, by the Mac's own text engine (89 of 1,252
+#                    differ on Linux by a wrapped word or a pixel's share)
+#   uplink-voice     reads its recordings back with ffmpeg and afconvert; Ubuntu's ffmpeg (6.1) can't read a track's name
+#   uplink-voicefx   its scripts link Apple's C++ library, and the Mac's FLAC decoder checks the music's packing
+#
 # A repository with no tests is checked as far as it can be, and says "no tests". The job of one that fails is red, and
 # the results are published all the same.
 name: Uplink's parts
@@ -55,28 +61,28 @@ jobs:
           - { repo: glacier-flutter, at: packages/glacier, flutter: 3.47.6 }
           - { repo: uplink-relay, at: relay, dart: 3.11.6 }
           - { repo: uplink-p2p, at: native/p2p, beside: packages/uplink_crypto }
-          - { repo: uplink-voicefx, at: native/voicefx, os: macos-15 }
+          - { repo: uplink-voicefx, at: native/voicefx, os: macos-26 }
           - { repo: uplink-bridges, at: sidecar }
           - { repo: uplink-keys-extension, at: extension }
           - { repo: uplink-icons, at: packages/uplink_icons, flutter: 3.47.6 }
-          - { repo: uplink-notes, at: packages/uplink_notes, flutter: 3.47.6, beside: packages/glacier packages/uplink_icons }
+          - { repo: uplink-notes, at: packages/uplink_notes, flutter: 3.47.6, os: macos-26, beside: packages/glacier packages/uplink_icons }
           - { repo: uplink-docs, at: docs-src, dart: stable, sdk: true }
           - { repo: uplink-crypto, at: packages/uplink_crypto, dart: stable }
           - { repo: uplink-routes, at: packages/uplink_routes, flutter: 3.47.6 }
           - { repo: uplink-plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
-          - { repo: uplink-voice, at: packages/uplink_voice, flutter: 3.47.6, apt: ffmpeg }
+          - { repo: uplink-voice, at: packages/uplink_voice, flutter: 3.47.6, os: macos-26, brew: ffmpeg }
           - { repo: uplink-plugins, at: plugins, dart: stable, beside: packages/uplink_plugin_kit }
           - { repo: uplink-sdk, dart: stable, sdk: true, beside: relay }
     runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Only the files this job needs, the rest fetched as it asks: glyph holds a good deal more.
           sparse-checkout: messaging/tool/ci
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: matrix.sdk
         with:
           repository: UplinkMessenger/uplink-sdk
@@ -112,12 +118,12 @@ jobs:
           { echo "PART=$part"; echo "COMMIT=$commit"; } >> "$GITHUB_ENV"
           echo "$REPO at ${commit:-no public commit}"
 
-      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         if: matrix.dart
         with:
           sdk: ${{ matrix.dart }}
 
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         if: matrix.flutter
         with:
           flutter-version: ${{ matrix.flutter }}
@@ -128,9 +134,9 @@ jobs:
         with:
           node-version: 24
 
-      - name: ${{ matrix.apt }}
-        if: matrix.apt
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ${{ matrix.apt }}
+      - name: ${{ matrix.brew }}
+        if: matrix.brew
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ${{ matrix.brew }}
 
       # uplink-p2p reads the vectors where the app keeps them; uplink-crypto has the same file.
       - name: The ML-KEM vectors
@@ -144,7 +150,7 @@ jobs:
           export RELAY="$RUNNER_TEMP/alone/relay" KIT="$RUNNER_TEMP/alone/packages/uplink_plugin_kit" SDK="$GITHUB_WORKSPACE/uplink-sdk"
           node messaging/tool/ci/parts.mjs run '${{ matrix.repo }}' "$PART" "$RUNNER_TEMP/result/${{ matrix.repo }}.json"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: result-${{ matrix.repo }}
@@ -162,11 +168,11 @@ jobs:
     env:
       CI_STATUS: ${{ github.ref_name == 'main' && 'ci-status' || 'ci-status-trial' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: messaging/tool/ci
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: result-*
           path: ${{ runner.temp }}/results

@@ -103,7 +103,9 @@ const PARTS = {
       if (!slugs.length) t.failed('pages.mjs names no pages');
       if (missing.length) t.failed(`pages.mjs names pages that are not there: ${missing.join(', ')}`);
       if (!process.env.SDK) return t.failed('no uplink-sdk to build the examples against ($SDK)');
+      // What its script asks to be there already: the SDK's packages for JavaScript, and those for Dart in pub's cache.
       if (!(await t.must("the SDK's npm ci", 'npm', ['ci', '--ignore-scripts'], join(process.env.SDK, 'js')))) return;
+      if (!(await t.must("the SDK's dart pub get", 'dart', ['pub', 'get'], join(process.env.SDK, 'dart')))) return;
       await t.must("the SDK's examples", 'node', ['sdk/check.mjs', process.env.SDK]);
       t.note("the SDK's examples its pages show are built against uplink-sdk; the pages themselves are built by the app");
     },
