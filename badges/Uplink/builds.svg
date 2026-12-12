@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="127" height="20" viewBox="0 0 127 20" role="img" aria-label="Uplink, builds: no result yet">
-<title>Uplink, builds: no result yet</title>
-<clipPath id="r"><rect width="127" height="20" rx="4"/></clipPath>
-<g clip-path="url(#r)"><rect x="0" width="47" height="20" fill="#424a53"/><rect x="47" width="80" height="20" fill="#6a737d"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="248" height="20" viewBox="0 0 248 20" role="img" aria-label="Uplink, builds: 6 of 11 build and open: Android does not build, Mac does not build, iPhone and iPad does not build, Uplink Admin, web does not build, Uplink Relay, Mac does not build">
+<title>Uplink, builds: 6 of 11 build and open: Android does not build, Mac does not build, iPhone and iPad does not build, Uplink Admin, web does not build, Uplink Relay, Mac does not build</title>
+<clipPath id="r"><rect width="248" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect x="0" width="47" height="20" fill="#424a53"/><rect x="47" width="201" height="20" fill="#cf222e"/></g>
 <g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
 <text x="23.5" y="14.2" textLength="32.7" lengthAdjust="spacingAndGlyphs">Builds</text>
-<text x="87" y="14.2" textLength="65.4" lengthAdjust="spacingAndGlyphs">no result yet</text>
+<text x="147.5" y="14.2" textLength="186.4" lengthAdjust="spacingAndGlyphs">6 of 11 build and open: Android d…</text>
 </g></svg>
