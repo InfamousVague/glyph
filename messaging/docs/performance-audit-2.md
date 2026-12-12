@@ -39,9 +39,11 @@ minutes, every 20 seconds only while the web of relays is open (`OfficialRelays.
 is hidden. Through Tor or a hop it goes as before, by the tunnel's own client. In the app at rest: the pill
 refreshed once in a minute and no connection to a relay was left open. Finished askings no longer leave their objects
 in the heap: none more of `_HttpClient`, `_RawSecureSocket` or `_NativeSocket` alive after five minutes, where
-each round left twenty of each. The same fault is
-in every HTTPS request the app makes that times out mid-handshake (`lib/net/tunnel/tunnel.dart:334`,
-`SecureSocket.startConnect`); that file is the E2E session's and is left for it.
+each round left twenty of each. The same fault was
+in every HTTPS request the app makes that times out mid-handshake (`Tunnel.connect`, `SecureSocket.startConnect`),
+and in those through Tor, a hop or the VPN, whose cancelling did nothing at all: **fixed too** on branch `e2e-suite`
+(`lib/net/tunnel/give_up.dart`, `test/tunnel_test.dart`), where giving up closes the connection however far it has
+come. The app's own updates go by dart:io's plain client (`directClient`), a request now and then, and are as before.
 
 
 `lib/net/official_relays.dart` asks all 20 relays how they stand every 20 seconds for as long as the title bar's relay
@@ -70,6 +72,28 @@ one, timing the answer's first byte as now); a timeout round the whole asking th
 check far less often than every 20 seconds once the pill has its answer, and none while the window is hidden.
 
 ### 2. Every message that arrives rebuilds every screen that listens to voice (proven)
+
+**Fixed 2026-12-12** (`test/perf_rooms_test.dart`). A room tells its words (messages, edits, deletions,
+reactions, votes, files on their way) apart from the rest of it: `HangoutRoom.shape` is told of everything else, and
+`Voice.people` of every room's. Anything not known to be only words still tells both, so a screen that follows the
+shape can miss nothing but words. Each part of the window now listens to what it shows: the members' list, the
+composer, the space's page and the shell to the shapes; a ring on the rail, the conversation list and the circle's
+list to Voice, drawing again only where a count or a last line of theirs is another (`lib/ui/watched.dart`). In the
+chat and in the circle's list a row is kept while what it draws is the same (`DrawnFor`). What arrives in the chat
+on the screen is marked read at once, not a frame later, which had drawn all of it twice.
+
+Widgets built again for each message, in a test of the app's own window (1400 by 900, three circles, twelve people
+in the space, sixty messages held), the same test on the code before and after:
+
+| | Before | After |
+|---|---|---|
+| In the space | 4,701 | 265 |
+| On Home, the space not shown | 742 | 42 |
+
+In the space the chat is 187 of those (the message, and the one before it, whose place in its run changes) and the
+circle's list 76 (its space's row, for the last line); the rail, the members, the composer, the page and the shell
+are none. On Home it is the circle's ring. Not measured again: the installed app's frame times with these in it. The
+figures below and the first fix's are as they were measured then.
 
 **Partly fixed 2026-12-11** (`test/space_history_test.dart`): `Voice.shape` says everything Voice says but a
 room's own news and what is read, and what follows a call and reads nothing of a room listens there (the call's
