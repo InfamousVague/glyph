@@ -1,0 +1,3 @@
+{"v": 1,
+"e2e": {"at": "2026-12-12T02:31:55Z", "commit": "6c86c521", "version": "0.13.62", "ms": 27535, "passed": 0, "failed": 0, "skipped": 2, "files": [
+{"path":"test/live/relays_live_test.dart","area":"net","tests":[["a new identity signs in on every relay","s",1],["every relay keeps a link to every other (/mesh)","s",0]]}]}}
