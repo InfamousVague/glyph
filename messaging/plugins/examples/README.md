@@ -56,5 +56,6 @@ Open it and use **Try it** with `Your bill is ready. Amount due: $45.20 by 3 Dec
   | `bills.uplinkplugin` | 2,193 | `5c07c72f99f594ea3538046d4144515ed99756e9816b614a77a513c6afd562e7` |
   | `parcels.uplinkplugin` | 2,943 | `81ca3c8f307f3c6a4f12d4bfd5030ebe9002fd1acc3c6df0e1319995ff0c70a2` |
 
-- These files are copied as they are to gogho.st/docs/examples/ by `tool/build-docs.mjs`, and
-  `test/fixtures/packs/` holds the same bytes for the app's tests.
+- These files are copied as they are to the docs' examples/ by Uplink's `tool/build-docs.mjs`, and Uplink's
+  `test/fixtures/packs/` holds the same bytes for the app's tests (`test/pack_examples_test.dart` holds the two
+  together).
