@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="89" height="20" viewBox="0 0 89 20" role="img" aria-label="uplink-docs, tests: does not build">
+<title>uplink-docs, tests: does not build</title>
+<clipPath id="r"><rect width="89" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect x="0" width="89" height="20" fill="#cf222e"/></g>
+<g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
+<text x="44.5" y="14.2" textLength="74.7" lengthAdjust="spacingAndGlyphs">does not build</text>
+</g></svg>
