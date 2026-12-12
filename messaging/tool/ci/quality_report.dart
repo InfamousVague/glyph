@@ -813,7 +813,7 @@ void main(List<String> args) {
     case 'gate':
       final report = jsonDecode(File(flag('report') ?? _fail('--report, the report to read')).readAsStringSync()) as Map<String, dynamic>;
       final worse = (report['worse'] as List).cast<String>();
-      if (worse.isEmpty) return print('ok nothing is worse than it has been');
+      if (worse.isEmpty) return stdout.writeln('ok nothing is worse than it has been');
       stderr.writeln('x Worse than it has been: ${worse.join('; ')}. What is new is on the run\'s page. Put it right, or, where the new number is meant, run the workflow by hand with "accept" on.');
       exitCode = 1;
     default:
@@ -999,7 +999,7 @@ void _report(String root, String? Function(String) flag) {
     final s = statusOf(repo, now, held), note = noteOf(numbers[repo]!);
     write('status/$repo/quality.json', '${jsonEncode({'repo': repo, 'check': 'quality', 'state': s.state, 'says': s.says, if (note.isNotEmpty) 'note': note, 'commit': now.commits[repo] ?? '', 'at': now.at, 'run': now.run})}\n');
   }
-  print('ok ${grouped(findings.length)} findings in ${repos.names.length} repositories${worse.isEmpty ? '' : '; worse: ${worse.join('; ')}'}');
+  stdout.writeln('ok ${grouped(findings.length)} findings in ${repos.names.length} repositories${worse.isEmpty ? '' : '; worse: ${worse.join('; ')}'}');
 }
 
 /// Each repository's commit. Where the parts are submodules, git says. Where they are plain files (glyph's messaging/),
