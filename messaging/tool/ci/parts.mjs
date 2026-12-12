@@ -11,11 +11,10 @@
 //
 // `gather` writes status/<repo>/tests.json for every repository here from the results found; one with none (its job
 // stopped before it could say) is "unknown", "did not finish".
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const temp = mkdtempSync(join(tmpdir(), 'uplink-part-'));
@@ -29,7 +28,18 @@ const PARTS = {
   'uplink-plugin-kit': { run: (t) => t.dart() },
   'uplink-routes': { run: (t) => t.flutter() },
   'uplink-voice': { run: (t) => t.flutter() },
-  'uplink-notes': { run: (t) => t.flutter() },
+  // Its pictures were taken on one macOS, and the runner's draws the edges of letters a little differently (0.05% to
+  // 0.21% of a picture's pixels, 2026-12-12): they are held to within NEAR, and all else exactly.
+  'uplink-notes': {
+    run: async (t) => {
+      const own = join(t.at, 'test/flutter_test_config.dart');
+      if (!existsSync(own)) {
+        writeFileSync(own, nearPictures(NEAR));
+        t.note(`its pictures are held to within ${NEAR * 100}% of the Mac's they were taken on`);
+      }
+      await t.flutter();
+    },
+  },
   'uplink-p2p': { run: (t) => t.cargo(['--release', '--locked']) },
 
   // On a Mac: its scripts link Apple's C++ library, and read the music back with the Mac's own FLAC decoder. With
@@ -138,6 +148,30 @@ const PARTS = {
 
 export const REPOS = Object.keys(PARTS);
 
+const NEAR = 0.005;
+
+const nearPictures = (most) => `import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> testExecutable(FutureOr<void> Function() testMain) async {
+  goldenFileComparator = _Near((goldenFileComparator as LocalFileComparator).basedir.resolve('flutter_test_config.dart'));
+  await testMain();
+}
+
+class _Near extends LocalFileComparator {
+  _Near(super.testFile);
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(imageBytes, await getGoldenBytes(golden));
+    if (result.passed || result.diffPercent <= ${most}) return true;
+    throw FlutterError(await generateFailureOutput(result, golden, basedir));
+  }
+}
+`;
+
 const READ_PACKS = `import 'dart:io';
 import 'package:uplink_plugin_kit/manifest.dart';
 
@@ -153,6 +187,8 @@ void main(List<String> a) {
 
 // --- Running them ----------------------------------------------------------------------------------------------------
 
+const QUIET_MINUTES = 8;
+
 /** One run: what passed, failed and was skipped, and the names of what failed. */
 class Trial {
   constructor(at) {
@@ -167,19 +203,31 @@ class Trial {
   note(words) { this.notes.push(words); }
   failed(words) { this.broke.push(words); console.error(`FAILED: ${words}`); }
 
-  /** Runs a command, showing what it says, and gives its output and how it ended. */
+  /**
+   * Runs a command, showing what it says, and gives its output and how it ended. One that has said nothing for
+   * QUIET_MINUTES is stopped, with all it started: a test that failed can leave a connection open and never end.
+   */
   async sh(cmd, args, { cwd = '', env = {}, quiet = false } = {}) {
     const where = resolve(this.at, cwd);
     console.log(`\n$ ${cmd} ${args.join(' ')}   (${where})`);
     return await new Promise((done) => {
-      const p = spawn(cmd, args, { cwd: where, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-      let out = '';
+      const p = spawn(cmd, args, { cwd: where, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+      let out = '', timer;
+      const listen = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          this.failed(`\`${cmd} ${args.join(' ')}\` never ended: stopped after ${QUIET_MINUTES} minutes without a word`);
+          try { process.kill(-p.pid, 'SIGKILL'); } catch { /* Ended just now. */ }
+        }, QUIET_MINUTES * 60e3);
+      };
+      listen();
       for (const [from, to] of [[p.stdout, process.stdout], [p.stderr, process.stderr]]) {
         from.setEncoding('utf8');
-        from.on('data', (d) => { out += d; if (!quiet) to.write(d); });
+        from.on('data', (d) => { out += d; listen(); if (!quiet) to.write(d); });
       }
-      p.on('error', (e) => done({ ok: false, out: String(e) }));
-      p.on('close', (code) => done({ ok: code === 0, out }));
+      const end = (ok, said) => { clearTimeout(timer); done({ ok, out: said }); };
+      p.on('error', (e) => end(false, String(e)));
+      p.on('close', (code) => end(code === 0, out));
     });
   }
 
@@ -196,7 +244,7 @@ class Trial {
     this.passed += passed;
     this.skipped += skipped;
     this.failures.push(...failures);
-    if (!ok && !failures.length) this.failed(`${what} ended badly, and no test says why`);
+    if (!ok && !failures.length && !this.broke.length) this.failed(`${what} ended badly, and no test says why`);
     else if (ok && !passed && !failures.length) this.failed(`${what} ran no test`);
   }
 
@@ -339,12 +387,14 @@ export function readVitest(file) {
   return said;
 }
 
-/** node --test's TAP: the count at its end, and the name of each "not ok" that is a test rather than its file. */
+/** node --test's TAP: its tests, and not the steps inside one (which are indented). One stopped halfway counts too. */
 export function readTap(out) {
-  const count = (what) => [...out.matchAll(new RegExp(`^# ${what} (\\d+)$`, 'gm'))].reduce((n, m) => n + +m[1], 0);
-  const said = { passed: count('pass'), skipped: count('skipped') + count('todo'), failures: [] };
-  for (const m of out.matchAll(/^ *not ok \d+ - (.*)$/gm)) said.failures.push(m[1]);
-  said.failures.length = Math.min(said.failures.length, count('fail') + count('cancelled'));
+  const said = { passed: 0, skipped: 0, failures: [] };
+  for (const [, not, name, why] of out.matchAll(/^(not )?ok \d+ - (.*?)(?: # (SKIP|TODO).*)?$/gm)) {
+    if (why) said.skipped++;
+    else if (not) said.failures.push(name);
+    else said.passed++;
+  }
   return said;
 }
 

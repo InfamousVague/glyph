@@ -17,8 +17,8 @@
 # uplink-sdk is not in the app: it is tested here as its main branch is, since its own CI can't run.
 #
 # Three are tested on a Mac, where their tests were written to run:
-#   uplink-notes     holds where each letter is drawn to a fraction of a pixel, by the Mac's own text engine (89 of 1,252
-#                    differ on Linux by a wrapped word or a pixel's share)
+#   uplink-notes     holds where each letter is drawn to a fraction of a pixel, by the Mac's own text engine (89 of its
+#                    1,252 tests fail on Linux, by a word that wraps elsewhere or a fraction of a pixel)
 #   uplink-voice     reads its recordings back with ffmpeg and afconvert; Ubuntu's ffmpeg (6.1) can't read a track's name
 #   uplink-voicefx   its scripts link Apple's C++ library, and the Mac's FLAC decoder checks the music's packing
 #

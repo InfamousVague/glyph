@@ -160,12 +160,12 @@ export function draw(root, { now = Date.now() } = {}) {
 
 const GLYPH = 'InfamousVague/glyph';
 
-/** The table in Uplink's README.md. A badge links to its repository's results, whose rows link to the runs: a README can't name a run. */
+/** The table in Uplink's README.md, and the SDK's line under it. A badge links to its repository's results, whose rows link to the runs: a README can't name a run. */
 export function table(branch = 'ci-status') {
   const badge = (repo, check) => `<a href="https://github.com/${GLYPH}/blob/${branch}/README.md#${repo.toLowerCase()}"><img align="absmiddle" alt="${repo}: ${WORDS[check].toLowerCase()}" src="https://raw.githubusercontent.com/${GLYPH}/${branch}/badges/${repo}/${check}.svg"></a>`;
   // GitHub shrinks a table's pictures to fit a phone, down to the width of their column's heading and no further. With the
   // headings this wide the badges stay as they are, and the table scrolls.
-  const heading = (c) => `    <th align="left">${c}${'&nbsp;'.repeat(Math.max(0, Math.round((112 - width(c) * 1.4) / 4.4)))}</th>`;
+  const heading = (c) => `    <th align="left">${c}${'&nbsp;'.repeat(Math.max(0, Math.round((118 - width(c) * 1.4) / 4.4)))}</th>`;
   const row = (repo, tests) => `    <td><a href="https://github.com/UplinkMessenger/${repo}">${repo}</a></td>\n${[tests, 'quality', 'security'].map((c) => `    <td>${badge(repo, c)}</td>`).join('\n')}`;
   return [
     '<!-- Made by tool/ci/badges.mjs table: change it there. -->',
@@ -175,6 +175,8 @@ export function table(branch = 'ci-status') {
     `  <tr>\n    <td colspan="3">\n${Object.keys(NAMED).map((c) => `      ${badge('Uplink', c)}`).join('\n')}\n    </td>\n  </tr>`,
     ...PARTS.map((r) => `  <tr>\n${row(r, 'tests')}\n  </tr>`),
     '</table>',
+    '',
+    `[uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk), for building on Uplink, is not in the app and is tested with them: ${badge('uplink-sdk', 'tests')}`,
   ].join('\n');
 }
 

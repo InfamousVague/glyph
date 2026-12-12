@@ -14,6 +14,7 @@ on:
   workflow_run:
     workflows:
       - Uplink's tests
+      - Uplink's live E2E suite
       - Uplink's code quality
       - Uplink's security
       - Uplink's builds
@@ -45,6 +46,8 @@ jobs:
         with:
           sparse-checkout: messaging/tool/ci
 
-      - run: node --test messaging/tool/ci/badges.test.mjs
+      # All but what holds the README to this, which the app's own tests do (test/ci_badges_test.dart): a table that
+      # is behind is no reason to leave the badges undrawn.
+      - run: node --test --test-skip-pattern="the README's table" messaging/tool/ci/badges.test.mjs
 
       - run: bash messaging/tool/ci/ci-badges.sh

@@ -145,7 +145,8 @@ test("each runner's output is counted", () => {
   writeFileSync(vitest, JSON.stringify({ testResults: [{ status: 'failed', name: 'a', assertionResults: [{ status: 'passed' }, { status: 'failed', fullName: 'a b' }, { status: 'pending' }] }, { status: 'failed', name: 'c.test.ts', assertionResults: [] }] }));
   assert.deepEqual(said(readVitest(vitest)), { passed: 1, skipped: 1, failures: ['a b', 'c.test.ts'] });
 
-  assert.deepEqual(said(readTap('TAP version 13\nok 1 - a\nnot ok 2 - b\nok 3 - c # SKIP\n1..3\n# tests 3\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 0\n')), { passed: 1, skipped: 1, failures: ['b'] });
+  assert.deepEqual(said(readTap('TAP version 13\nok 1 - a\nnot ok 2 - b\nok 3 - c # SKIP\n1..3\n# tests 3\n')), { passed: 1, skipped: 1, failures: ['b'] });
+  assert.deepEqual(said(readTap('# Subtest: a\n    ok 1 - a step\n    not ok 2 - another\nnot ok 1 - a\nok 2 - b\n')), { passed: 1, skipped: 0, failures: ['a'] }, 'stopped halfway: no count at its end');
   assert.deepEqual(said(readChecks("ok: quiet\nFAIL: loud\nPASS\nthe Mac's own FLAC decoder read it bit for bit: 12 bytes\n")), { passed: 3, skipped: 0, failures: ['loud'] });
 });
 

@@ -156,17 +156,17 @@ without them and leaves those features out.
 
 ## Checks
 
-Each release is tested and looked over by machine: Uplink itself, and each repository it is built from at the commit it
-uses. A badge is the last result of one check and leads to its run. Grey is a check with no result yet, blue is a
-repository that has no tests and was only built or read, and a result more than two weeks old says its age.
+Each release is checked on GitHub's runners: Uplink itself, and every repository it is built from, at the commit it uses.
+A badge is the last result of one check, and leads to its run. Grey is a check with no result yet, blue a repository that
+has no tests and was only built or read. A result more than two weeks old says its age.
 
 <!-- Made by tool/ci/badges.mjs table: change it there. -->
 <table>
   <tr>
     <th align="left">Repository</th>
-    <th align="left">Tests&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
-    <th align="left">Quality&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
-    <th align="left">Security&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
+    <th align="left">Tests&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
+    <th align="left">Quality&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
+    <th align="left">Security&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
   </tr>
   <tr>
     <td rowspan="2"><a href="https://github.com/UplinkMessenger/Uplink">Uplink</a></td>
@@ -267,8 +267,10 @@ repository that has no tests and was only built or read, and a result more than 
   </tr>
 </table>
 
+[uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk), for building on Uplink, is not in the app and is tested with them: <a href="https://github.com/InfamousVague/glyph/blob/ci-status-trial/README.md#uplink-sdk"><img align="absmiddle" alt="uplink-sdk: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status-trial/badges/uplink-sdk/tests.svg"></a>
+
 The checks run in [InfamousVague/glyph](https://github.com/InfamousVague/glyph/actions), from the workflows in
-[`tool/ci/`](tool/ci), which also draw the badges.
+[`tool/ci/`](tool/ci), which draw the badges too.
 
 ## Run your own relay
 
