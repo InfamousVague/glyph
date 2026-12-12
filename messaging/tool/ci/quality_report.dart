@@ -20,7 +20,7 @@ import 'dart:math' as math;
 /// Moved on by one when a measure is counted in another way (a threshold, a list below, a parser), so that the next run
 /// starts its comparisons afresh instead of calling the difference better or worse. The pinned tools are part of it
 /// too: [recipeOf].
-const recipe = 1;
+const recipe = 2;
 
 /// A function is tangled over this many ways through it (cyclomatic complexity), and long over this many lines.
 const tangledOver = 40, longOver = 150;
@@ -384,12 +384,16 @@ List<String> csvRow(String line) {
   return row..add(cell.toString());
 }
 
-/// jscpd's JSON report.
-List<Copy> readCopies(String text, String root) {
+/// jscpd's JSON report. [known] are the files there are: a name that is none of them is a path it has cut short, and the
+/// copies would be counted to the wrong repository or to none.
+List<Copy> readCopies(String text, String root, Set<String> known) {
   final copies = <Copy>[];
   for (final d in ((jsonDecode(text) as Map)['duplicates'] as List).cast<Map<String, dynamic>>()) {
     final a = d['firstFile'] as Map, b = d['secondFile'] as Map;
     final fileA = relative(a['name'] as String, root), fileB = relative(b['name'] as String, root);
+    for (final f in [fileA, fileB]) {
+      if (!known.contains(f)) throw FormatException('jscpd names a file that is not here: $f');
+    }
     if (!isMeasured(fileA) || !isMeasured(fileB)) continue;
     if (keptTheSame.keys.any((k) => k.hasMatch(fileA) && k.hasMatch(fileB))) continue;
     copies.add(Copy(d['lines'] as int, fileA, a['start'] as int, a['end'] as int, fileB, b['start'] as int, b['end'] as int));
@@ -452,7 +456,7 @@ final _silences = RegExp(
   r'|//\s*(swiftlint:disable\S*\s+\S+)' // Swift
   r'|#\s*(shellcheck disable=\S+)', // shell
 );
-final _todos = RegExp(r'(?://|/\*|\*|#)[^\n]*?\b(TODO|FIXME|HACK|XXX)\b([^\n]*)');
+final _todos = RegExp(r'(?:^|[ \t])(?://|/\*|\*|#)[^\n]*?\b(TODO|FIXME|HACK|XXX)\b([^\n]*)', multiLine: true);
 
 /// The comments in [text] that turn an analyzer off, one for each rule they name.
 List<Finding> readSilenced(String text, String file, Repos repos) => [
@@ -469,7 +473,7 @@ Iterable<String> _rulesIn(String said) {
 }
 
 List<Finding> readTodos(String text, String file, Repos repos) => [
-      for (final m in _todos.allMatches(text)) Finding('todos', repos.of(file), file, line: _lineAt(text, m.start), rule: m[1]!, says: m[2]!.replaceFirst(RegExp(r'^[\s:(-]+'), '').trim()),
+      for (final m in _todos.allMatches(text)) Finding('todos', repos.of(file), file, line: _lineAt(text, m.start), rule: m[1]!, says: m[2]!.replaceFirst(RegExp(r'^(\([^)]*\))?[\s:-]*'), '').trim()),
     ];
 
 /// What each Dart file imports, exports or is in parts with. Read from the source rather than asked of
@@ -635,6 +639,13 @@ Held hold(Map<String, Map<String, int>> now, Map<String, Map<String, int>> befor
   final n = numbers['warnings'] ?? 0;
   return (state: 'passed', says: n == 0 ? 'no warnings' : measureOf('warnings').count(n));
 }
+
+/// The rest of what a repository is held to, for the page of results its badge leads to: "7 unformatted files, 29 unused
+/// files". Nothing where there are none.
+String noteOf(Map<String, int> numbers) => [
+      for (final m in measures)
+        if (m.gate && m.key != 'warnings' && (numbers[m.key] ?? 0) > 0) m.count(numbers[m.key]!),
+    ].join(', ');
 
 String grouped(int n) => n.toString().replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 
@@ -866,7 +877,7 @@ void _report(String root, String? Function(String) flag) {
   tool('shellcheck.json', 'shellcheck', {'warnings'}, having({'sh'}), (t) => findings.addAll(readShellcheck(t, repos, root)));
   tool('dart-functions.json', "dart_code_linter's metrics", {'tangled', 'long'}, dart, (t) => functions.addAll(readDartFunctions(t, repos)));
   tool('lizard.csv', 'lizard', {'tangled', 'long'}, having(_codeExtensions.difference({'dart', 'sh'})), (t) => functions.addAll(readLizard(t, repos, root)));
-  tool('jscpd-report.json', 'jscpd', {'copied'}, having(_codeExtensions), (t) => copies = readCopies(t, root));
+  tool('jscpd-report.json', 'jscpd', {'copied'}, having(_codeExtensions), (t) => copies = readCopies(t, root, tracked.toSet()));
 
   // Dart files and what each imports.
   final sources = {for (final f in tracked) if (extensionOf(f) == 'dart' && isOurs(f)) f: File('$root/$f').readAsStringSync()};
@@ -936,7 +947,17 @@ void _report(String root, String? Function(String) flag) {
 
   Map<String, dynamic>? before;
   if (flag('before') case final path? when File(path).existsSync()) before = jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
-  final made = recipeOf(flag('tools') ?? 'tools not named', [for (final pin in const ['pubspec.lock', 'package-lock.json', 'requirements.txt', 'oxlintrc.json']) File('$root/tool/ci/quality/$pin').readAsStringSync()]);
+  String pin(String name) => File('$root/tool/ci/quality/$name').readAsStringSync();
+  // The pinned ones' versions, as their own files say them.
+  final pinned = [
+    for (final m in [
+      ...RegExp(r'(dart_code_linter): (\S+)').allMatches(pin('pubspec.yaml')),
+      ...RegExp(r'"(jscpd|oxlint)": "([^"]+)"').allMatches(pin('package.json')),
+      ...RegExp(r'^(lizard)==(\S+)', multiLine: true).allMatches(pin('requirements.txt')),
+    ])
+      '${m[1]} ${m[2]}',
+  ];
+  final made = recipeOf([?flag('tools'), ...pinned].join(', '), [for (final name in const ['pubspec.lock', 'package-lock.json', 'requirements.txt', 'oxlintrc.json']) pin(name)]);
   final afresh = before != null && (before['recipe'] != made || flag('accept') == 'true');
   final held = hold(numbers, (before?['bar'] as Map?)?.map((k, v) => MapEntry(k as String, (v as Map).cast<String, int>())) ?? const {}, afresh: afresh);
 
@@ -975,8 +996,8 @@ void _report(String root, String? Function(String) flag) {
   final lined = history != null && File(history).existsSync() ? File(history).readAsStringSync() : '';
   write('quality/history.jsonl', '$lined${jsonEncode({'at': now.at, 'app': now.version, 'run': now.run, 'recipe': now.recipe, 'numbers': numbers, 'lines': lines})}\n');
   for (final repo in repos.names) {
-    final s = statusOf(repo, now, held);
-    write('status/$repo/quality.json', '${jsonEncode({'repo': repo, 'check': 'quality', 'state': s.state, 'says': s.says, 'commit': now.commits[repo] ?? '', 'at': now.at, 'run': now.run})}\n');
+    final s = statusOf(repo, now, held), note = noteOf(numbers[repo]!);
+    write('status/$repo/quality.json', '${jsonEncode({'repo': repo, 'check': 'quality', 'state': s.state, 'says': s.says, if (note.isNotEmpty) 'note': note, 'commit': now.commits[repo] ?? '', 'at': now.at, 'run': now.run})}\n');
   }
   print('ok ${grouped(findings.length)} findings in ${repos.names.length} repositories${worse.isEmpty ? '' : '; worse: ${worse.join('; ')}'}');
 }

@@ -109,7 +109,7 @@ jobs:
           folders=$(dart tool/ci/quality_report.dart files dart)
           cd tool/ci/quality
           bash said.sh dart-unused-names.json 0 dart run dart_code_linter:metrics check-unused-code \
-            --root-folder="$GITHUB_WORKSPACE/messaging" --monorepo --analyze-public-members --reporter=json $folders
+            --root-folder="$GITHUB_WORKSPACE/messaging" --monorepo --analyze-public-members --no-fatal-unused --reporter=json $folders
 
       - name: What only tests use
         if: matrix.what == 'names-app'
@@ -117,7 +117,7 @@ jobs:
           folders=$(dart tool/ci/quality_report.dart files dart-code)
           cd tool/ci/quality
           bash said.sh dart-unused-names-app.json 0 dart run dart_code_linter:metrics check-unused-code \
-            --root-folder="$GITHUB_WORKSPACE/messaging" --monorepo --analyze-public-members --reporter=json $folders
+            --root-folder="$GITHUB_WORKSPACE/messaging" --monorepo --analyze-public-members --no-fatal-unused --reporter=json $folders
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -253,9 +253,9 @@ jobs:
         run: |
           said=tool/ci/quality/said.sh bin=tool/ci/quality/node_modules/.bin
           bash $said lizard.csv 1 "$RUNNER_TEMP/python/bin/lizard" --csv $(grep -vE '\.(dart|sh)$' "$RUNNER_TEMP/code.txt")
-          # It writes its report to a file of this name, whatever it prints.
+          # It writes jscpd-report.json itself. Given files, it names them without their folders unless asked for --absolute.
           bash $said jscpd.txt 0 $bin/jscpd $(cat "$RUNNER_TEMP/code.txt") --min-tokens 100 --min-lines 8 --mode weak \
-            --reporters json --output "$RAW" --silent
+            --absolute --reporters json --output "$RAW" --silent
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -278,7 +278,6 @@ jobs:
       contents: write
     env:
       RESULTS: ${{ github.ref_name == 'main' && 'ci-status' || 'ci-status-trial' }}
-      TOOLS: Flutter 3.47.6, dart_code_linter 4.4.5, Rust 1.94.1, Go 1.26.12, staticcheck v0.8.2, oxlint 1.97.0, jscpd 5.4.3, lizard 1.26.1, cppcheck 2.13.0, shellcheck 0.9.0
     steps:
       - uses: actions/checkout@v4
 
@@ -312,9 +311,11 @@ jobs:
 
       - name: The report
         run: |
+          # With the pins' own versions, what a run must be made with to be compared with this one.
+          tools="Flutter $FLUTTER, Rust $RUSTUP_TOOLCHAIN, Go $GO, staticcheck $STATICCHECK, cppcheck $CPPCHECK, shellcheck $SHELLCHECK"
           dart tool/ci/quality_report.dart report --raw "$RAW" --out "$RUNNER_TEMP/out" --summary "$GITHUB_STEP_SUMMARY" \
             --before "$RUNNER_TEMP/before/latest.json" --history "$RUNNER_TEMP/before/history.jsonl" \
-            --accept "${{ inputs.accept || false }}" --tools "$TOOLS" \
+            --accept "${{ inputs.accept || false }}" --tools "$tools" \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           cp "$RUNNER_TEMP/out/quality/latest.json" "$RUNNER_TEMP/quality.json"
 
