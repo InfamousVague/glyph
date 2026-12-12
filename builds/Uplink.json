@@ -15,12 +15,196 @@
   {
    "version": "0.13.62",
    "commit": "8552bc39621a54fbb6a13c00d0960a6da3fedb49",
-   "at": "2026-12-12T03:00:51Z",
-   "run": "https://github.com/InfamousVague/glyph/actions/runs/48919254679",
+   "at": "2026-12-12T03:46:27Z",
+   "run": "https://github.com/InfamousVague/glyph/actions/runs/48922688392",
    "sizes": {
     "linux": 68838738,
-    "web": 8329102,
-    "windows": 89995048
+    "web": 8329098,
+    "windows": 89995048,
+    "android": 176556065,
+    "mac": 156244882,
+    "mac-arm64": 88513942,
+    "mac-x64": 94270845
+   },
+   "speed": {
+    "Open the window, 60 conversations": {
+     "built": 1354,
+     "rebuilt": 1607,
+     "painted": 2045,
+     "most rebuilt": {
+      "_FocusInheritedScope": 102,
+      "Focus": 94,
+      "RawGestureDetector": 88,
+      "GestureDetector": 76,
+      "Container": 64,
+      "KeyedSubtree": 60,
+      "Text": 50,
+      "Expanded": 48,
+      "Actions": 44,
+      "_ActionsScope": 44,
+      "Builder": 41,
+      "Shortcuts": 38
+     }
+    },
+    "Open a circle": {
+     "built": 1444,
+     "rebuilt": 7998,
+     "painted": 3257,
+     "most rebuilt": {
+      "Container": 475,
+      "_FocusInheritedScope": 468,
+      "Focus": 453,
+      "Text": 357,
+      "RawGestureDetector": 344,
+      "ListenableBuilder": 329,
+      "GestureDetector": 312,
+      "KeyedSubtree": 262,
+      "Expanded": 261,
+      "Actions": 231,
+      "_ActionsScope": 231,
+      "Shortcuts": 213
+     }
+    },
+    "Open a space, 200 messages": {
+     "built": 531,
+     "rebuilt": 4925,
+     "painted": 2573,
+     "most rebuilt": {
+      "Container": 275,
+      "_FocusInheritedScope": 272,
+      "Focus": 262,
+      "Text": 231,
+      "RawGestureDetector": 223,
+      "ListenableBuilder": 217,
+      "GestureDetector": 202,
+      "Expanded": 163,
+      "KeyedSubtree": 152,
+      "Actions": 135,
+      "_ActionsScope": 135,
+      "Shortcuts": 121
+     }
+    },
+    "10 messages arrive in the open space": {
+     "built": 4264,
+     "rebuilt": 44374,
+     "painted": 10370,
+     "most rebuilt": {
+      "Container": 2616,
+      "Text": 2362,
+      "Focus": 2340,
+      "_FocusInheritedScope": 2340,
+      "RawGestureDetector": 2174,
+      "GestureDetector": 1974,
+      "ListenableBuilder": 1834,
+      "Expanded": 1578,
+      "KeyedSubtree": 1378,
+      "Actions": 1200,
+      "_ActionsScope": 1200,
+      "Shortcuts": 1140
+     }
+    },
+    "Type 20 letters": {
+     "built": 81,
+     "rebuilt": 431,
+     "painted": 5941,
+     "most rebuilt": {
+      "Actions": 46,
+      "_ActionsScope": 46,
+      "_FocusInheritedScope": 35,
+      "Focus": 34,
+      "RawGestureDetector": 25,
+      "Builder": 21,
+      "EditableText": 21,
+      "NotificationListener<ScrollNotification>": 21,
+      "Scrollable": 21,
+      "UndoHistory<TextEditingValue>": 21,
+      "_ScribbleFocusable": 21,
+      "_ScrollableScope": 21
+     }
+    },
+    "The open space, left alone for 10 seconds": {
+     "built": 0,
+     "rebuilt": 0,
+     "painted": 0,
+     "most rebuilt": {},
+     "animations running": 0
+    },
+    "Go home": {
+     "built": 59,
+     "rebuilt": 2792,
+     "painted": 4250,
+     "most rebuilt": {
+      "RawGestureDetector": 160,
+      "_FocusInheritedScope": 148,
+      "Text": 144,
+      "GestureDetector": 143,
+      "Focus": 142,
+      "Container": 122,
+      "ListenableBuilder": 100,
+      "Expanded": 98,
+      "KeyedSubtree": 86,
+      "Builder": 74,
+      "Actions": 62,
+      "_ActionsScope": 62
+     }
+    },
+    "10 messages arrive, home on screen": {
+     "built": 4,
+     "rebuilt": 7456,
+     "painted": 5890,
+     "most rebuilt": {
+      "RawGestureDetector": 500,
+      "GestureDetector": 460,
+      "Text": 459,
+      "Focus": 430,
+      "_FocusInheritedScope": 430,
+      "Expanded": 390,
+      "Container": 389,
+      "KeyedSubtree": 270,
+      "Actions": 220,
+      "_ActionsScope": 220,
+      "Shortcuts": 210,
+      "FocusableActionDetector": 200
+     }
+    },
+    "Open Settings": {
+     "built": 946,
+     "rebuilt": 2600,
+     "painted": 6819,
+     "most rebuilt": {
+      "AnimatedBuilder": 217,
+      "_FocusInheritedScope": 148,
+      "Focus": 138,
+      "RawGestureDetector": 111,
+      "GestureDetector": 92,
+      "Builder": 91,
+      "Container": 86,
+      "Text": 81,
+      "ListenableBuilder": 80,
+      "KeyedSubtree": 69,
+      "Actions": 66,
+      "_ActionsScope": 66
+     }
+    },
+    "Go round the app 10 times": {
+     "widgets left behind": 0,
+     "objects of the app's own left in memory": 8737,
+     "MB left in memory": 45,
+     "most left": {
+      "RailMark (package:ghost_messaging/ui/chat_rail.dart)": 1989,
+      "RailTick (package:ghost_messaging/ui/chat_rail.dart)": 1980,
+      "AppIcon (package:uplink_icons/app_icon.dart)": 373,
+      "SettingsSection (package:ghost_messaging/ui/settings.dart)": 296,
+      "ChatFace (package:ghost_messaging/ui/hangout_screen.dart)": 270,
+      "LinkedText (package:ghost_messaging/ui/thread.dart)": 270,
+      "NameEffectText (package:ghost_messaging/ui/cosmetics_ui.dart)": 270,
+      "VerifiedBadge (package:ghost_messaging/ui/verified_badge.dart)": 270,
+      "_Message (package:ghost_messaging/ui/hangout_screen.dart)": 270,
+      "GlacierPressable (package:glacier/src/components/pressable.dart)": 206,
+      "HapticTarget (package:glacier/src/haptics/haptics.dart)": 206,
+      "_GlacierPressableState (package:glacier/src/components/pressable.dart)": 206
+     }
+    }
    }
   }
  ],
@@ -110,11 +294,27 @@
      "bytes": 16070617
     }
    ],
-   "partsOf": "installed"
+   "partsOf": "installed",
+   "copies": {
+    "bytes": 54721168,
+    "files": [
+     "libggml-vulkan.so.0",
+     "libllama.so.0",
+     "libllama.so.1",
+     "libllama-common.so.0",
+     "libllama-common.so.1",
+     "libmtmd.so.0",
+     "libmtmd.so.1",
+     "libggml-cpu.so.0",
+     "libggml-base.so.0",
+     "libggml-base.so.1",
+     "libllamadart.so.0"
+    ]
+   }
   },
   "web": {
-   "download": 8329102,
-   "installed": 134721372,
+   "download": 8329098,
+   "installed": 134721366,
    "parts": [
     {
      "name": "Flutter's engine (CanvasKit)",
@@ -150,7 +350,7 @@
     },
     {
      "name": "the rest",
-     "bytes": 5986002
+     "bytes": 5985996
     }
    ],
    "partsOf": "installed"
@@ -238,6 +438,314 @@
     {
      "name": "the rest",
      "bytes": 13190322
+    }
+   ],
+   "partsOf": "installed"
+  },
+  "android": {
+   "download": 176556065,
+   "installed": 413813088,
+   "parts": [
+    {
+     "name": "libsignalsidecar.so",
+     "bytes": 19033380
+    },
+    {
+     "name": "the app's Dart code",
+     "bytes": 14364663
+    },
+    {
+     "name": "libtdjson.so",
+     "bytes": 10835790
+    },
+    {
+     "name": "libmessengersidecar.so",
+     "bytes": 8774554
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114190
+    },
+    {
+     "name": "libggml-vulkan.so",
+     "bytes": 7995672
+    },
+    {
+     "name": "assets, other",
+     "bytes": 6953513
+    },
+    {
+     "name": "libtranslate_jni.so",
+     "bytes": 6779503
+    },
+    {
+     "name": "libghost_p2p.so",
+     "bytes": 6445388
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 6398544
+    },
+    {
+     "name": "libinstagramsidecar.so",
+     "bytes": 6227777
+    },
+    {
+     "name": "libjingle_peerconnection_so.so",
+     "bytes": 5906019
+    },
+    {
+     "name": "libwhatsappsidecar.so",
+     "bytes": 5800841
+    },
+    {
+     "name": "libmpv.so",
+     "bytes": 5597496
+    },
+    {
+     "name": "libtwittersidecar.so",
+     "bytes": 5566946
+    },
+    {
+     "name": "libflutter.so",
+     "bytes": 5478894
+    },
+    {
+     "name": "libdiscordsidecar.so",
+     "bytes": 5090690
+    },
+    {
+     "name": "libmatrixsidecar.so",
+     "bytes": 4363150
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "Java and Kotlin code",
+     "bytes": 4084360
+    },
+    {
+     "name": "libgmsidecar.so",
+     "bytes": 3499578
+    },
+    {
+     "name": "libslacksidecar.so",
+     "bytes": 3107386
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 2232380
+    },
+    {
+     "name": "libllama.so",
+     "bytes": 1832147
+    },
+    {
+     "name": "libllama-common.so",
+     "bytes": 1804254
+    },
+    {
+     "name": "the rest",
+     "bytes": 15981396
+    }
+   ],
+   "partsOf": "download"
+  },
+  "mac": {
+   "download": 156244882,
+   "installed": 350686834,
+   "parts": [
+    {
+     "name": "the app's Dart code",
+     "bytes": 74869814
+    },
+    {
+     "name": "the app's own program",
+     "bytes": 63901712
+    },
+    {
+     "name": "llamadart",
+     "bytes": 37913287
+    },
+    {
+     "name": "FlutterMacOS",
+     "bytes": 30870347
+    },
+    {
+     "name": "WebRTC",
+     "bytes": 30180986
+    },
+    {
+     "name": "libghost_p2p.dylib",
+     "bytes": 27474064
+    },
+    {
+     "name": "Harfbuzz",
+     "bytes": 13520099
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 11431061
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114323
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 7763514
+    },
+    {
+     "name": "Avcodec",
+     "bytes": 7499969
+    },
+    {
+     "name": "Mpv",
+     "bytes": 7414041
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "Xml2",
+     "bytes": 3831083
+    },
+    {
+     "name": "the rest",
+     "bytes": 21765246
+    }
+   ],
+   "partsOf": "installed"
+  },
+  "mac-arm64": {
+   "download": 88513942,
+   "installed": 188826190,
+   "parts": [
+    {
+     "name": "the app's Dart code",
+     "bytes": 36744246
+    },
+    {
+     "name": "the app's own program",
+     "bytes": 30248976
+    },
+    {
+     "name": "llamadart",
+     "bytes": 17924807
+    },
+    {
+     "name": "FlutterMacOS",
+     "bytes": 15469387
+    },
+    {
+     "name": "libghost_p2p.dylib",
+     "bytes": 13547664
+    },
+    {
+     "name": "WebRTC",
+     "bytes": 13305466
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 11431061
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114323
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 7763514
+    },
+    {
+     "name": "Harfbuzz",
+     "bytes": 6777755
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "Mpv",
+     "bytes": 3624657
+    },
+    {
+     "name": "Avcodec",
+     "bytes": 3530473
+    },
+    {
+     "name": "Xml2",
+     "bytes": 2026115
+    },
+    {
+     "name": "the rest",
+     "bytes": 14180458
+    }
+   ],
+   "partsOf": "installed"
+  },
+  "mac-x64": {
+   "download": 94270845,
+   "installed": 200586490,
+   "parts": [
+    {
+     "name": "the app's Dart code",
+     "bytes": 38274966
+    },
+    {
+     "name": "the app's own program",
+     "bytes": 33632736
+    },
+    {
+     "name": "llamadart",
+     "bytes": 19962183
+    },
+    {
+     "name": "WebRTC",
+     "bytes": 16861594
+    },
+    {
+     "name": "FlutterMacOS",
+     "bytes": 16250827
+    },
+    {
+     "name": "libghost_p2p.dylib",
+     "bytes": 13894336
+    },
+    {
+     "name": "assets/emoji",
+     "bytes": 11431061
+    },
+    {
+     "name": "assets/effects",
+     "bytes": 8114323
+    },
+    {
+     "name": "assets/l10n",
+     "bytes": 7763514
+    },
+    {
+     "name": "Harfbuzz",
+     "bytes": 6713155
+    },
+    {
+     "name": "assets/stickers",
+     "bytes": 4137288
+    },
+    {
+     "name": "Avcodec",
+     "bytes": 3944161
+    },
+    {
+     "name": "Mpv",
+     "bytes": 3758057
+    },
+    {
+     "name": "the rest",
+     "bytes": 15848289
     }
    ],
    "partsOf": "installed"
