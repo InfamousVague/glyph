@@ -413,10 +413,9 @@ const n = (x) => x.toLocaleString('en-US');
 
 /** What a trial comes to, in the status files' words. */
 export function verdict(repo, { passed, skipped, failures, broke, notes = [] }, { tests = true, says } = {}) {
-  const total = passed + failures.length;
   const state = failures.length || broke.length ? 'failed' : 'passed';
   let words;
-  if (failures.length) words = `${n(failures.length)} of ${n(total)} failed`;
+  if (failures.length) words = `${n(failures.length)} failed, ${n(passed)} passed`;
   else if (!tests) words = broke.length ? 'does not build' : says ?? 'builds, no tests';
   else if (broke.length) words = passed ? `${n(passed)} passed, a build failed` : 'did not run';
   else words = `${n(passed)} passed`;

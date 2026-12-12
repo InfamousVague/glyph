@@ -157,8 +157,8 @@ without them and leaves those features out.
 ## Checks
 
 Each release is checked on GitHub's runners: Uplink itself, and every repository it is built from, at the commit it uses.
-A badge is the last result of one check, and leads to its run. Grey is a check with no result yet, blue a repository that
-has no tests and was only built or read. A result more than two weeks old says its age.
+A badge is the last result of one check, and opens the page of results, where its run is. Grey is a check with no result
+yet, blue a repository that has no tests and was only built or read. A result more than two weeks old says its age.
 
 <!-- Made by tool/ci/badges.mjs table: change it there. -->
 <table>
