@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="237" height="20" viewBox="0 0 237 20" role="img" aria-label="Uplink, end to end: a dry run, every test skipped">
-<title>Uplink, end to end: a dry run, every test skipped</title>
-<clipPath id="r"><rect width="237" height="20" rx="4"/></clipPath>
-<g clip-path="url(#r)"><rect x="0" width="72" height="20" fill="#424a53"/><rect x="72" width="165" height="20" fill="#6a737d"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="20" viewBox="0 0 148 20" role="img" aria-label="Uplink, end to end: 129 passed">
+<title>Uplink, end to end: 129 passed</title>
+<clipPath id="r"><rect width="148" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect x="0" width="72" height="20" fill="#424a53"/><rect x="72" width="76" height="20" fill="#1a7f37"/></g>
 <g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
 <text x="36" y="14.2" textLength="58" lengthAdjust="spacingAndGlyphs">End to end</text>
-<text x="154.5" y="14.2" textLength="150.7" lengthAdjust="spacingAndGlyphs">a dry run, every test skipped</text>
+<text x="110" y="14.2" textLength="62" lengthAdjust="spacingAndGlyphs">129 passed</text>
 </g></svg>

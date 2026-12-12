@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="77" height="20" viewBox="0 0 77 20" role="img" aria-label="Uplink, speed: not counted">
-<title>Uplink, speed: not counted</title>
-<clipPath id="r"><rect width="77" height="20" rx="4"/></clipPath>
-<g clip-path="url(#r)"><rect x="0" width="77" height="20" fill="#6a737d"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="20" viewBox="0 0 66 20" role="img" aria-label="Uplink, speed: 31 counts">
+<title>Uplink, speed: 31 counts</title>
+<clipPath id="r"><rect width="66" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect x="0" width="66" height="20" fill="#1a7f37"/></g>
 <g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
-<text x="38.5" y="14.2" textLength="62.7" lengthAdjust="spacingAndGlyphs">not counted</text>
+<text x="33" y="14.2" textLength="52" lengthAdjust="spacingAndGlyphs">31 counts</text>
 </g></svg>

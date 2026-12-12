@@ -1,1 +1,1 @@
-{"repo":"uplink-p2p","check":"tests","state":"passed","says":"103 passed","note":"8 skipped","commit":"683621dbc51f7e63f3b5f76627e489f776add066","at":"2026-12-12T02:57:56Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48921789669"}
+{"repo":"uplink-p2p","check":"tests","state":"failed","says":"1 failed, 102 passed","note":"8 skipped","commit":"683621dbc51f7e63f3b5f76627e489f776add066","at":"2026-12-12T06:07:26Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48939442479"}
