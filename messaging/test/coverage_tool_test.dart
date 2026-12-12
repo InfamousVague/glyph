@@ -85,20 +85,26 @@ void main() {
   });
 
   test('every file a computer can load: not the parts, the generated, nor what reaches the browser by any road', () {
-    final files = tool.loadable({
-      'main.dart': "import 'net/a.dart';\nimport 'web/browser_none.dart'\n    if (dart.library.js_interop) 'web/browser_web.dart';\n",
-      'net/a.dart': "import 'package:app/net/b.dart';\npart 'a_part.dart';\n",
-      'net/a_part.dart': "part of 'a.dart';\n",
-      'net/b.dart': "import 'dart:io';\nimport 'a.dart';\n",
-      'art/icons.g.dart': 'const x = 1;\n',
-      'web/browser_none.dart': '',
-      'web/browser_web.dart': "import 'dart:js_interop';\n",
-      'web/a_ring.dart': "import 'ring.dart';\n",
-      'web/ring.dart': "import 'a_ring.dart';\nexport 'browser_web.dart';\n",
-      'web/page.dart': 'import "package:web/web.dart";\n',
-    }, package: 'app');
-    expect(files, ['main.dart', 'net/a.dart', 'net/b.dart', 'web/browser_none.dart']);
-    final test = tool.everyFileTest(files, package: 'app');
+    final files = {
+      'package:app/main.dart': "import 'net/a.dart';\nimport 'web/browser_none.dart'\n    if (dart.library.js_interop) 'web/browser_web.dart';\n",
+      'package:app/net/a.dart': "import 'package:app/net/b.dart';\npart 'a_part.dart';\n",
+      'package:app/net/a_part.dart': "part of 'a.dart';\n",
+      'package:app/net/b.dart': "import 'dart:io';\nimport 'a.dart';\nimport 'package:crypto/seal.dart' show seal;\n",
+      'package:app/net/seal_web.dart': "import 'package:crypto/seal_web.dart';\n",
+      'package:app/art/icons.g.dart': 'const x = 1;\n',
+      'package:app/web/browser_none.dart': '',
+      'package:app/web/browser_web.dart': "import 'dart:js_interop';\n",
+      'package:app/web/a_ring.dart': "import 'ring.dart';\n",
+      'package:app/web/ring.dart': "import 'a_ring.dart';\nexport 'browser_web.dart';\n",
+      // Another package's, which a computer and a browser each take their own half of.
+      'package:crypto/seal.dart': "export 'seal_web.dart' if (dart.library.io) 'seal_io.dart';\n",
+      'package:crypto/seal_io.dart': "import 'dart:ffi';\n",
+      'package:crypto/seal_web.dart': 'import "dart:js_interop_unsafe";\n',
+    };
+    final mine = [for (final uri in files.keys) if (uri.startsWith('package:app/')) uri.substring('package:app/'.length)];
+    final can = tool.loadable(mine, (uri) => files[uri], package: 'app');
+    expect(can, ['main.dart', 'net/a.dart', 'net/b.dart', 'web/browser_none.dart']);
+    final test = tool.everyFileTest(can, package: 'app');
     expect(test, contains("import 'package:app/net/b.dart' as f2;"));
     expect(test, contains("test('every file of lib/ loads'"));
   });

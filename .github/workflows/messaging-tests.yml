@@ -130,8 +130,6 @@ jobs:
           mkdir "$RUNNER_TEMP/kept"
 
       - name: This share of the unit tests
-        env:
-          PICTURES_LOG: ${{ runner.temp }}/kept/pictures-${{ matrix.share }}.txt
         run: |
           dart run tool/test_status.dart unit --shard "$SHARE/$SHARES" --save "$RUNNER_TEMP/kept/unit-$SHARE.jsonl" \
             --coverage "$RUNNER_TEMP/kept/unit-$SHARE.info" --out "$RUNNER_TEMP/share.json" | tee "$RUNNER_TEMP/said.txt"

@@ -171,34 +171,56 @@ String _change(Lines now, Lines was) {
   return by == '0.0' || by == '-0.0' ? 'the same' : (by.startsWith('-') ? by : '+$by');
 }
 
-/// The files of lib/ a computer can load, by path under lib/: every library (no `part of`) but those that import the
-/// browser's own, themselves or by a file they import, and the generated ones. A conditional import is the file it names
-/// first: every condition in lib/ is the browser's.
-List<String> loadable(Map<String, String> sources, {required String package}) {
-  final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
-  final part = RegExp(r'^\s*part of\s', multiLine: true);
-  final own = 'package:$package/';
-  final imports = <String, Set<String>>{}, browser = <String>{};
-  for (final e in sources.entries) {
-    final to = imports[e.key] = {};
-    for (final m in directive.allMatches(e.value)) {
-      final uri = m.group(1)!;
-      if (RegExp(r'^dart:(js|html|ui_web)|^package:web/').hasMatch(uri)) browser.add(e.key);
-      if (uri.startsWith(own)) to.add(uri.substring(own.length));
-      if (!uri.contains(':')) to.add(Uri.parse(e.key).resolve(uri).path);
+/// The files of [package]'s lib/ a computer can load, of [all] (paths under lib/): every library (no `part of`) but
+/// those that import the browser's own, themselves or by any file they import, in lib/ or in another package; and not
+/// the generated ones. [read] gives a file's words by its package: address, null where there is none.
+List<String> loadable(List<String> all, String? Function(String uri) read, {required String package}) {
+  final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]([^;]*);''', multiLine: true);
+  final other = RegExp(r'''if\s*\(\s*dart\.library\.(\w+)\s*\)\s*['"]([^'"]+)['"]''');
+  final importedBy = <String, Set<String>>{}, parts = <String>{}, browser = <String>{};
+  final seen = <String>{}, next = [for (final path in all) 'package:$package/$path'];
+  while (next.isNotEmpty) {
+    final uri = next.removeLast();
+    final words = seen.add(uri) ? read(uri) : null;
+    if (words == null) continue;
+    if (RegExp(r'^\s*part of\s', multiLine: true).hasMatch(words)) parts.add(uri);
+    for (final m in directive.allMatches(words)) {
+      // Of a conditional import, the file a computer takes: the first whose library it has, else the one named first.
+      final taken = other.allMatches(m.group(2)!).where((o) => !RegExp(r'^(js|html|ui_web|nativewrappers)').hasMatch(o.group(1)!)).firstOrNull;
+      final to = Uri.parse(uri).resolve(taken?.group(2) ?? m.group(1)!).toString();
+      if (RegExp(r'^dart:(js|html|indexed_db|svg|ui_web|web_)').hasMatch(to)) browser.add(uri);
+      if (!to.startsWith('package:')) continue;
+      (importedBy[to] ??= {}).add(uri);
+      next.add(to);
     }
   }
   // And whatever imports one of those, until there is no more.
-  for (var found = browser.length, last = -1; found != last; last = found, found = browser.length) {
-    for (final e in imports.entries) {
-      if (e.value.any(browser.contains)) browser.add(e.key);
+  final look = [...browser];
+  while (look.isNotEmpty) {
+    for (final uri in importedBy[look.removeLast()] ?? const <String>{}) {
+      if (browser.add(uri)) look.add(uri);
     }
   }
-
   return [
-    for (final path in sources.keys.toList()..sort())
-      if (!path.endsWith('.g.dart') && !part.hasMatch(sources[path]!) && !browser.contains(path)) path,
+    for (final path in [...all]..sort())
+      if (!path.endsWith('.g.dart') && !parts.contains('package:$package/$path') && !browser.contains('package:$package/$path')) path,
   ];
+}
+
+/// Reads a file by its package: address, from where [config] (.dart_tool/package_config.json, at [at]) says each
+/// package is.
+String? Function(String uri) packageReader(String config, Uri at) {
+  final libs = {
+    for (final p in (jsonDecode(config) as Map<String, Object?>)['packages']! as List)
+      (p as Map)['name'] as String: at.resolve('${p['rootUri']}/').resolve('${p['packageUri'] ?? 'lib/'}'),
+  };
+  return (uri) {
+    final parts = Uri.parse(uri).pathSegments;
+    final lib = libs[parts.first];
+    if (lib == null) return null;
+    final file = File.fromUri(lib.resolve(parts.skip(1).join('/')));
+    return file.existsSync() ? file.readAsStringSync() : null;
+  };
 }
 
 /// A test that loads each of [files] and does nothing with it.
@@ -224,10 +246,10 @@ void main(List<String> argv) {
   final about = pubspec.readAsStringSync();
   final package = RegExp(r'^name:\s*(\S+)', multiLine: true).firstMatch(about)!.group(1)!;
   if (argv.first == 'every') {
-    final files = loadable({
-      for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')))
-        f.path.substring('lib/'.length).replaceAll(r'\', '/'): f.readAsStringSync(),
-    }, package: package);
+    final config = File('.dart_tool/package_config.json');
+    final files = loadable([
+      for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) f.path.substring('lib/'.length).replaceAll(r'\', '/'),
+    ], packageReader(config.readAsStringSync(), config.absolute.uri), package: package);
     File(argv[1]).writeAsStringSync(everyFileTest(files, package: package));
     print('${argv[1]}: ${files.length} files of lib/');
     return;
