@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="107" height="20" viewBox="0 0 107 20" role="img" aria-label="uplink-notes, tests: 89 of 1,252 failed">
-<title>uplink-notes, tests: 89 of 1,252 failed</title>
-<clipPath id="r"><rect width="107" height="20" rx="4"/></clipPath>
-<g clip-path="url(#r)"><rect x="0" width="107" height="20" fill="#cf222e"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="86" height="20" viewBox="0 0 86 20" role="img" aria-label="uplink-notes, tests: 1,252 passed">
+<title>uplink-notes, tests: 1,252 passed</title>
+<clipPath id="r"><rect width="86" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect x="0" width="86" height="20" fill="#1a7f37"/></g>
 <g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
-<text x="53.5" y="14.2" textLength="92.1" lengthAdjust="spacingAndGlyphs">89 of 1,252 failed</text>
+<text x="43" y="14.2" textLength="72" lengthAdjust="spacingAndGlyphs">1,252 passed</text>
 </g></svg>

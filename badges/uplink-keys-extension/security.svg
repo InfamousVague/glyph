@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20" viewBox="0 0 80 20" role="img" aria-label="uplink-keys-extension, security: no result yet">
-<title>uplink-keys-extension, security: no result yet</title>
-<clipPath id="r"><rect width="80" height="20" rx="4"/></clipPath>
-<g clip-path="url(#r)"><rect x="0" width="80" height="20" fill="#6a737d"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="50" height="20" viewBox="0 0 50 20" role="img" aria-label="uplink-keys-extension, security: 1 to fix">
+<title>uplink-keys-extension, security: 1 to fix</title>
+<clipPath id="r"><rect width="50" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect x="0" width="50" height="20" fill="#cf222e"/></g>
 <g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
-<text x="40" y="14.2" textLength="65.4" lengthAdjust="spacingAndGlyphs">no result yet</text>
+<text x="25" y="14.2" textLength="35.4" lengthAdjust="spacingAndGlyphs">1 to fix</text>
 </g></svg>
