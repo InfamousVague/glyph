@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="86" height="20" viewBox="0 0 86 20" role="img" aria-label="Uplink, quality: 155 warnings">
-<title>Uplink, quality: 155 warnings</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="86" height="20" viewBox="0 0 86 20" role="img" aria-label="Uplink, quality: 154 warnings">
+<title>Uplink, quality: 154 warnings</title>
 <clipPath id="r"><rect width="86" height="20" rx="4"/></clipPath>
 <g clip-path="url(#r)"><rect x="0" width="86" height="20" fill="#1a7f37"/></g>
 <g fill="#fff" font-family="Arial,Helvetica,'Liberation Sans',sans-serif" font-size="12" text-anchor="middle">
-<text x="43" y="14.2" textLength="71.4" lengthAdjust="spacingAndGlyphs">155 warnings</text>
+<text x="43" y="14.2" textLength="71.4" lengthAdjust="spacingAndGlyphs">154 warnings</text>
 </g></svg>
