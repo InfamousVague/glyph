@@ -17,6 +17,7 @@
 /// [mostAMinute] times a minute, and [mostAtOnce] fetches run at once in all.
 library;
 
+import 'dart:collection';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

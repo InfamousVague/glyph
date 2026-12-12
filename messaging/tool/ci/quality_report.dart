@@ -582,8 +582,6 @@ class Held {
 
   final Map<String, Map<String, int>> bar;
   final List<({String repo, Measure measure, int now, int bar})> worse;
-
-  bool isWorse(String repo) => worse.any((w) => w.repo == repo);
 }
 
 /// Holds [now] to the bar: the fewest of each measure a repository has had. More than that is worse, and stays so until
