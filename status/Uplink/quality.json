@@ -1,1 +1,1 @@
-{"repo":"Uplink","check":"quality","state":"passed","says":"155 warnings","commit":"","at":"2026-12-12T02:43:42Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48920177815"}
+{"repo":"Uplink","check":"quality","state":"passed","says":"155 warnings","note":"1 unformatted file, 1,269 translations missing, 29 unused files","commit":"","at":"2026-12-12T02:54:45Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48921098512"}
