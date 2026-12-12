@@ -14,17 +14,17 @@
   },
   {
    "version": "0.13.62",
-   "commit": "8552bc39621a54fbb6a13c00d0960a6da3fedb49",
-   "at": "2026-12-12T03:46:27Z",
-   "run": "https://github.com/InfamousVague/glyph/actions/runs/48922688392",
+   "commit": "",
+   "at": "2026-12-12T04:24:22Z",
+   "run": "https://github.com/InfamousVague/glyph/actions/runs/48928478095",
    "sizes": {
     "linux": 68838738,
     "web": 8329098,
     "windows": 89995048,
-    "android": 176556065,
-    "mac": 156244882,
-    "mac-arm64": 88513942,
-    "mac-x64": 94270845
+    "android": 176556025,
+    "mac": 156244879,
+    "mac-arm64": 88513941,
+    "mac-x64": 94270846
    },
    "speed": {
     "Open the window, 60 conversations": {
@@ -218,11 +218,11 @@
      "bytes": 37651336
     },
     {
-     "name": "libggml-vulkan.so",
+     "name": "libggml-vulkan.so.0",
      "bytes": 26871648
     },
     {
-     "name": "libggml-vulkan.so.0",
+     "name": "libggml-vulkan.so",
      "bytes": 26871648
     },
     {
@@ -250,6 +250,10 @@
      "bytes": 7763514
     },
     {
+     "name": "libllama.so.0",
+     "bytes": 5063184
+    },
+    {
      "name": "libllama.so",
      "bytes": 5063184
     },
@@ -258,8 +262,8 @@
      "bytes": 5063184
     },
     {
-     "name": "libllama.so.0",
-     "bytes": 5063184
+     "name": "libllama-common.so.1",
+     "bytes": 4460968
     },
     {
      "name": "libllama-common.so.0",
@@ -270,19 +274,15 @@
      "bytes": 4460968
     },
     {
-     "name": "libllama-common.so.1",
-     "bytes": 4460968
-    },
-    {
      "name": "assets/stickers",
      "bytes": 4137288
     },
     {
-     "name": "libmtmd.so.1",
+     "name": "libmtmd.so.0",
      "bytes": 2614536
     },
     {
-     "name": "libmtmd.so.0",
+     "name": "libmtmd.so.1",
      "bytes": 2614536
     },
     {
@@ -443,7 +443,7 @@
    "partsOf": "installed"
   },
   "android": {
-   "download": 176556065,
+   "download": 176556025,
    "installed": 413813088,
    "parts": [
     {
@@ -460,7 +460,7 @@
     },
     {
      "name": "libmessengersidecar.so",
-     "bytes": 8774554
+     "bytes": 8774539
     },
     {
      "name": "assets/effects",
@@ -496,7 +496,7 @@
     },
     {
      "name": "libwhatsappsidecar.so",
-     "bytes": 5800841
+     "bytes": 5800842
     },
     {
      "name": "libmpv.so",
@@ -504,7 +504,7 @@
     },
     {
      "name": "libtwittersidecar.so",
-     "bytes": 5566946
+     "bytes": 5566941
     },
     {
      "name": "libflutter.so",
@@ -512,7 +512,7 @@
     },
     {
      "name": "libdiscordsidecar.so",
-     "bytes": 5090690
+     "bytes": 5090685
     },
     {
      "name": "libmatrixsidecar.so",
@@ -528,11 +528,11 @@
     },
     {
      "name": "libgmsidecar.so",
-     "bytes": 3499578
+     "bytes": 3499569
     },
     {
      "name": "libslacksidecar.so",
-     "bytes": 3107386
+     "bytes": 3107379
     },
     {
      "name": "assets/l10n",
@@ -554,7 +554,7 @@
    "partsOf": "download"
   },
   "mac": {
-   "download": 156244882,
+   "download": 156244879,
    "installed": 350686834,
    "parts": [
     {
@@ -621,7 +621,7 @@
    "partsOf": "installed"
   },
   "mac-arm64": {
-   "download": 88513942,
+   "download": 88513941,
    "installed": 188826190,
    "parts": [
     {
@@ -688,7 +688,7 @@
    "partsOf": "installed"
   },
   "mac-x64": {
-   "download": 94270845,
+   "download": 94270846,
    "installed": 200586490,
    "parts": [
     {
