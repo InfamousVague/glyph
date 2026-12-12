@@ -1,1 +1,1 @@
-{"repo":"Uplink","check":"size","state":"passed","says":"Windows 86 MB","commit":"8552bc39621a54fbb6a13c00d0960a6da3fedb49","at":"2026-12-12T03:00:55Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48919254679"}
+{"repo":"Uplink","check":"size","state":"passed","says":"Android 168 MB, Mac 84 MB, Windows 86 MB","commit":"8552bc39621a54fbb6a13c00d0960a6da3fedb49","at":"2026-12-12T03:46:30Z","run":"https://github.com/InfamousVague/glyph/actions/runs/48922688392"}
