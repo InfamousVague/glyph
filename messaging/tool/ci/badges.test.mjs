@@ -154,7 +154,7 @@ test('a trial is called what it was', () => {
   const trial = (more) => ({ passed: 0, skipped: 0, failures: [], broke: [], ...more });
   const v = (t, part) => { const { state, says } = verdict('uplink-relay', trial(t), part); return [state, says]; };
   assert.deepEqual(v({ passed: 5281 }), ['passed', '5,281 passed']);
-  assert.deepEqual(v({ passed: 9, failures: ['a'] }), ['failed', '1 of 10 failed']);
+  assert.deepEqual(v({ passed: 9, failures: ['a'] }), ['failed', '1 failed, 9 passed']);
   assert.deepEqual(v({ passed: 9, broke: ['the build'] }), ['failed', '9 passed, a build failed']);
   assert.deepEqual(v({ broke: ['pub get'] }), ['failed', 'did not run']);
   assert.deepEqual(v({}, { tests: false }), ['passed', 'builds, no tests']);
