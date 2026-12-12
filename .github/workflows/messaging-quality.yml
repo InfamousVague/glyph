@@ -12,6 +12,7 @@
 #
 # WHAT COMES OF IT, on the results branch (ci-status; a trial's, ci-status-trial):
 #   - status/<repository>/quality.json, for the badge of each repository;
+#   - quality/README.md, the run's page again, for anyone (a run's own is only shown to people signed in to GitHub);
 #   - quality/latest.json, the whole report, which the next run is compared with (also the run's artifact, quality);
 #   - quality/history.jsonl, each run's numbers in a line.
 #

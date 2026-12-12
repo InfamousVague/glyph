@@ -989,6 +989,8 @@ void _report(String root, String? Function(String) flag) {
     ..writeAsStringSync(text);
   final worse = [for (final w in held.worse) '${w.repo}: ${w.measure.count(w.now)}, ${grouped(w.bar)} before'];
   write('quality/latest.json', '${jsonEncode({...now.toJson(), 'worse': worse})}\n');
+  // The page again, where it can be read without signing in to GitHub, as a run's own can't.
+  write('quality/README.md', '[The run](${now.run}), ${now.at.replaceFirst('T', ' ').replaceFirst(RegExp(r':\d\dZ$'), ' UTC')}\n\n$page');
   // A line for each run, for how a number has gone over time.
   final history = flag('history');
   final lined = history != null && File(history).existsSync() ? File(history).readAsStringSync() : '';
