@@ -12,7 +12,7 @@ This branch is written by the workflows (`tool/ci/` in Uplink): `status/` is wha
 | Unit tests | ![](badges/Uplink/unit.svg) |  |  |  |  |
 | Quality | ![](badges/Uplink/quality.svg) |  |  |  |  |
 | Security | ![](badges/Uplink/security.svg) |  |  |  |  |
-| End to end | ![](badges/Uplink/e2e.svg) |  |  |  |  |
+| End to end | ![](badges/Uplink/e2e.svg) | [The run](https://github.com/InfamousVague/glyph/actions/runs/48919182602) | 2026-12-12 02:32 UTC |  |  |
 | Coverage | ![](badges/Uplink/coverage.svg) |  |  |  |  |
 | Builds | ![](badges/Uplink/builds.svg) |  |  |  |  |
 
