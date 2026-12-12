@@ -1,0 +1,177 @@
+# A trial: every tool's raw output, to write the report against.
+name: Uplink's code quality (trial)
+on:
+  push:
+    branches: [ci-quality-trial]
+permissions:
+  contents: read
+concurrency:
+  group: messaging-quality-${{ github.ref_name }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: messaging
+env:
+  RAW: ${{ github.workspace }}/raw
+  RUSTUP_TOOLCHAIN: 1.94.1
+jobs:
+  dart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [analyze, strict, metrics, unused, unused-app, format]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: 3.47.6, channel: stable, cache: true}
+      - name: Packages
+        run: |
+          mkdir -p "$RAW"
+          for p in $(git ls-files '*pubspec.yaml' | grep -v third_party); do
+            echo "== $p"; (cd "$(dirname "$p")" && flutter pub get 2>&1 | tail -2) || true
+          done
+      - name: analyze
+        if: matrix.what == 'analyze'
+        run: |
+          time dart analyze --format=json . > "$RAW/dart-analyze.json" 2> "$RAW/dart-analyze.err" || echo "exit $?"
+      - name: strict
+        if: matrix.what == 'strict'
+        run: |
+          for o in $(git ls-files '*analysis_options.yaml' | grep -v third_party); do
+            mv "$o" "$(dirname "$o")/own_options.yaml"
+            cat > "$o" <<'Y'
+          include: own_options.yaml
+          analyzer:
+            language:
+              strict-casts: true
+          linter:
+            rules:
+              - unawaited_futures
+              - discarded_futures
+              - cancel_subscriptions
+              - close_sinks
+              - avoid_dynamic_calls
+              - only_throw_errors
+              - avoid_slow_async_io
+              - avoid_void_async
+              - unreachable_from_main
+              - use_build_context_synchronously
+              - avoid_type_to_string
+              - no_adjacent_strings_in_list
+              - test_types_in_equals
+              - literal_only_boolean_expressions
+              - throw_in_finally
+              - invalid_case_patterns
+              - unnecessary_statements
+              - avoid_catching_errors
+              - empty_catches
+              - comment_references
+              - prefer_final_locals
+              - avoid_redundant_argument_values
+              - unnecessary_null_checks
+              - unnecessary_await_in_return
+          Y
+          done
+          time dart analyze --format=json . > "$RAW/dart-strict.json" 2> "$RAW/dart-strict.err" || echo "exit $?"
+      - name: the pinned tool
+        if: matrix.what == 'metrics' || startsWith(matrix.what, 'unused')
+        run: cd tool/ci/quality && dart pub get --enforce-lockfile
+      - name: metrics
+        if: matrix.what == 'metrics'
+        run: |
+          cd tool/ci/quality
+          time dart run dart_code_linter:metrics analyze --root-folder=../../.. --reporter=console --json-path="$RAW/dart-metrics.json" --cyclomatic-complexity=30 --source-lines-of-code=100 lib test integration_test tool apps relay packages > "$RAW/dart-metrics.txt" 2> "$RAW/dart-metrics.err" || echo "exit $?"
+      - name: unused
+        if: matrix.what == 'unused'
+        run: |
+          cd tool/ci/quality
+          time dart run dart_code_linter:metrics check-unused-files --root-folder=../../.. --monorepo --reporter=json lib test integration_test test_driver tool apps relay packages > "$RAW/dart-unused-files.json" 2> "$RAW/dart-unused-files.err" || echo "exit $?"
+          time dart run dart_code_linter:metrics check-unused-code --root-folder=../../.. --monorepo --analyze-public-members --reporter=json lib test integration_test test_driver tool apps relay packages > "$RAW/dart-unused-code.json" 2> "$RAW/dart-unused-code.err" || echo "exit $?"
+      - name: unused, the tests aside
+        if: matrix.what == 'unused-app'
+        run: |
+          dirs="lib tool $(git ls-files 'apps/*.dart' 'relay/*.dart' 'packages/*.dart' | grep -v third_party | grep -E '/(lib|bin|tool)/' | sed -E 's#^((apps|packages)/[^/]+(/headless)?|relay)/(lib|bin|tool)/.*#\1/\4#' | sort -u | tr '\n' ' ')"
+          echo "$dirs"
+          cd tool/ci/quality
+          time dart run dart_code_linter:metrics check-unused-files --root-folder=../../.. --monorepo --reporter=json $dirs > "$RAW/dart-unused-files-app.json" 2> "$RAW/dart-unused-files-app.err" || echo "exit $?"
+          time dart run dart_code_linter:metrics check-unused-code --root-folder=../../.. --monorepo --analyze-public-members --reporter=json $dirs > "$RAW/dart-unused-code-app.json" 2> "$RAW/dart-unused-code-app.err" || echo "exit $?"
+      - name: format
+        if: matrix.what == 'format'
+        run: |
+          dart format -o none lib test tool apps relay packages integration_test > "$RAW/dart-format.txt" 2>&1 || true
+          git ls-files '*.dart' > "$RAW/dart-files.txt"
+          tail -1 "$RAW/dart-format.txt"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "raw-dart-${{ matrix.what }}", path: raw, retention-days: 7}
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: p2p, dir: native/p2p}
+          - {name: deepfilter, dir: native/voicefx/deepfilter}
+          - {name: link-check, dir: native/link-check}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.94.1 --profile minimal -c clippy -c rustfmt --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with: {workspaces: "messaging/${{ matrix.dir }}"}
+      - run: |
+          mkdir -p "$RAW"; cd ${{ matrix.dir }}
+          cargo fmt --check -- -l > "$RAW/rustfmt-${{ matrix.name }}.txt" 2> "$RAW/rustfmt-${{ matrix.name }}.err" || echo "exit $?"
+          time cargo clippy --all-targets --message-format=json > "$RAW/clippy-${{ matrix.name }}.jsonl" 2> "$RAW/clippy-${{ matrix.name }}.err" || echo "exit $?"
+          grep '"reason":"compiler-message"' "$RAW/clippy-${{ matrix.name }}.jsonl" > "$RAW/c" || true; mv "$RAW/c" "$RAW/clippy-${{ matrix.name }}.jsonl"
+          tail -30 "$RAW/clippy-${{ matrix.name }}.err"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "raw-rust-${{ matrix.name }}", path: raw, retention-days: 7}
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version: 1.26.12, cache-dependency-path: 'messaging/sidecar/*/go.sum'}
+      - run: go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+      - run: |
+          mkdir -p "$RAW"
+          gofmt -l sidecar docs-src/sdk/go tool > "$RAW/gofmt.txt" || true
+          for d in sidecar/*/go.mod; do
+            d=$(dirname $d); n=$(basename $d); tags=; cgo=1; [ $n = matrix ] && { tags=goolm; cgo=0; }
+            echo "== $n"
+            (cd $d; export CGO_ENABLED=$cgo; go vet -json -tags "$tags" ./... > "$RAW/govet-$n.txt" 2>&1 || echo "vet exit $?"; staticcheck -f json -tags "$tags" ./... > "$RAW/staticcheck-$n.jsonl" 2> "$RAW/staticcheck-$n.err" || echo "sc exit $?")
+            wc -l "$RAW/govet-$n.txt" "$RAW/staticcheck-$n.jsonl"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: raw-go, path: raw, retention-days: 7}
+  rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: |
+          mkdir -p "$RAW"
+          (cd tool/ci/quality && npm ci --ignore-scripts && pip install --break-system-packages --require-hashes -r requirements.txt)
+          sudo apt-get install -y -q cppcheck shellcheck > /dev/null; cppcheck --version; shellcheck --version
+      - if: always()
+        run: |
+          B=$PWD/tool/ci/quality/node_modules/.bin
+          $B/oxlint -f json -D correctness -D suspicious -D perf tool site-src docs-src extension/src extension/test extension/*.mjs extension/scripts extension/store site test > "$RAW/oxlint.json" 2> "$RAW/oxlint.err" || echo "exit $?"
+          $B/oxlint --rules > "$RAW/oxlint-rules.txt" || true
+          time $B/jscpd . --min-tokens 100 --min-lines 8 --mode weak --reporters json --output "$RAW" --silent --format dart,go,rust,javascript,typescript,tsx,c,cpp,c-header,swift,kotlin --ignore '**/third_party/**,**/vendor/**,**/node_modules/**,**/rnnoise/**,**/signalsmith/**,**/wireguardkit/**,**/test/**,**/site/**' > "$RAW/jscpd.txt" 2>&1 || echo "exit $?"
+          $B/jscpd --list > "$RAW/jscpd-formats.txt" || true
+          time lizard --csv -l go -l rust -l javascript -l typescript -l tsx -l cpp -l swift -l kotlin -l python -x '*/third_party/*' -x '*/vendor/*' -x '*/node_modules/*' -x './site/*' . > "$RAW/lizard.csv" 2> "$RAW/lizard.err" || echo "exit $?"
+          time cppcheck --enable=warning,performance,portability --inline-suppr --xml --suppress=missingInclude --suppress=missingIncludeSystem -j4 native/voicefx/voicefx.c native/voicefx/music_pack.c native/voicefx/stretch.cpp native/voicefx/test android/app/src/main/cpp linux/runner linux/mpv_shim windows/runner apps 2> "$RAW/cppcheck.xml" > "$RAW/cppcheck.txt" || echo "exit $?"
+          git ls-files '*.sh' | xargs shellcheck -f json > "$RAW/shellcheck.json" || echo "exit $?"
+          ls -la "$RAW"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: raw-rest, path: raw, retention-days: 7}
