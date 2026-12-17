@@ -162,6 +162,8 @@ flutter:
     - assets/legacy/ghost/
     # The app's own mark, cut from its icon (tool/app_icon.py).
     - assets/art/
+    # The Orbit scene shared by signup and sign-in.
+    - assets/art/orbit/
     # The app's words in each language but English, which is in the code (lib/l10n/words.dart, tool/l10n.dart).
     - assets/l10n/
     # The interface sounds, made by tool/ui_sounds.py (lib/sounds.dart).

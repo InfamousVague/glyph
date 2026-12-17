@@ -72,6 +72,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['sign in with your username and password'], Lucide.smartphone),
+  (['the floating islands'], Lucide.image),
   (['give codex a coding task'], Lucide.bot),
   (['switch between focus + inbox'], Lucide.layoutGrid),
   (['pick up a draft'], Lucide.refreshCw),

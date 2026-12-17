@@ -26,6 +26,8 @@ class ReleaseNotes {
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
   ReleaseNotes('0.14.2', '2026-12-17', [
+    'Sign in with your username and password, then enter the code from your phone. If you verified your number before this update, you may need to enter it once more.',
+    'The floating islands from the Uplink website now greet you on the sign-up and sign-in screens. You can pause the animation.',
     'Give Codex a coding task in Messages with your own OpenAI API key. Choose Astra, Sol, Terra or Luna above the message box.',
     'Switch between Focus + Inbox, Timeline, Board and Terminal in Claude and Codex. Each chat remembers its own layout.',
     'Pick up a draft on another device. Turn on encrypted draft sync under Plugins › Your devices to keep unsent text for seven days.',
