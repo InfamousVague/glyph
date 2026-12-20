@@ -1,0 +1,7 @@
+{
+  "name": "uplink-windows-video-check",
+  "private": true,
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}
