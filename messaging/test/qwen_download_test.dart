@@ -1,11 +1,14 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/qwen_files_io.dart' as files;
 import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/sms.dart';
+
+class _Desktop extends Fake implements SmsCalls {}
 
 /// Fetching and keeping the device's own Qwen (lib/ai/qwen.dart, lib/ai/qwen_files_io.dart): Settings › Messages ›
 /// Summaries and TL;DR's bar read [Qwen.state], [Qwen.got] and [Qwen.error] to say where the model stands, and a fetch
@@ -15,6 +18,8 @@ import 'package:ghost_messaging/local_ai.dart';
 /// Nothing is fetched from Hugging Face: the model's address is stood in for by a server on this machine
 /// ([_ToHere]), which serves a few bytes that are not the model, so the SHA-256 check is seen to refuse them.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // Exercise the loopback model server below.
   late Directory dir;
   late _Hub hub;
 
@@ -123,6 +128,68 @@ void main() {
   });
 
   group('Qwen as Settings sees it', () {
+    test('Automatic prefers available Apple Intelligence and keeps explicit choices', () async {
+      if (!Platform.isMacOS) return;
+      final previous = Sms.calls;
+      Sms.calls = _Desktop();
+      addTearDown(() => Sms.calls = previous);
+      installed(QwenModel.qwen25);
+      installed(QwenModel.qwen35Four);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('ghost/local_ai');
+      var available = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'summarize') return 'Native summary';
+        expect(call.method, 'status');
+        return available ? 'available' : 'unavailable';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      await q.use(QwenModel.qwen35Four);
+      expect(q.summaryModel, isNull);
+      expect(await LocalAi.instance.summarize('Sam: Tea at noon?'), 'Native summary');
+      await q.useForSummaries(QwenModel.qwen35Four);
+      expect(q.summaryModel, QwenModel.qwen35Four);
+      available = false;
+      await q.useForSummaries(null);
+      expect(q.summaryModel, isNull);
+      expect(await LocalAi.instance.status(), 'unavailable');
+      available = true;
+      expect(await LocalAi.instance.status(), 'available');
+      expect(q.summaryModel, isNull);
+      expect(q.active, QwenModel.qwen35Four);
+    });
+
+    test('built-in selections survive launch even with both GGUF files installed', () async {
+      installed(QwenModel.qwen25);
+      installed(QwenModel.qwen35Four);
+      await files.selectFile('${dir.path}/models', '');
+      await files.selectFile('${dir.path}/models', '', summaries: true);
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      expect(q.active, isNull);
+      expect(q.summaryModel, isNull);
+      expect(q.stateOf(QwenModel.qwen25), QwenState.ready);
+      expect(q.stateOf(QwenModel.qwen35Four), QwenState.ready);
+    });
+
+    test('Automatic never inherits a heavy reply model or downloads one', () async {
+      installed(QwenModel.qwen35Four);
+      installed(QwenModel.qwen25);
+      final q = Qwen.instance..debugReset();
+      await q.look();
+      await q.use(QwenModel.qwen35Four);
+      expect(q.summaryModel, isNull);
+      await q.delete(QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
+      q.debugReset();
+      await q.look();
+      expect(q.active, QwenModel.qwen35Four);
+      expect(q.summaryReady, isFalse);
+      expect(q.stateOf(QwenModel.qwen25), QwenState.absent);
+    });
+
     test('Ultra is an explicit summary selection, never the general model', () async {
       const ultra = QwenModel.qwen35TwentySeven;
       installed(QwenModel.qwen25);
@@ -138,7 +205,7 @@ void main() {
       expect(q.active, QwenModel.qwen25);
       expect(q.summaryModel, ultra);
       await q.delete(ultra);
-      expect(q.summaryModel, q.active);
+      expect(q.summaryModel, isNull);
     });
 
     test('summary quality survives restart without switching replies or reusing the previous result', () async {
@@ -148,7 +215,8 @@ void main() {
       final q = Qwen.instance..debugReset();
       await q.look();
       expect(q.summaryOverride, isNull);
-      expect(q.summaryModel, QwenModel.qwen25);
+      expect(q.summaryModel, isNull);
+      await q.useForSummaries(QwenModel.qwen25);
       var replies = 0;
       Qwen.debugAsk = (_, _, {json = false}) async {
         if (!json) return q.summaryModel?.label;
@@ -172,11 +240,11 @@ void main() {
       await q.use(QwenModel.qwen35Two);
       expect(q.summaryModel, QwenModel.qwen35Four);
       await q.useForSummaries(null);
-      expect(q.summaryModel, QwenModel.qwen35Two);
+      expect(q.summaryModel, isNull);
       await q.useForSummaries(QwenModel.qwen35Four);
       await q.delete(QwenModel.qwen35Four);
       expect(q.summaryOverride, isNull);
-      expect(q.summaryModel, QwenModel.qwen35Two);
+      expect(q.summaryModel, isNull);
     });
 
     test('a failed quality download preserves the previous summary and general selections', () async {

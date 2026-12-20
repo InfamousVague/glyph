@@ -60,6 +60,7 @@ void main() {
       return;
     }
     await Qwen.instance.use(model);
+    await Qwen.instance.useForSummaries(model);
     expect(Qwen.instance.active, model);
     expect(Qwen.instance.state, QwenState.ready);
     const chat = 'Mom: Dad\'s birthday dinner is Sunday at 6 at Lucia\'s\nMom: can you pick up the cake on your way? It\'s under our name';

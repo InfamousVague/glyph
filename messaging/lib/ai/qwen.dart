@@ -112,10 +112,9 @@ class Qwen extends ChangeNotifier {
   QwenModel? get active => _selection.value;
   bool get ready => debugAsk != null || active != null;
 
-  // A null override follows the general model, including the native fallback.
-  // Only changes to the effective producer invalidate stored summaries.
-  QwenModel? _summaryOverride;
-  QwenModel? get summaryOverride => _summaryOverride;
+  // Automatic uses the system provider. No installed file or reply choice
+  // opts background summaries into running a downloaded model.
+  QwenModel? get summaryOverride => summaryModel;
   final _summarySelection = _SummarySelection();
   static const _ollamaChoice = 'ollama:qwen3.5:27b';
   bool _usingOllama = false;
@@ -147,9 +146,8 @@ class Qwen extends ChangeNotifier {
     final changed = ollama != _usingOllama;
     _usingOllama = ollama;
     _summaryFailure = null;
-    _summaryOverride = summaries;
     _selection.value = general;
-    _summarySelection.select(summaries ?? general, changed);
+    _summarySelection.select(summaries, changed);
   }
 
   final _installed = <QwenModel>{};
@@ -199,13 +197,15 @@ class Qwen extends ChangeNotifier {
   Timer? _letGo;
   Future<void> _turn = Future.value();
 
-  /// This device can run llama.cpp as the app carries it: not an iPhone (left out of its build, pubspec.yaml's hooks),
-  /// and not a Mac older than macOS 13.3, which the library is built for (the app itself starts on 12, and loads the
-  /// library only when the model is first asked).
-  static bool get deviceRunsIt {
-    if (PlatformInfo.isWeb || PlatformInfo.isIOS) return false;
-    return !PlatformInfo.isMacOS || macRunsIt(PlatformInfo.operatingSystemVersion);
-  }
+  /// Phones use the system provider even if an older version selected a GGUF.
+  static bool get deviceRunsIt => !PlatformInfo.isWeb && supportsInference(PlatformInfo.operatingSystem, PlatformInfo.operatingSystemVersion);
+
+  @visibleForTesting
+  static bool supportsInference(String os, String version) =>
+      os == 'windows' || os == 'linux' || (os == 'macos' && macRunsIt(version));
+
+  // Keep the delete controls for old Android downloads without selecting them.
+  static bool get canManageFiles => deviceRunsIt || PlatformInfo.isAndroid;
 
   /// A Mac saying [version] of itself ("Version 14.5 (Build 23F79)") is macOS 13.3 or newer.
   @visibleForTesting
@@ -221,10 +221,10 @@ class Qwen extends ChangeNotifier {
 
   Future<void> _discover() async {
     final directory = _directory;
-    if (directory == null || !files.filesHere || !deviceRunsIt) return;
+    if (directory == null || !files.filesHere || !canManageFiles) return;
     String? selected, summaries;
     try {
-      selected = await files.selectedFile(directory);
+      if (deviceRunsIt) selected = await files.selectedFile(directory);
       for (final model in QwenModel.values) {
         if (!model.supportedHere) continue;
         final path = _path(model);
@@ -234,11 +234,15 @@ class Qwen extends ChangeNotifier {
           _partial[model] = await files.sizeOf('$path.part') ?? 0;
         }
       }
-      summaries = await files.selectedFile(directory, summaries: true);
+      if (deviceRunsIt) summaries = await files.selectedFile(directory, summaries: true);
     } catch (_) {
       // An inaccessible file must not prevent startup or the system fallback.
     }
     _supported = true;
+    if (!deviceRunsIt) {
+      notifyListeners();
+      return;
+    }
     QwenModel? installed(String? name) => _installed.where((m) => m.file == name).firstOrNull;
     final general = installed(selected ?? QwenModel.qwen25.file);
     final ollama = summaries == _ollamaChoice && QwenModel.qwen35TwentySeven.supportedHere;
@@ -272,8 +276,8 @@ class Qwen extends ChangeNotifier {
   /// Only an explicit choice in Settings can start this download.
   Future<void> useForSummaries(QwenModel? model) {
     if (model != null) return _download(model, summaries: true);
-    return _manage(_summaryOverride ?? QwenModel.qwen25, () async {
-      if (_summaryOverride != null) await _setSummaryModel(null);
+    return _manage(summaryOverride ?? QwenModel.qwen25, () async {
+      if (summaryOverride != null) await _setSummaryModel(null);
     }, 'Couldn\'t switch models');
   }
 
@@ -291,9 +295,9 @@ class Qwen extends ChangeNotifier {
   }
 
   Future<void> _download(QwenModel model, {required bool summaries}) => _manage(model, () async {
-    if (!model.supportedHere || (model.summaryOnly && !summaries)) return;
+    if (!deviceRunsIt || !model.supportedHere || (model.summaryOnly && !summaries)) return;
     if (_installed.contains(model)) {
-      if (summaries && (model != _summaryOverride || usingOllama)) await _setSummaryModel(model);
+      if (summaries && (model != summaryOverride || usingOllama)) await _setSummaryModel(model);
       return;
     }
     _summaryDownload = summaries ? model : null;
@@ -333,14 +337,14 @@ class Qwen extends ChangeNotifier {
   void stop() => _stop = true;
 
   Future<void> use(QwenModel model) => _manage(model, () async {
-    if (model.summaryOnly || !_installed.contains(model) || active == model) return;
+    if (!deviceRunsIt || model.summaryOnly || !_installed.contains(model) || active == model) return;
     notifyListeners();
     await _activate(model);
   }, 'Couldn\'t switch models');
 
   Future<void> _activate(QwenModel model) async {
     await files.selectFile(_directory!, model.file);
-    await _switchTo(model, summaries: _summaryOverride, ollama: usingOllama);
+    await _switchTo(model, summaries: summaryOverride, ollama: usingOllama);
   }
 
   /// An in-flight generation may still own the engine. Queue its disposal
@@ -356,10 +360,10 @@ class Qwen extends ChangeNotifier {
 
   Future<void> delete([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
     notifyListeners();
-    final selected = model == _summaryOverride && !usingOllama;
+    final selected = model == summaryOverride && !usingOllama;
     if (selected) await files.selectFile(_directory!, '', summaries: true);
     if (active == model || selected) {
-      await _switchTo(active == model ? null : active, summaries: selected ? null : _summaryOverride, ollama: usingOllama);
+      await _switchTo(active == model ? null : active, summaries: selected ? null : summaryOverride, ollama: usingOllama);
     }
     await files.deleteModel(_path(model));
     if (_summaryDownload == model) _summaryDownload = null;
@@ -371,12 +375,14 @@ class Qwen extends ChangeNotifier {
   /// One recap of a conversation or a single long message.
   Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation, bool Function()? wanted}) async {
     final message = kind == SummaryKind.message;
+    final brief = summaryModel == QwenModel.qwen25 && kind == SummaryKind.tldr;
     final said = await _ask(
-      kind.instructions(transcript) ?? (message
+      brief ? SummaryKind.briefDashboard : kind.instructions(transcript) ?? (message
           ? 'Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble.'
           : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.'),
       '${message ? 'Message' : 'Chat'}:\n$transcript',
       recap: kind.isRecap,
+      brief: brief,
       summary: true,
       wanted: wanted,
     );
@@ -436,7 +442,8 @@ class Qwen extends ChangeNotifier {
   };
 
   /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
-  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool summary = false, bool Function()? wanted}) {
+  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false, bool brief = false, bool summary = false, bool Function()? wanted}) {
+    if (!deviceRunsIt) return Future.value(null);
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
     final waiting = ProfileSession.begin(ProfileTask.engineWait);
@@ -471,7 +478,7 @@ class Qwen extends ChangeNotifier {
               // Qwen3.5 must spend the short output budget on the answer.
               enableThinking: false,
               params: recap
-                  ? GenerationParams(maxTokens: 160, temp: 0, penalty: 1.05)
+                  ? GenerationParams(maxTokens: brief ? 80 : 160, temp: 0, penalty: 1.05)
                   : GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
               responseFormat: json ? _repliesFormat : null,
             )
@@ -541,6 +548,8 @@ class Qwen extends ChangeNotifier {
     _got = got;
     _error = null;
     _stop = false;
-    _selected(state == QwenState.ready ? model : null, null);
+    // A ready fixture explicitly chooses its producer for both kinds of requests.
+    final chosen = state == QwenState.ready ? model : null;
+    _selected(chosen, chosen);
   }
 }

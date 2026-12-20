@@ -697,7 +697,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.15.7';
+const appVersion = '0.15.8';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1142,20 +1142,22 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
         'unknown' => 'Looking for this device\'s own model.',
         _ when receive => 'This phone can display matching desktop summaries without a local model.'.t,
-        _ when Qwen.deviceRunsIt => 'Download a model below to enable summaries on this device.'.t,
+        _ when Qwen.deviceRunsIt => 'Choose Lightweight under Summary quality to download Qwen2.5 1.5B for summaries.'.t,
         _ => Sms.remote ? 'Summaries are made by Apple Intelligence on a Mac or an iPhone that has it switched on, or by Android\'s own model on your phone.' : 'This phone has no on-phone model for summaries (Android\'s Gemini Nano, on newer phones). The list shows the texts as they came.',
       }),
       children: [
         SettingRow(
           label: 'Summarize unread conversations',
-          disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Download a model below' : Sms.remote ? 'Not on this device' : 'Not on this phone',
+          disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Choose Lightweight under Summary quality' : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
         ),
         SettingRow(
           key: const ValueKey('summary-pacing'),
           icon: _icon(Lucide.gauge),
           label: 'Pace summaries',
-          hint: const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.'),
+          hint: desktop
+              ? const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.')
+              : const Tr('Pause between automatic summaries to keep the app responsive.'),
           control: GlacierSwitch(checked: app.flag(SummaryPacer.key, fallback: true), onCheckedChange: (v) => app.setFlag(SummaryPacer.key, v), ariaLabel: 'Pace summaries'),
         ),
         // The map can show excerpts even when summaries are switched off.
@@ -1172,7 +1174,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
             key: const ValueKey('summary-quality'),
             label: 'Summary quality',
             icon: _icon(Lucide.brain),
-            hint: Text(q.summaryFailure?.t ?? (q.usingOllama ? 'Qwen 3.5 · 27B · Ollama' : q.summaryOverride?.label ?? 'Uses the current on-device model.'.t)),
+            hint: Text(q.summaryFailure?.t ?? _summaryHint(q)),
             value: Text(_qualityName(q.summaryOverride)),
             disabled: q.busy || q.state == QwenState.unsupported,
             onPress: () => _chooseQuality(context),
@@ -1195,7 +1197,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
             key: const ValueKey('summary-receive'),
             label: 'Use desktop summaries',
             icon: _icon(Lucide.laptop),
-            hint: const Tr('Use matching summaries sent by a computer signed in to this Uplink account. Your phone handles the rest when a model is available.'),
+            hint: const Tr('Wait briefly for matching summaries from a computer on this account. Your phone uses its built-in AI for the rest when available.'),
             control: GlacierSwitch(checked: receive, onCheckedChange: (v) => app.setFlag(SummarySync.receiveKey, v), ariaLabel: 'Use desktop summaries'),
           ),
       ],
@@ -1204,9 +1206,15 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
       PaneSection(
         key: const ValueKey('settings-qwen'),
         title: 'On-device model',
-        description: const Tr('Downloads here select the model for suggested replies and standard summaries. Choose a separate model under Summary quality.'),
+        description: const Tr('Choose a model for suggested replies here. Summary quality controls summaries separately.'),
         footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
         children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
+      )
+    else if (PlatformInfo.isAndroid && QwenModel.values.any((m) => q.stateOf(m) == QwenState.ready || q.partialBytes(m) > 0))
+      PaneSection(
+        title: 'Previous downloads',
+        description: const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
+        children: [for (final model in QwenModel.values) if (q.stateOf(model) == QwenState.ready || q.partialBytes(model) > 0) _modelRow(context, model)],
       ),
     if (!Sms.remote && !StoreBuild.on)
       PaneSection(children: [
@@ -1216,33 +1224,59 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
 }
 
 String _qualityName(QwenModel? model) => switch (model) {
+  QwenModel.qwen25 => 'Lightweight'.t,
   QwenModel.qwen35Nine => 'Very high'.t,
   QwenModel.qwen35TwentySeven => 'Ultra'.t,
   QwenModel.qwen35Four => 'High'.t,
   QwenModel.qwen35Two => 'Balanced'.t,
-  _ => 'Standard'.t,
+  _ => 'Automatic'.t,
 };
+
+String get _automaticHint => 'Use only the built-in AI on this device.'.t;
+
+String _summaryHint(Qwen q) {
+  final model = q.summaryModel;
+  if (model == null) return _automaticHint;
+  if (model == QwenModel.qwen25) return model.label;
+  final name = q.usingOllama ? 'Qwen 3.5 · 27B · Ollama' : model.label;
+  return '{name} can increase CPU and memory use. Automatic is recommended.'.tf({'name': name});
+}
+
+void _selectSummary(BuildContext context, QwenModel model, {bool ollama = false}) {
+  final q = Qwen.instance;
+  if (model == QwenModel.qwen25) {
+    unawaited(q.useForSummaries(model));
+    return;
+  }
+  showChoices(context, title: 'Larger models can use more CPU, memory and battery for background summaries. We recommend Automatic.'.t, choices: [
+    Choice('Cancel'.t, Lucide.x, () {}),
+    Choice('Use {name} anyway'.tf({'name': ollama ? 'Ollama' : model.label}), Lucide.triangleAlert, () async {
+      if (!ollama) return q.useForSummaries(model);
+      await q.useOllamaForSummaries();
+      if (context.mounted && !q.usingOllama) {
+        toast(context, 'Start Ollama with Qwen 3.5 27B installed.'.t, tone: GlacierToastTone.danger);
+      }
+    }),
+  ]);
+}
 
 void _chooseQuality(BuildContext context) {
   final q = Qwen.instance;
   showChoices(context, title: 'Summary quality'.t, choices: [
-    Choice('Standard'.t, q.summaryOverride == null ? Lucide.check : Lucide.brain, () => unawaited(q.useForSummaries(null)),
-        hint: q.active?.label ?? 'Use the current on-device model.'.t),
-    for (final model in QwenModel.values.where((m) => m != QwenModel.qwen25 && m.supportedHere))
+    Choice('Automatic'.t, q.summaryOverride == null ? Lucide.check : Lucide.brain, () => unawaited(q.useForSummaries(null)),
+        hint: _automaticHint),
+    for (final model in QwenModel.values.where((m) => m.supportedHere))
       Choice(_qualityName(model), !q.usingOllama && q.summaryOverride == model ? Lucide.check : q.stateOf(model) == QwenState.ready ? Lucide.brain : Lucide.download,
-          () => unawaited(q.useForSummaries(model)),
+          () => _selectSummary(context, model),
           hint: [
             model.label,
             if (q.stateOf(model) != QwenState.ready) 'Download {size}'.tf({'size': fileSize(model.bytes)}),
             if (model == QwenModel.qwen35TwentySeven) 'High memory use'.t,
           ].join(' · ')),
     if (QwenModel.qwen35TwentySeven.supportedHere)
-      Choice('Ultra · Ollama'.t, q.usingOllama ? Lucide.check : Lucide.brain, () async {
-        await q.useOllamaForSummaries();
-        if (context.mounted && !q.usingOllama) {
-          toast(context, 'Start Ollama with Qwen 3.5 27B installed.'.t, tone: GlacierToastTone.danger);
-        }
-      }, hint: 'Use your installed Qwen 3.5 27B. High memory use.'.t),
+      Choice('Ultra · Ollama'.t, q.usingOllama ? Lucide.check : Lucide.brain,
+          () => _selectSummary(context, QwenModel.qwen35TwentySeven, ollama: true),
+          hint: 'Use your installed Qwen 3.5 27B. High memory use.'.t),
   ]);
 }
 
@@ -1257,7 +1291,7 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
   final detail = switch (state) {
     QwenState.downloading when q.got >= model.bytes => 'Verifying download…'.t,
     QwenState.downloading => '{got} of {all}'.tf({'got': fileSize(q.got), 'all': size}),
-    QwenState.ready => active ? 'In use'.t : model == q.summaryOverride && !q.usingOllama ? 'Used for summaries'.t : 'On this device'.t,
+    QwenState.ready => active ? 'In use'.t : model == q.summaryModel && !q.usingOllama ? 'Used for summaries'.t : 'On this device'.t,
     _ when partial > 0 => '{got} of {all}'.tf({'got': fileSize(partial), 'all': size}),
     _ => switch (model) {
       QwenModel.qwen25 => 'Smallest download'.t,
@@ -1280,10 +1314,12 @@ SettingRow _modelRow(BuildContext context, QwenModel model) {
     disabled: state == QwenState.unsupported || (q.busy && !downloading),
     hint: Text([if (!downloading && partial == 0) size, detail, ?q.errorFor(model)?.t].join(' · ')),
     value: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if (!active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama))
+      if (Qwen.deviceRunsIt && !active && !(model.summaryOnly && model == q.summaryOverride && !q.usingOllama))
         RowAction(
           key: ValueKey('qwen-action-${model.name}'),
-          onPress: downloading ? q.stop : () => unawaited(model.summaryOnly || q.forSummaries(model) ? q.useForSummaries(model) : installed ? q.use(model) : q.download(model)),
+          onPress: downloading ? q.stop : model.summaryOnly || q.forSummaries(model)
+              ? () => _selectSummary(context, model)
+              : () => unawaited(installed ? q.use(model) : q.download(model)),
           child: Text(action),
         ),
       if (installed || (!downloading && partial > 0))
