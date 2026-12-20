@@ -128,11 +128,21 @@ jobs:
           rustup toolchain install --no-self-update
           rustc --version
 
+      # Fetching Glyph as an action archive fails on an unrelated dangling symlink.
+      # Check the local action against the dispatched revision before executing it.
+      - name: Verify the checked-out native build action
+        if: inputs.p2p != 'no' && steps.rust.outcome == 'success'
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:.github/actions/uplink-rust/action.yml" | cmp - .github/actions/uplink-rust/action.yml
+
       - name: Build the direct network's core
         id: core
         if: inputs.p2p != 'no' && steps.rust.outcome == 'success'
         continue-on-error: ${{ github.event_name == 'push' }}
-        uses: $/.github/actions/uplink-rust
+        uses: ./.github/actions/uplink-rust
         with:
           crate: messaging/native/p2p
           library: libghost_p2p.so
