@@ -324,7 +324,13 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
       if (on != host.circlesChosen.contains(c.room)) host.chooseCircle(c.room, on, name: c.name);
     }
     final phrase = _pass.text.trim();
-    if (phrase.isNotEmpty) await host.setPass(phrase);
+    try {
+      if (phrase.isNotEmpty) await host.setPass(phrase);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      return toast(context, host.problem ?? 'Could not save the relay pass phrase. Check storage permissions and retry.', tone: GlacierToastTone.danger);
+    }
     if (!host.on) await host.setOn(true);
     if (!mounted) return;
     setState(() => _busy = false);
@@ -1549,7 +1555,7 @@ String _short(String room) => room.length > 8 ? room.substring(0, 8) : room;
 /// off unless turned on, kept in limits.json; on, the app signs a keeper card naming them for the relay.
 Widget storagePayRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
       key: const ValueKey('host-storage-pay'),
-      icon: const AppIcon(Lucide.sparkles, size: 18),
+      icon: const StardustIcon(),
       label: 'Earn Stardust for the storage you give',
       hint: const Tr('Paid once a day from Uplink\'s pool, for the files others in your circles keep on it. Uplink\'s relays will know this relay is yours.'),
       control: GlacierSwitch(checked: on, ariaLabel: 'Earn Stardust for the storage you give'.t, onCheckedChange: onChanged),

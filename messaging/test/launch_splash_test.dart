@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
+import 'package:ghost_messaging/desktop/main.dart' show DesktopSplashApp;
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
 import 'package:glacier/glacier.dart';
@@ -21,9 +22,42 @@ Future<void> _fonts() async {
   await loader.load();
 }
 
+// Animated splash layers can remount during an image decode. Read the
+// current tree as a whole on each frame instead of retaining Elements.
+Future<void> _artReady(WidgetTester tester) async {
+  final images = find.byType(Image);
+  final decoded = find.descendant(of: images, matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null));
+  for (var i = 0; i < 300; i++) {
+    final total = images.evaluate().length;
+    if (total > 0 && decoded.evaluate().length == total) return;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(images, findsWidgets);
+  expect(decoded, findsNWidgets(images.evaluate().length), reason: 'Every splash image must show its first frame');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
+
+  testWidgets('desktop startup passes progress updates through both window insets', (tester) async {
+    final sheet = await loadSheet(tester);
+    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+    addTearDown(step.dispose);
+    final state = AppState();
+    for (final inset in [0.0, 24.0]) {
+      step.value = (words: 'Starting Uplink', progress: null);
+      await tester.pumpWidget(DesktopSplashApp(sheet: sheet, state: state, step: step, inset: inset, exit: const AlwaysStoppedAnimation(0.0)));
+      expect(find.text('Starting Uplink'), findsOneWidget);
+      expect(tester.widget<LaunchSplash>(find.byType(LaunchSplash)).inset, inset);
+      step.value = (words: 'Updating Uplink', progress: .6);
+      await tester.pump();
+      expect(find.text('Updating Uplink'), findsOneWidget);
+      expect(find.byType(GlacierProgressBar), findsOneWidget);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final size in [const Size(818, 1072), const Size(1280, 720), const Size(260, 600)]) {
     testWidgets('launch art fills a tiled window during download ($size)', (tester) async {
@@ -40,10 +74,7 @@ void main() {
       expect(logo.bottom, lessThan(tester.getRect(find.text(step.value.words)).top));
       expect(bar.bottom, lessThan(size.height));
       if (size.width == 818) {
-        for (final image in find.byType(Image).evaluate()) {
-          await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
-              matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
-        }
+        await _artReady(tester);
         final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
         drawn.keep('build/themes/launch-splash/tiled.png');
       }
@@ -54,10 +85,7 @@ void main() {
     final step = ValueNotifier<SplashStep>((words: 'Downloading 0.14.7', progress: .64));
     await pumpScreen(tester, await loadSheet(tester), LaunchSplash(step: step, inset: 30),
         AppState(), platform: 'desktop', size: const Size(360, 340));
-    for (final image in find.byType(Image).evaluate()) {
-      await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
-          matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
-    }
+    await _artReady(tester);
     final sky = find.byKey(const ValueKey('launch-sky'));
     expect(tester.getRect(sky), const Rect.fromLTWH(30, 0, 300, 340));
     expect(tester.getCenter(find.byType(LoadingLogo)).dx, 180);
@@ -122,7 +150,7 @@ void main() {
     ), AppState(), size: const Size(1024, 640), platform: 'desktop');
     double sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first).width;
     double shown() => tester.widget<FadeTransition>(find.ancestor(of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
-    // Loaded at once: the scene is still seen for its moment, the app painted under it but not to be seen.
+    // The desktop is laid out but does not paint underneath the compact panel.
     up.value = true;
     await tester.pump();
     final small = sky();
@@ -130,7 +158,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(sky(), small);
-    expect(shown(), closeTo(1 / 255, 1e-9));
+    expect(tester.getSize(find.byKey(const ValueKey('desktop'))), const Size(1024, 640));
+    expect(shown(), 0);
     // Frames the app's own work holds up for a second each move the scene on by one step and no more, so it is drawn
     // all the way through.
     var frames = 0;
@@ -163,6 +192,12 @@ void main() {
       ), AppState(), size: const Size(360, 340), platform: 'desktop');
       final splash = find.byType(LaunchSplash);
       final original = tester.element(splash);
+      final config = createLocalImageConfiguration(original);
+      final launchKeys = [
+        for (final name in ['sky', 'islands', 'cloudbank'])
+          await AssetImage('assets/art/orbit/launch-$name.webp').obtainKey(config),
+      ];
+      expect(launchKeys.every(imageCache.containsKey), isTrue);
       Rect sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first);
       expect(sky().width, 300);
       tester.view.physicalSize = const Size(2048, 1280);
@@ -182,9 +217,13 @@ void main() {
         for (var at = 0; sky().width == 300 && at < 2000; at += 10) {
           await play(10);
         }
+        double opacity() => tester.widget<FadeTransition>(find.ancestor(
+          of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
         await play(200);
+        expect(opacity(), 0);
         expect(sky().width, inExclusiveRange(300, 1024));
         await play(420);
+        expect(opacity(), 1);
         expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
         Finder tiles(String name) => find.byWidgetPredicate((widget) =>
             widget is CustomPaint && widget.key is ValueKey<(String, int)> &&
@@ -216,6 +255,7 @@ void main() {
         await play(80);
       }
       expect(splash, findsNothing);
+      expect(launchKeys.any(imageCache.containsKey), isFalse);
       expect(completed, 1);
       expect(tester.element(find.byKey(const ValueKey('desktop'))), same(app));
     });
@@ -227,10 +267,7 @@ void main() {
       final step = ValueNotifier<SplashStep>((words: 'Checking for updates', progress: null));
       await pumpScreen(tester, sheet, LaunchSplash(step: step), AppState()..set('theme', dark ? 'dark' : 'light'), size: const Size(300, 340));
       await filmShown(tester, find.descendant(of: find.byType(LoadingLogo), matching: find.byType(RawImage)));
-      for (final image in find.byType(Image).evaluate()) {
-        await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
-          matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
-      }
+      await _artReady(tester);
       expect(find.text('Checking for updates'), findsOneWidget);
       expect(find.byType(GhostLogo), findsNothing, reason: 'no tile behind the logo');
       expect(tester.widget<LoadingLogo>(find.byType(LoadingLogo)).color, const Color(0xffffffff));

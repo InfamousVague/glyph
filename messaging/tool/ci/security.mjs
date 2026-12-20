@@ -186,7 +186,7 @@ function partsOf(tree) {
 const scratch = (kind) => realpathSync(mkdtempSync(join(tmpdir(), `uplink-security-${kind}`)));
 
 /** A copy of the last commit, each part at the commit the app pins: what git holds, and nothing else on this computer. */
-function exportTree() {
+function exportTree(revision = 'HEAD') {
   const tree = scratch('');
   const unpack = (repo, commit, to) => {
     mkdirSync(to, { recursive: true });
@@ -195,9 +195,9 @@ function exportTree() {
       throw new Error(`${repo} could not be copied at ${commit}: git submodule update --init`);
     }
   };
-  unpack(ROOT, 'HEAD', tree);
+  unpack(ROOT, revision, tree);
   for (const part of partsOf(tree)) {
-    part.commit = run('git', ['-C', ROOT, 'rev-parse', `HEAD:${part.path}`]).trim();
+    part.commit = run('git', ['-C', ROOT, 'rev-parse', `${revision}:${part.path}`]).trim();
     unpack(join(ROOT, part.path), part.commit, join(tree, part.path));
   }
   return tree;
@@ -356,10 +356,33 @@ async function android(tree, files, findings, whose) {
   }
 }
 
-/** The libraries that come already built inside a package (native.json), by the commit each was released at. */
+/** Native libraries, including the ones built from source by local Flutter plugins. */
 async function native(tree, findings) {
-  const { repo, libraries } = readJson(join(HERE, 'security/native.json'));
-  const lock = existsSync(join(tree, 'pubspec.lock')) ? versionsIn(readFileSync(join(tree, 'pubspec.lock'), 'utf8')) : {};
+  const { repo, libraries, inputs } = readJson(join(HERE, 'security/native.json'));
+  const lockText = existsSync(join(tree, 'pubspec.lock')) ? readFileSync(join(tree, 'pubspec.lock'), 'utf8') : '';
+  const lock = versionsIn(lockText);
+  for (const [file, expected] of Object.entries(inputs)) {
+    const path = join(tree, file);
+    if (!existsSync(path) || sha256(readFileSync(path)) !== expected) {
+      findings.push({ repo, check: 'package', what: 'Native inputs changed', where: file, unit: file,
+        why: 'Verify the actual native revisions and update the inventory before releasing.',
+        key: ['native-input', file], severity: 'high' });
+    }
+  }
+  // Resolve only the checked-in plugins at their expected paths. Other path
+  // dependencies still stay out of pub.dev lookups in packages().
+  for (const [, name, body] of lockText.matchAll(/^ {2}(media_kit_libs_\w+_video):\n((?: {4}.*\n?)+)/gm)) {
+    const path = 'native/media/' + name;
+    const manifest = join(tree, path, 'pubspec.yaml');
+    const version = /^    version: "([^"]+)"$/m.exec(body)?.[1];
+    if (version && /^    source: path$/m.test(body) &&
+        /^      path: "([^"]+)"$/m.exec(body)?.[1] === path &&
+        existsSync(manifest) && readFileSync(manifest, 'utf8').split('\n').includes('version: ' + version)) {
+      lock[name] = version;
+    } else {
+      delete lock[name];
+    }
+  }
   const moved = new Set();
   await each(libraries, async (library) => {
     const within = library.in.filter((carrier) => {
@@ -372,7 +395,7 @@ async function native(tree, findings) {
     const { vulns = [] } = await askJson('https://api.osv.dev/v1/query', { commit: library.commit });
     for (const v of vulns) for (const carrier of within) {
       const score = v.severity?.map((s) => scoreOf(s.score)).sort().at(-1);
-      findings.push({ repo, check: 'package', what: `${library.name} ${library.version}`, where: `already built, in ${carrier}`, unit: carrier, why: `${v.id}: ${(v.summary ?? v.details ?? '').split('\n')[0].slice(0, 200)}`, key: [carrier, library.name, v.id], severity: levelOf(score) });
+      findings.push({ repo, check: 'package', what: `${library.name} ${library.version}`, where: `native library in ${carrier}`, unit: carrier, why: `${v.id}: ${(v.summary ?? v.details ?? '').split('\n')[0].slice(0, 200)}`, key: [carrier, library.name, v.id], severity: levelOf(score) });
     }
   });
   for (const carrier of moved) findings.push({ repo, check: 'package', what: carrier, where: 'tool/ci/security/native.json', unit: carrier.split(' ')[0], why: 'The package has moved on from the version its libraries were read from: read them again (native.json says how).', key: ['native', carrier], severity: 'medium' });
@@ -582,14 +605,23 @@ async function main() {
   if (has('self-test')) return selfTest();
 
   const given = flag('tree');
-  const tree = given ? realpathSync(given) : exportTree();
+  const release = flag('release-run');
+  const revision = flag('revision');
+  if (release && (given || !/^[a-f0-9]{40}$/.test(revision))) throw new Error('Release checks require an exact revision');
+  const tree = given ? realpathSync(given) : exportTree(revision);
   const clones = { dir: scratch('history-') };
   try {
     const scanned = await scan(tree, { beside: () => (flag('workflows') ? resolve(flag('workflows')) : glyphWorkflows(clones.dir)), how: flag('history') ?? 'parts', clones });
-    const lines = publicly(scanned.parts, scanned, commitsOf(tree, scanned.parts, clones));
+    const commits = release ? { Uplink: revision } : commitsOf(tree, scanned.parts, clones);
+    if (release) {
+      for (const part of scanned.parts) {
+        commits[part.repo] = run('git', ['-C', ROOT, 'rev-parse', revision + ':' + part.path]).trim();
+      }
+    }
+    const lines = publicly(scanned.parts, scanned, commits);
     writeFileSync(join(OUT, 'report.md'), report(scanned, lines), { mode: 0o600 });
     writeFileSync(join(OUT, 'report.json'), JSON.stringify(scanned.findings, null, 1), { mode: 0o600 });
-    if (flag('counts')) writeFileSync(flag('counts'), JSON.stringify(lines));
+    if (flag('counts')) writeFileSync(flag('counts'), JSON.stringify(release ? { run: release, lines } : lines));
     for (const line of lines) say(`${line.state === 'passed' ? 'ok' : line.state === 'failed' ? 'x ' : '? '} ${line.repo.padEnd(24)} ${line.says}`);
     // Where to read the rest, on a computer of one's own; on a runner the file goes with the machine.
     if (!process.env.CI) say(`\n${relative(process.cwd(), join(OUT, 'report.md'))}`);
@@ -633,6 +665,8 @@ async function selfTest() {
       'a private key in hex': found('secret', 'lib/b.dart'),
       'a key file by its name': found('secret', 'ios/AuthKey.p8'),
       'a vulnerable package, in the part it is in': found('package', 'part/package-lock.json', 'uplink-part'),
+      'missing native input pins fail closed': found('package', 'native/media/sources.json'),
+      'unreviewed native carriers fail closed': found('package', 'tool/ci/security/native.json'),
       'a vulnerable Android library': found('package', 'android/app/build.gradle.kts'),
       'a copyleft package under MIT': found('licence', 'helper/go.mod'),
       'none where the folder is AGPL': !found('licence', 'agpl/go.mod'),

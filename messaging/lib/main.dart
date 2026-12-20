@@ -39,12 +39,14 @@ import 'ui/text_scale.dart';
 import 'backgrounds.dart';
 import 'bubble.dart';
 import 'desktop/links.dart' show DeskLinks;
+import 'friends/pending_add_link.dart';
 import 'desktop/main.dart';
 import 'desktop/notices.dart';
 import 'desktop/store.dart' show DeskStore;
 import 'standalone/overlay.dart';
 import 'standalone/standalone.dart';
 import 'standalone/unreadable.dart';
+import 'desktop/platform.dart' show KeychainUnavailable;
 import 'standalone/wake.dart';
 import 'standalone/welcome.dart';
 import 'emoji_sets.dart';
@@ -57,6 +59,7 @@ import 'plugins/pack/pack.dart' show InstalledPlugins;
 import 'plugins/plugin.dart' show SmsFacts;
 import 'plugins/plugin_sync.dart' show PluginSync;
 import 'voice/channels.dart';
+import 'voice/recorder.dart' show CallRecorder;
 import 'voice/mention_alerts.dart';
 import 'voice/space_groups.dart';
 import 'snooze.dart';
@@ -175,12 +178,15 @@ Future<void> main() async {
   // the same logo"): the logo turning, up as the first frame and before anything below is read; the app goes under
   // it at the end of this, and the splash comes off as soon as the app has drawn under it.
   final launch = LaunchGate.show();
+  CallRecorder.reconcileWork();
   if (PlatformInfo.isIOS) {
     // What an iPhone deletes everything of the person's under, when it does (lib/account/account.dart): the folder its
     // store is in.
     AppAccountProfiles.appFolder = StandaloneCalls.defaultDir().path;
     try {
       await standaloneSetup();
+    } on KeychainUnavailable {
+      return runApp(const StoreUnreadableNotice(device: 'iPhone', keychain: true));
     } catch (_) {
       // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
       return runApp(const StoreUnreadableNotice(device: 'iPhone'));
@@ -245,7 +251,7 @@ Future<void> main() async {
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
   // Someone opened the app while it was still reading, started with no screen: an ordinary start from here.
   if (_screenIsHere) _nowOnScreen();
-  // Usage events to PostHog, under the username (lib/analytics), opt-in on the App Store, and only in a build with a key.
+  // Usage events to PostHog, under a random analytics ID (lib/analytics), opt-in on the App Store, and only in a build with a key.
   // A start with no screen is nobody opening the app: that is said once someone does.
   Analytics.instance.start(state, appVersion: appVersion, opened: !Sms.noScreen);
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
@@ -623,6 +629,10 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final kind = req.inbox == strangerKey ? 'device' : req.kind;
     final notification = req.inbox != null || req.thread != null || req.computers;
     Analytics.instance.capture(notification ? UsageEvent.notificationOpened : UsageEvent.externalOpened, {'kind': kind});
+    if (req.add != null && _shell.currentState == null) {
+      await PendingAddLink.hold(req.add!);
+      return;
+    }
     // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
     if (req.circle != null && (_isDefault != true || usernameDue(AppState.of(context), named: Me.instance.username != null) || (Sms.standalone && Me.instance.username == null))) {
       if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');

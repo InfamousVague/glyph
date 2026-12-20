@@ -500,7 +500,7 @@ List<SettingsSection> _sectionsEach() => [
   SettingsSection(
     id: 'pay-to-dm',
     label: 'Pay to DM me',
-    icon: _icon(Lucide.sparkles),
+    icon: const StardustIcon(),
     hue: 'amber',
     group: 'privacy',
     when: (m) => payToDmHere,
@@ -698,7 +698,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.15.12';
+const appVersion = '0.15.13';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1774,14 +1774,14 @@ List<Widget> _ipMask(BuildContext context, SettingsModel m) => [
       if (hideFromRelayOffered()) const HideFromRelaySection(),
     ];
 
-/// Settings › Share usage: whether what's pressed and opened goes to PostHog, under the username (lib/analytics).
+/// Settings › Share usage: whether what's pressed and opened goes to PostHog, under a random identifier (lib/analytics).
 List<Widget> _usage(BuildContext context, SettingsModel m) {
   final app = m.app;
   return [
     PaneSection(
       footer: StoreBuild.on
-          ? const Tr('If you turn this on, Uplink sends PostHog the pages you open, buttons you press, feature use, launch times and errors. These are linked to your username or installation ID and include your device type, system and app versions, language, region and time zone. You can turn sharing off here at any time.')
-          : const Tr('Sent with your username: which buttons you press and which pages you open, your device type and the app version. Never what you write, your files, your contacts or anyone else\'s name.'),
+          ? const Tr('If you turn this on, Uplink sends PostHog the pages you open, buttons you press, feature use, launch times and errors. These are linked to a random analytics ID and include your device type, system and app versions, language, region and time zone. You can turn sharing off here at any time.')
+          : const Tr('Usage reports include a random ID, buttons you press, pages you open, device type and app version. They exclude your username, messages, files and contacts.'),
       children: [
         SettingRow(
           icon: _icon(Lucide.activity),

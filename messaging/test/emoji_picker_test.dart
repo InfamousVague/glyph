@@ -20,7 +20,11 @@ void main() {
   test('every group has emoji, none newer than a font has, and the hand has five tones', () {
     expect(_data.all.length, greaterThan(1700));
     for (final (group, _, name) in EmojiData.groups) {
-      expect(_data.inGroup(group), isNotEmpty, reason: name);
+      final entries = _data.inGroup(group);
+      expect(entries, isNotEmpty, reason: name);
+      expect(entries, orderedEquals(_data.all.where((entry) => entry.group == group)));
+      expect(_data.inGroup(group), same(entries));
+      expect(entries.clear, throwsUnsupportedError);
     }
     expect(_data.all.every((e) => e.version <= EmojiData.newest), isTrue);
     final wave = _data.all.firstWhere((e) => e.emoji == '👋');
@@ -68,7 +72,21 @@ void main() {
     await h.shoot(tester, Stack(children: [const SizedBox.expand(), EmojiSheet(onPick: picked.add, data: _data)]), 'emoji-picker');
     expect(find.byKey(const ValueKey('emoji-search')), findsOneWidget);
     expect(find.text('SMILEYS'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('emoji-😀')));
+    final smile = find.byKey(const ValueKey('emoji-😀'));
+    final animation = find.descendant(of: smile, matching: find.byType(TweenAnimationBuilder<double>));
+    expect(animation, findsNothing);
+    final hold = await tester.startGesture(tester.getCenter(smile));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 100));
+    final transform = find.descendant(of: animation, matching: find.byType(Transform));
+    double scale() => tester.widget<Transform>(transform).transform.entry(0, 0);
+    expect(scale(), closeTo(.86, .001));
+    await hold.cancel();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(scale(), closeTo(1, .001));
+    expect(picked, isEmpty);
+    await tester.tap(smile);
     await tester.pump(const Duration(milliseconds: 300));
     expect(picked, ['😀']);
     expect(find.byKey(const ValueKey('emoji-sheet')), findsOneWidget, reason: 'still up, for another');
@@ -77,5 +95,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('emoji-🍕')), findsOneWidget);
     expect(find.text('SMILEYS'), findsNothing);
+
+    // A tab can bring an off-screen group into view without building its
+    // entire grid on open. The first new cells use the current skin tone.
+    await tester.enterText(find.byKey(const ValueKey('emoji-search')), '');
+    await tester.pump(const Duration(milliseconds: 300));
+    Future<void> press(String key) async {
+      final button = find.byKey(ValueKey(key));
+      await tester.ensureVisible(button);
+      await tester.pump();
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    await press('emoji-tone');
+    await press('emoji-tone-3');
+    await press('emoji-tab-1');
+    expect(find.byKey(const ValueKey('emoji-👋🏽')).hitTestable(), findsOneWidget);
+    await press('emoji-👋🏽');
+    expect(picked, ['😀', '👋🏽']);
+    await press('emoji-tab-9');
+    expect(find.byKey(const ValueKey('emoji-🏁')).hitTestable(), findsOneWidget);
   });
 }
