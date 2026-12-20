@@ -9,24 +9,26 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/mentions.dart' show Mention;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr_layout.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -260,6 +262,14 @@ List<String> _order(WidgetTester tester) => [for (final e in find.byType(TldrCar
 Finder _spot(String key) => find.byKey(ValueKey('tldr-spotlight-$key'));
 Finder _tile(String kind) => find.byKey(ValueKey('tldr-tile-$kind'));
 
+/// Completing a held model call can schedule SummaryPacer's inter-request
+/// delay. Advance the test clock through its maximum rest before checking
+/// the next call, even if rendering the previous frame took a long time.
+Future<void> _advanceSummary(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 2));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
@@ -295,20 +305,40 @@ void main() {
     return state;
   }
 
+  void checkHighlight(WidgetTester tester, String key) {
+    final panel = tester.getRect(find.byKey(const ValueKey('tldr-widget-mentions')));
+    final row = tester.getRect(find.byKey(ValueKey(key)));
+    expect(row.left - panel.left, greaterThanOrEqualTo(10));
+    expect(panel.right - row.right, greaterThanOrEqualTo(10));
+    final filters = find.descendant(of: find.byKey(const ValueKey('tldr-widget-mentions')), matching: find.byType(GlacierSegmentedControl));
+    if (filters.evaluate().isNotEmpty) {
+      expect(row.top - tester.getRect(filters).bottom, greaterThanOrEqualTo(6));
+    }
+  }
+
   for (final width in [1280.0, 340.0]) {
-    testWidgets('weekly inspector opens on request, keeps progress and retries on a $width screen', (tester) async {
+    testWidgets('weekly digest expands in place, keeps progress and retries on a $width screen', (tester) async {
       Qwen.instance.debugReset();
       final asked = <String>[];
+      final retry = Completer<String?>();
       _seedSpaces();
       LocalAi.debugCalls = (method, args) async {
         if (method == 'status') return 'available';
         if (method != 'summarize') return null;
         final input = args['text']! as String;
         asked.add(input);
+        if (input.contains('New playlist') && asked.where((s) => s.contains('New playlist')).length == 2) {
+          return retry.future;
+        }
         if (input.contains('meteor shower')) return 'Maya says the meteor shower will peak at 2 AM.';
         if (input.contains('photos ready')) return 'Ana asks if the photos from yesterday are ready.';
         if (input.contains('Still on for 7')) return 'Maya found a place by the station and asks if 7 still works.';
-        return 'The group discussed plans for this week.';
+        if (input.contains('I booked the cabin')) return 'Sam booked the cabin for Saturday.';
+        if (input.contains('Pizza at mine')) return 'Sam is hosting pizza night on Friday. You offered to bring drinks.';
+        if (input.contains('Practice moved')) return 'Kit moved band practice to Thursday and asked who has the keys.';
+        if (input.contains('Call me when')) return 'Jo asked you to call when you have a moment.';
+        if (input.contains('Good to see you')) return 'Your friend enjoyed catching up with you.';
+        return 'Sam shared a new playlist.';
       };
       final app = AppState()..setTheme('dark');
       await pumpScreen(tester, await loadSheet(tester), TldrDashboard(clock: () => _now), app,
@@ -319,26 +349,54 @@ void main() {
       expect(panel, findsNothing);
       expect(find.text('View summary progress'), findsOneWidget);
       expect(asked.where((s) => s.contains('New playlist')), isEmpty);
+      expect(width - tester.getRect(button).right, closeTo(width > 400 ? 40 : 16, .01));
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/idle-$width.png');
       await tester.tap(button);
       await settle(tester);
       expect(panel, findsOneWidget);
       expect(find.text('Weekly catch-up'), findsOneWidget);
-      final badge = find.descendant(of: find.byKey(const ValueKey('week-model')), matching: find.byType(AppIcon));
-      expect(tester.widget<AppIcon>(badge).icon, Lucide.brain);
-      expect(asked.where((s) => s.contains('New playlist')), hasLength(1),reason: '$asked');
-      if (width > 400) {
-        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/weekly-inspector.png');
-      } else {
-        await tester.tap(find.byKey(const ValueKey('week-row-text:1')));
-        await settle(tester);
-        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/weekly-phone.png');
-      }
-      expect(find.textContaining('Source messages'), findsOneWidget);
+      final details = find.byKey(const ValueKey('week-progress'));
       final back = find.byKey(const ValueKey('week-back'));
-      if (width < 400) {
-        await tester.tap(back);
-        await settle(tester);
-      }
+      final maya = find.byKey(const ValueKey('week-row-text:1'));
+      final group = find.byKey(const ValueKey('week-row-text:2'));
+      final ana = find.byKey(const ValueKey('week-row-net:telegram:ana'));
+      final sources = find.byKey(const ValueKey('week-messages'));
+      expect(asked.where((s) => s.contains('New playlist')), hasLength(1), reason: '$asked');
+      expect(find.byKey(const ValueKey('week-model')), findsNothing);
+      expect(find.descendant(of: panel, matching: find.text('Night Owls · general')), findsOneWidget);
+      expect(find.descendant(of: maya, matching: find.textContaining('Maya found a place')), findsOneWidget);
+      expect(find.textContaining('Source messages'), findsNothing);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/digest-$width.png');
+
+      await tester.tap(find.byKey(const ValueKey('week-filter-groups')));
+      await settle(tester);
+      expect(maya, findsNothing);
+      expect(group, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('week-filter-direct')));
+      await settle(tester);
+      expect(ana, findsOneWidget);
+      expect(group, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('week-apps')));
+      await settle(tester);
+      await tester.tap(find.text('Phone').last);
+      await settle(tester);
+      expect(maya, findsOneWidget);
+      expect(ana, findsNothing);
+      expect(group, findsNothing, reason: 'app and type filters apply together');
+      await tester.tap(maya);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('week-open')), findsOneWidget);
+      expect(sources, findsNothing);
+      final reveal = find.textContaining('Source messages');
+      await tester.tap(reveal);
+      await settle(tester);
+      expect(find.descendant(of: sources, matching: find.text('Still on for 7?')), findsOneWidget);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/sources-$width.png');
+      await tester.tap(maya);
+      await settle(tester);
+      expect(reveal, findsNothing);
+      expect(sources, findsNothing);
+
       await tester.tap(back);
       await settle(tester);
       expect(panel, findsNothing);
@@ -347,14 +405,77 @@ void main() {
       await tester.tap(button);
       await settle(tester);
       expect(phone.lots.length, reads);
+      await tester.tap(details);
+      await settle(tester);
+      final badge = find.descendant(of: find.byKey(const ValueKey('week-model')), matching: find.byType(AppIcon));
+      expect(tester.widget<AppIcon>(badge).icon, Lucide.brain);
+      if (width < 400) {
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/digest-popover.png');
+      }
       await tester.tap(find.byKey(const ValueKey('week-retry')));
       await settle(tester);
       expect(asked.where((s) => s.contains('New playlist')), hasLength(2));
+      expect(find.descendant(of: details, matching: find.byType(TldrSummingCard)), findsOneWidget);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/digest-active-$width.png');
+      await tester.tap(back);
+      await settle(tester);
+      expect(panel, findsNothing);
+      final progress = find.descendant(of: button, matching: find.byType(TldrSummingCard));
+      expect(tester.widget<TldrSummingCard>(progress).words, 'Weekly catch-up');
+      expect(tester.widget<TldrSummingCard>(progress).count, isNotNull);
+      expect(width - tester.getRect(button).right, closeTo(width > 400 ? 40 : 16, .01));
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/progress-$width.png');
+      retry.complete('The group discussed plans for this week.');
+      await _advanceSummary(tester);
+      await settle(tester);
+      expect(progress, findsNothing);
+      expect(find.text('View summary progress'), findsOneWidget);
       expect(telegram.reads, isEmpty);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('digest shows the latest batch first, reveals only its sources and can open the thread', (tester) async {
+    Qwen.instance.debugReset();
+    phone.messages[1] = [
+      for (var i = 23; i > 0; i--)
+        _text(200 + i, '+15551230001', 'Note $i', Duration(minutes: 25 - i), read: false),
+    ];
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method != 'summarize') return null;
+      final input = args['text'] as String;
+      return input.contains('Note 23') ? 'Latest update from Maya.' : 'Earlier updates.';
+    };
+    await open(tester, choices: {tldrChoice: 'on'}, direction: TextDirection.rtl);
+    await tester.tap(find.byKey(const ValueKey('tldr-week')));
+    await settle(tester);
+    final row = find.byKey(const ValueKey('week-row-text:1'));
+    await _advanceSummary(tester);
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('Latest update from Maya.')), findsOneWidget);
+    await tester.tap(row);
+    await settle(tester);
+    final latest = find.text('Source messages 21–23 of 23');
+    final earlier = find.text('Source messages 1–20 of 23');
+    expect(tester.getTopLeft(latest).dy, lessThan(tester.getTopLeft(earlier).dy));
+    final sources = find.byKey(const ValueKey('week-messages'));
+    await tester.tap(latest);
+    await settle(tester);
+    expect(find.descendant(of: sources, matching: find.text('Note 23')), findsOneWidget);
+    expect(find.descendant(of: sources, matching: find.text('Note 20')), findsNothing);
+    await tester.tap(earlier);
+    await settle(tester);
+    expect(sources, findsOneWidget);
+    expect(find.descendant(of: sources, matching: find.text('Note 20')), findsOneWidget);
+    expect(find.descendant(of: sources, matching: find.text('Note 23')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('week-open')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('week-inspector')), findsNothing);
+    expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('the dashboard starts on, and its switch persists both choices', (tester) async {
     final state = await open(tester);
@@ -387,6 +508,32 @@ void main() {
     expect(tester.widget<GlacierSwitch>(_switch).checked, isFalse);
   });
 
+  testWidgets('Mentions shows the unread ping, opens its space and can switch to all threads', (tester) async {
+    _seedSpaces();
+    final general = _circle.channels.first;
+    _hold(general, [
+      HangoutMessage(id: 'p1', from: 'a', name: 'Maya', text: '@Me bring a tripod?', at: _ago(const Duration(minutes: 3)),
+        mentions: [Mention(0, 3, _mine.id)]),
+      HangoutMessage(id: 'p2', from: 'a', name: 'Maya', text: 'Peak is at 2am', at: _ago(const Duration(minutes: 2))),
+    ]);
+    _hold(_circle.channels.last, [
+      HangoutMessage(id: 'm2', from: 'b', name: 'Sam', text: 'New playlist', at: _ago(const Duration(minutes: 1))),
+    ]);
+    await open(tester);
+    final row = _card('circle:${_circle.seed}');
+    checkHighlight(tester, 'circle:${_circle.seed}');
+    expect(find.descendant(of: row, matching: find.textContaining('bring a tripod?')), findsOneWidget);
+    final card = tester.widget<TldrCardView>(find.byKey(ValueKey('circle:${_circle.seed}'))).card;
+    expect((card.opens as VoiceChannel).seed, general.seed);
+    expect(card.replyLines.last.text, 'Peak is at 2am');
+    expect(_card('text:1'), findsNothing);
+    await tester.tap(find.text('All threads'));
+    await settle(tester);
+    expect(_card('text:1'), findsOneWidget);
+    expect(Circles.instance.unread(_circle), 3);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Graphite uses a subtle selection wash and unread badges without changing the row size', (tester) async {
     _seedSpaces();
     final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
@@ -399,6 +546,7 @@ void main() {
     expect(tester.getSize(_card('text:1')), before);
     expect(_spot('text:1'), findsOneWidget);
     final row = find.byKey(const ValueKey('text:1'));
+    checkHighlight(tester, 'text:1');
     final box = tester.widget<Container>(find.descendant(of: row, matching: find.byType(Container)).first);
     expect((box.decoration! as BoxDecoration).color!.a, closeTo(.10, .005));
     expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsOneWidget);
@@ -413,6 +561,7 @@ void main() {
     expect(_dashboard, findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-reading')), findsNothing);
     final circle = 'circle:${_circle.seed}';
+    checkHighlight(tester, circle);
     expect(_order(tester), [
       circle, 'net:telegram:ana', 'text:1', 'text:4', 'text:2', 'space:${Voice.instance.own.single.seed}',
     ]);
@@ -436,6 +585,13 @@ void main() {
     expect(find.textContaining('14 messages  ·  6 missed', findRichText: true), findsOneWidget);
 
     (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-dark.png');
+    await tester.tap(find.byKey(const ValueKey('tldr-edit')));
+    await settle(tester);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/edit.png');
+    await tester.tap(find.byKey(const ValueKey('tldr-add')));
+    await settle(tester);
+    expect(find.text('Group chats'), findsOneWidget);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/add-widget.png');
     expect(tester.takeException(), isNull);
   });
 
@@ -466,6 +622,20 @@ void main() {
     expect(phone.asked.where((a) => a.startsWith('markRead')), isEmpty);
     expect(telegram.reads, isEmpty);
     expect(Circles.instance.unread(_circle), 2);
+  });
+
+  testWidgets('mark read acts on the current preview when the counts stay the same', (tester) async {
+    await open(tester);
+    await tester.tap(_card('text:1'));
+    await settle(tester);
+    await tester.tap(_card('text:4'));
+    await settle(tester);
+    expect(_spot('text:4'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-mark')));
+    await settle(tester);
+    expect(phone.asked, contains('markRead 4'));
+    expect(phone.asked, isNot(contains('markRead 1')));
+    expect(telegram.reads, isEmpty);
   });
 
   testWidgets('read actions advance the preview, and mark all only covers the selected source', (tester) async {
@@ -599,6 +769,7 @@ void main() {
       await settle(tester);
       final circle = 'circle:${_circle.seed}';
       expect(tester.getRect(_spot(circle)).bottom, lessThan(tester.getRect(_card(circle)).top));
+      checkHighlight(tester, circle);
       if (direction == TextDirection.ltr) {
         (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-narrow.png');
       }
@@ -608,10 +779,62 @@ void main() {
       await settle(tester);
       expect(_spot('text:1'), findsOneWidget);
       expect(tester.getRect(_spot('text:1')).top, greaterThanOrEqualTo(-1));
+      if (direction == TextDirection.ltr) {
+        await tester.ensureVisible(find.byKey(const ValueKey('tldr-edit')));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tldr-edit')));
+        await settle(tester);
+        expect(find.byKey(const ValueKey('tldr-save')).hitTestable(), findsOneWidget);
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/edit-narrow.png');
+      }
       expect(tester.takeException(), isNull);
     });
   }
 
+
+  testWidgets('a thread reveals a brief moved below the fold, and without a brief opens directly', (tester) async {
+    _seedSpaces();
+    const layout = TldrLayout.daily;
+    final moved = layout.move(layout.slots.first, 0, 4, stacked: true);
+    final state = AppState()..set(TldrLayout.preference, moved.encode());
+    await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), state, size: const Size(370, 710));
+    await settle(tester);
+    expect(tester.getTopLeft(_spot('circle:${_circle.seed}')).dy, greaterThan(710));
+    await tester.tap(_card('text:1'));
+    await settle(tester);
+    final shown = tester.getRect(_spot('text:1'));
+    expect(shown.top, greaterThanOrEqualTo(0));
+    expect(shown.bottom, lessThanOrEqualTo(711));
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, choices: {TldrLayout.preference: layout.remove(TldrWidget.brief).encode()});
+    await tester.tap(_card('text:1'));
+    await settle(tester);
+    expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('populated minimum-width widgets keep their controls usable with large type', (tester) async {
+    _seedSpaces();
+    var layout = TldrLayout.daily;
+    for (final id in TldrWidget.values) {
+      layout = layout.add(id);
+      layout = layout.resize(layout.slots.singleWhere((s) => s.id == id), -12, -12);
+    }
+    final state = AppState()..set(TldrLayout.preference, layout.encode());
+    await pumpScreen(tester, await loadSheet(tester), Builder(builder: (context) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
+      child: const TldrDashboard(),
+    )), state, size: const Size(880, 850), direction: TextDirection.rtl);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    for (final width in [880, 320]) {
+      tester.view.physicalSize = Size(width * 2, 1700);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('tldr-open')).hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('tldr-mark')).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   // Matt, 2026-12-18: "the selected message pill should extend to include the indicators too". The wash under a pointer
   // stopped short of the mark at the row's end; the selected one did not.
@@ -716,13 +939,15 @@ void main() {
       final content = tester.getRect(find.byKey(const ValueKey('tldr-replies-text:1')));
       Finder within(String key, Type type) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(type));
 
-      for (final key in ['tldr-open', 'tldr-mark', 'tldr-mark-all', 'tldr-previous', 'tldr-next']) {
+      for (final key in ['tldr-previous', 'tldr-next']) {
+        final button = tester.getRect(find.byKey(ValueKey(key)));
+        expect(button.width, button.height);
+        expect(button.center.dx, closeTo(tester.getCenter(within(key, AppIcon)).dx, .01));
+      }
+      for (final key in ['tldr-open', 'tldr-mark', 'tldr-mark-all']) {
         final icon = tester.getRect(within(key, AppIcon)), words = tester.getRect(within(key, Text));
         if (key == 'tldr-open') {
           expect(ltr ? icon.left : icon.right, closeTo(ltr ? content.left : content.right, .01), reason: 'the icon starts where the content does');
-        }
-        if (key == 'tldr-mark') {
-          expect(ltr ? words.right : words.left, closeTo(ltr ? content.right : content.left, .01), reason: 'the words end where the content does');
         }
         await mouse.moveTo(tester.getCenter(within(key, Text)));
         await settle(tester);
@@ -756,6 +981,7 @@ void main() {
     await open(tester, choices: {tldrChoice: 'on', 'theme': 'light'});
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
     drawn.keep('build/tldr/dashboard-light.png');
+    checkHighlight(tester, 'circle:${_circle.seed}');
     expect(phone.asked.where((a) => a.startsWith('markRead')), isEmpty);
     expect(telegram.reads, isEmpty);
     expect(Circles.instance.unread(_circle), 2);
@@ -908,7 +1134,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a card over the cards says how far the device\'s model has got summing up, and goes when it is done', (tester) async {
+  testWidgets('the header button shows progress in place and opens the inspector while running', (tester) async {
     final hold = <Completer<String?>>[];
     LocalAi.debugCalls = (method, args) async {
       if (method == 'status') return 'available';
@@ -921,44 +1147,55 @@ void main() {
     };
     await open(tester, choices: {tldrChoice: 'on'});
     await tester.pump();
-    expect(find.byKey(const ValueKey('tldr-ai-thinking')), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^Summarizing on this device · 1 of \d+$')), findsOneWidget);
-    // Over the cards, not among them: it stays put as they scroll. A card of its own, within the page's margins.
-    final bar = tester.getRect(find.byKey(const ValueKey('tldr-ai-thinking')));
-    final pane = tester.getRect(_dashboard);
-    expect(bar.height, lessThan(80));
-    expect(bar.left, greaterThan(pane.left));
-    expect(bar.right, lessThan(pane.right));
-    expect(bar.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top));
-    // Lively while it works: the light has moved on a few frames later.
-    final card = tester.state<State<TldrSummingCard>>(find.byType(TldrSummingCard));
+    final button = find.byKey(const ValueKey('tldr-week'));
+    final progress = find.byKey(const ValueKey('tldr-ai-thinking'));
+    final counter = find.descendant(of: button, matching: find.textContaining(RegExp(r'^1 of \d+$')));
+    expect(find.descendant(of: button, matching: progress), findsOneWidget);
+    expect(counter, findsOneWidget);
+    expect(find.text('View summary progress'), findsNothing);
+    expect(find.byType(TldrSummingCard), findsOneWidget);
+    final rect = tester.getRect(button);
+    expect(rect, tester.getRect(progress));
+    expect(rect.height, lessThanOrEqualTo(44));
+    expect(rect.right - tester.getRect(counter).right, inInclusiveRange(4, 16));
+    expect(tester.getRect(find.text('TL;DR')).top, lessThan(rect.bottom));
     expect(tester.hasRunningAnimations, isTrue);
-    expect(card.mounted, isTrue);
-    if (autoUpdateGoldenFiles) await expectLater(_dashboard, matchesGoldenFile('shots/tldr-ai-thinking-light.png'));
 
     hold.first.complete('A sentence.');
+    await _advanceSummary(tester);
+    expect(find.descendant(of: button, matching: find.textContaining(RegExp(r'^2 of \d+$'))), findsOneWidget);
+    expect(tester.widget<TldrSummingCard>(progress).share, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 400));
+    if (autoUpdateGoldenFiles) await expectLater(_dashboard, matchesGoldenFile('shots/tldr-ai-thinking-light.png'));
+    await tester.tap(button);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('week-inspector')), findsOneWidget);
+    // Stop the separate weekly scan. The daily job must keep running.
+    await tester.tap(find.byKey(const ValueKey('week-progress')));
+    await settle(tester);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('week-retry')), matching: find.text('Stop')));
     await tester.pump();
-    await tester.pump();
-    expect(find.textContaining(RegExp(r'^Summarizing on this device · 2 of \d+$')), findsOneWidget);
-    // The rest answered at once: the bar goes.
+    await tester.tap(find.byKey(const ValueKey('week-back')));
+    await settle(tester);
+    expect(tester.widget<TldrSummingCard>(progress).words, 'Summarizing on this device');
+
+    // Let the remaining daily summaries finish.
     LocalAi.debugCalls = (method, args) async => method == 'status' ? 'available' : null;
     while (hold.any((c) => !c.isCompleted)) {
       for (final c in hold.where((c) => !c.isCompleted).toList()) {
         c.complete(null);
       }
-      await tester.pump();
-      await tester.pump();
+      await _advanceSummary(tester);
     }
     await settle(tester);
-    expect(find.byKey(const ValueKey('tldr-ai-thinking')), findsNothing);
+    expect(progress, findsNothing);
+    expect(find.descendant(of: button, matching: find.text('View summary progress')), findsOneWidget);
+    expect(tester.getRect(button).right, closeTo(rect.right, .01));
     expect(tester.takeException(), isNull);
   });
 
-  // Matt, 2026-12-09: "make sure the top titlebar on android is saved as a unified safe area the summaries and replies
-  // on this device banner goes behind the android wifi and battery". A tablet or an opened fold has the pane, under
-  // the phone's status bar: the bar's ground runs up behind it, its words and the page's head start below it.
   for (final direction in TextDirection.values) {
-    testWidgets('under a phone\'s status bar the summarizing card starts below it, the page\'s ground behind it ($direction)', (tester) async {
+    testWidgets('progress follows the reading direction in the header below the status bar ($direction)', (tester) async {
       final hold = <Completer<String?>>[];
       LocalAi.debugCalls = (method, args) async {
         if (method == 'status') return 'available';
@@ -980,24 +1217,27 @@ void main() {
       final words = tester.getRect(find.textContaining(RegExp(r'^Summarizing on this device')));
       expect(bar.top, greaterThanOrEqualTo(pane.top + status), reason: 'the card clear of the wifi and battery, the page\'s ground behind them');
       expect(words.top, greaterThanOrEqualTo(pane.top + status), reason: 'its words clear of the wifi and battery');
-      final brain = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));
+      final icon = tester.getRect(find.descendant(of: barFinder, matching: find.byType(AppIcon)));
+      final count = tester.getRect(find.descendant(of: barFinder, matching: find.textContaining(RegExp(r'^1 of \d+$'))));
       if (direction == TextDirection.rtl) {
-        expect(brain.left, greaterThan(words.right), reason: 'the brain at its start, which is its right');
+        expect(icon.left, greaterThan(words.right));
+        expect(count.right, lessThan(words.left));
+        expect(bar.left - pane.left, inInclusiveRange(15.99, 32.01));
       } else {
-        expect(brain.right, lessThan(words.left));
+        expect(icon.right, lessThan(words.left));
+        expect(count.left, greaterThan(words.right));
+        expect(pane.right - bar.right, inInclusiveRange(15.99, 32.01));
       }
-      expect(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top, greaterThanOrEqualTo(bar.bottom));
-      // The cards are not moved down a second time by the status bar.
-      expect(tester.getRect(find.text('TL;DR')).top, lessThan(bar.bottom + status), reason: 'the inset taken once');
+      final title = tester.getRect(find.text('TL;DR'));
+      expect(title.top, inInclusiveRange(pane.top + status, pane.top + status + 32));
+      expect(tester.getRect(find.byKey(const ValueKey('tldr-scroll'))).top, pane.top + status);
 
-      // Done: the bar goes, and the page's head still starts below the status bar.
       LocalAi.debugCalls = (method, args) async => method == 'status' ? 'available' : null;
       while (hold.any((c) => !c.isCompleted)) {
         for (final c in hold.where((c) => !c.isCompleted).toList()) {
           c.complete(null);
         }
-        await tester.pump();
-        await tester.pump();
+        await _advanceSummary(tester);
       }
       await settle(tester);
       expect(barFinder, findsNothing);
@@ -1062,14 +1302,13 @@ void main() {
           c.complete('A sentence.');
         }
       }
-      await tester.pump();
-      await tester.pump();
+      await _advanceSummary(tester);
     }
     expect(summing, greaterThan(1));
     await tester.pump();
     expect(replies, isNotEmpty, reason: 'replies are being made now');
     expect(card, findsNothing, reason: 'making replies is not summing up');
-    // The bar is gone immediately. Its space closes over the next 180 ms.
+    expect(find.text('View summary progress'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.hasRunningAnimations, isFalse, reason: 'nothing left moving');
     for (final c in replies) {
@@ -1114,7 +1353,7 @@ void main() {
                 padding: EdgeInsets.all(24),
                 child: Align(
                   alignment: Alignment.topCenter,
-                  child: TldrSummingCard(key: ValueKey('summing-card'), words: 'Summarizing on this device · 3 of 8', share: 0.25),
+                  child: TldrSummingCard(key: ValueKey('summing-card'), words: 'Summarizing on this device', count: '3 of 8', share: 0.25),
                 ),
               ),
             ),
@@ -1123,7 +1362,7 @@ void main() {
     await pumpScreen(tester, sheet, card(true), AppState(), size: const Size(520, 140));
     expect(tester.hasRunningAnimations, isFalse, reason: 'still where the system asks for less motion');
     await pumpScreen(tester, sheet, card(false), AppState(), size: const Size(520, 140));
-    expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the brain breathing');
+    expect(tester.hasRunningAnimations, isTrue, reason: 'the light sweeping, the brain pulsing');
     await tester.pump(const Duration(milliseconds: 500));
     if (autoUpdateGoldenFiles) await expectLater(find.byKey(const ValueKey('summing-card')), matchesGoldenFile('shots/tldr-summing-card-light.png'));
     await tester.pumpWidget(const SizedBox());
