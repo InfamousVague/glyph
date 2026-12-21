@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
+import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
+import 'support/list_harness.dart' as ui;
 import 'support/space_call_harness.dart';
 
 /// A Slack workspace's own pages (lib/ui/workspace/workspace_pages.dart): searching its messages, a channel's pins
@@ -32,7 +34,7 @@ void main() {
   });
 
   /// The app's screens with Slack signed in to Acme, its helper answering [answer] beside what every start asks.
-  Future<SpaceHarness> started(WidgetTester tester) async {
+  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = ''}) async {
     final h = await SpaceHarness.load(tester);
     copied = [];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -45,7 +47,7 @@ void main() {
     helper.answer = (r) => switch (r['op']) {
           'workspaces' => [acme],
           'chats' => [
-              {'id': 'T1-C1', 'title': '#general', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'general', 'member': true},
+              {'id': 'T1-C1', 'title': '#general', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'general', 'member': true, 'topic': topic, 'archived': archived},
               {'id': 'T1-C4', 'title': '#design', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'design', 'member': true},
             ],
           _ => answer(r),
@@ -71,6 +73,101 @@ void main() {
     await tester.tap(choice);
     await heard(tester);
   }
+
+  Widget chat() => Column(
+    children: [
+      Builder(builder: (context) => Row(children: workspaceChatActions(context, n, 'T1-C1'))),
+      WorkspaceChatBar(network: n, chatId: 'T1-C1'),
+      WorkspaceChatBar(network: n, chatId: 'T1-C1', top: false),
+    ],
+  );
+
+  testWidgets('typing stays in this channel and disappears when membership ends', (t) async {
+    await started(t);
+    await ui.pumpScreen(t, await ui.loadSheet(t), chat(), AppState());
+    expect(find.byKey(const ValueKey('workspace-typing')), findsNothing);
+    for (final user in ['U2', 'U3', 'U4']) {
+      helper.event({'ev': 'typing', 'chat': 'T1-C1', 'from': user});
+      await heard(t);
+      final typing = n.typingIn('T1-C1');
+      expect(typing, hasLength(int.parse(user.substring(1)) - 1));
+      if (user == 'U2') expect(find.text('${typing.first} is typing…'), findsOneWidget);
+      if (user == 'U3') expect(find.text('${typing.first} and ${typing.last} are typing…'), findsOneWidget);
+      if (user == 'U4') expect(find.text('Several people are typing…'), findsOneWidget);
+    }
+    helper.event({'ev': 'left', 'chat': 'T1-C1'});
+    await heard(t);
+    expect(n.channelOf('T1-C1')!.member, isFalse);
+    expect(find.byKey(const ValueKey('workspace-typing')), findsNothing);
+    helper.event({'ev': 'typing', 'chat': 'T1-C1', 'from': 'U3'});
+    await heard(t);
+    expect(n.typingIn('T1-C1'), isEmpty);
+    expect(find.byKey(const ValueKey('workspace-join-bar')), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final wide in [false, true]) {
+    testWidgets('channel members open and filter in the current layout (wide $wide)', (t) async {
+      answer = (r) => r['op'] == 'channel_members'
+          ? {
+              'members': [
+                {'id': 'U2', 'name': 'Jo', 'handle': 'jo', 'presence': 'active'},
+                {'id': 'U3', 'name': 'Sam', 'handle': 'sam', 'presence': 'away'},
+              ],
+              'next': '',
+            }
+          : null;
+      await started(t, topic: 'Company news');
+      if (wide) {
+        ui.ListPhone([]).install();
+        await ui.pumpScreen(
+          t,
+          await ui.loadSheet(t),
+          const AppShell(),
+          AppState(),
+          size: const Size(1280, 800),
+          platform: 'desktop',
+        );
+        await heard(t);
+        final panel = find.descendant(of: find.byType(AppShell), matching: find.byType(Navigator)).first;
+        openWorkspacePage(t.element(panel), chat(), 'general');
+      } else {
+        await ui.pumpScreen(t, await ui.loadSheet(t), chat(), AppState());
+      }
+      await heard(t);
+      await t.tap(find.byKey(const ValueKey('workspace-chat-members')));
+      await heard(t);
+      await heard(t);
+      final page = find.byType(WorkspaceMembersPage);
+      expect(t.widget<WorkspaceMembersPage>(page).usagePage, 'workspace/channel/members');
+      expect(find.text('Members of #general'), findsOneWidget);
+      await t.enterText(find.byKey(const ValueKey('people-search')).last, 'sam');
+      await ui.settle(t);
+      expect(find.byKey(const ValueKey('people-row-U2')), findsNothing);
+      expect(find.byKey(const ValueKey('people-row-U3')), findsOneWidget);
+      if (wide) {
+        expect(AppShellState.live!.asideOpen, 'members:T1-C1');
+        await t.tap(find.byKey(const ValueKey('workspace-aside-close')));
+      } else {
+        Navigator.of(t.element(page)).pop();
+      }
+      await ui.settle(t);
+      expect(page, findsNothing);
+      expect(find.text('Company news'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('an archived channel presents its topic and keeps the composer read-only', (t) async {
+    await started(t, archived: true, topic: 'Company news');
+    await ui.pumpScreen(t, await ui.loadSheet(t), chat(), AppState());
+    expect(find.textContaining('#general is archived'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('workspace-chat-topic')));
+    await heard(t);
+    expect(find.text('Members'), findsWidgets);
+    expect(find.text('Pinned messages'), findsWidgets);
+    await t.pumpWidget(const SizedBox());
+  });
 
   for (final private in [true, false]) {
     testWidgets('a new ${private ? "private" : "public"} channel keeps its workspace and normalized name', (
@@ -157,7 +254,7 @@ void main() {
         await heard(tester);
       }
       if (op != 'write' && op != 'menu') {
-        expect(find.byType(WorkspaceProfilePage), findsOneWidget);
+        expect(tester.widget<WorkspaceProfilePage>(find.byType(WorkspaceProfilePage)).usagePage, 'workspace/profile');
         expect(find.text('Engineer'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('profile-message')));
       }
@@ -276,6 +373,7 @@ void main() {
     final h = await started(tester);
     await h.shoot(tester, WorkspaceSearchPage(network: n, workspace: 'T1'), 'workspace-search', dir: '../build/test-shots');
     expect(find.textContaining('"in:#channel" and "from:@someone" narrow it'), findsOneWidget);
+    expect(tester.widget<WorkspaceSearchPage>(find.byType(WorkspaceSearchPage)).usagePage, 'workspace/search');
     expect(helper.ops, isNot(contains('search')));
     await tester.enterText(find.byKey(const ValueKey('workspace-search-field')).last, ' plan ');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -329,6 +427,27 @@ void main() {
     final unpin = helper.asked.lastWhere((r) => r['op'] == 'pin');
     expect([unpin['to'], unpin['target'], unpin['remove']], ['T1-C1', '1.0', true]);
     expect(find.text('Nothing is pinned here. Pin a message from its menu.'), findsOneWidget);
+  });
+
+  testWidgets('a refused unpin leaves the pin available and explains the refusal', (tester) async {
+    answer = (r) => switch (r['op']) {
+          'pins' => {
+              'messages': [
+                {'id': '1.0', 'from': 'U2', 'name': 'Jo', 'text': 'Keep this', 'ts': 1763200000000},
+              ],
+            },
+          'pin' => throw StateError('Permission denied'),
+          _ => null,
+        };
+    await started(tester);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspacePinsPage(network: n, chatId: 'T1-C1'), AppState());
+    await heard(tester);
+    await tester.longPress(find.byKey(const ValueKey('pin-1.0')));
+    await heard(tester);
+    await choose(tester, 'Unpin');
+    expect(find.textContaining('Permission denied'), findsOneWidget);
+    expect(find.text('Keep this'), findsOneWidget);
+    expect(helper.ops.where((op) => op == 'pins'), hasLength(1));
   });
 
   testWidgets('people are found as a name is typed, once the typing stops, and asked whether they are on', (tester) async {
@@ -396,7 +515,7 @@ void main() {
     answer = (r) => switch (r['op']) {
           'emoji' => [
               {'name': 'partyparrot', 'url': ''},
-              {'name': 'shipit', 'url': ''},
+              {'name': 'shipit', 'url': '${dir.path}/missing.png'},
               {'name': 'parrotdad', 'url': '', 'alias': 'partyparrot'},
             ],
           _ => null,
@@ -407,6 +526,8 @@ void main() {
     for (final e in ['partyparrot', 'shipit', 'parrotdad']) {
       expect(find.byKey(ValueKey('emoji-$e')), findsOneWidget);
     }
+    final ship = find.byKey(const ValueKey('emoji-shipit'));
+    expect(find.descendant(of: ship, matching: find.byType(Image)), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('emoji-search')).last, ':parrot');
     await tester.pump();
     expect(find.byKey(const ValueKey('emoji-partyparrot')), findsOneWidget);

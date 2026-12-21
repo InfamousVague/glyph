@@ -10,6 +10,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
 import 'package:ghost_messaging/ui/workspace/arrange_channels.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -65,6 +66,187 @@ void main() {
   }
 
   double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text).first).dy;
+
+  Object? slack(Map<String, Object?> r, {String channel = 'daily'}) => switch (r['op']) {
+    'workspaces' => [
+      {'id': 'T1', 'name': 'Acme', 'domain': 'acme', 'me': 'U1', 'connected': true},
+    ],
+    'channels' => [
+      {'id': 'T1-C1', 'name': channel, 'member': true},
+    ],
+    _ => null,
+  };
+
+  testWidgets('a channel removed by Slack disappears from the cached sidebar too', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, helper) = await started(tester, (r) {
+      if (r['op'] == 'chats') {
+        return [
+          {'id': 'T1-C1', 'team': 'T1', 'kind': 'channel', 'title': '#daily', 'member': true, 'group': true},
+        ];
+      }
+      return slack(r);
+    }, 'slack');
+    addTearDown(n.dispose);
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: 'T1'), 'left-channel');
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsOneWidget);
+    await tester.runAsync(() async {
+      helper.event({'ev': 'left', 'chat': 'T1-C1'});
+      await settle();
+    });
+    await tester.pumpAndSettle();
+    expect(n.channelOf('T1-C1')?.member, isFalse);
+    expect(find.text('daily'), findsNothing);
+    expect(find.text('Not in any channels yet. Browse them to join one.'), findsOneWidget);
+  });
+
+  testWidgets('replacing the account in the same workspace clears the old account’s channels', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (first, _) = await started(tester, slack, 'slack');
+    final (second, _) = await started(tester, (r) => slack(r, channel: 'planning'), 'slack-second');
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final account = ValueNotifier(first);
+    addTearDown(account.dispose);
+    await h.shoot(
+      tester,
+      ValueListenableBuilder(
+        valueListenable: account,
+        builder: (_, n, _) => WorkspaceScreen(network: n, workspace: 'T1'),
+      ),
+      'switch-account',
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsOneWidget);
+    account.value = second;
+    await tester.pump();
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.text('daily'), findsNothing);
+    expect(find.text('planning'), findsOneWidget);
+  });
+
+  testWidgets('a channel list failure can recover after switching away and back', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, helper) = await started(tester, (r) {
+      if (r['op'] == 'channels') throw StateError('Listing paused');
+      return slack(r);
+    }, 'slack');
+    addTearDown(n.dispose);
+    final team = ValueNotifier('T1');
+    addTearDown(team.dispose);
+    await h.shoot(
+      tester,
+      ValueListenableBuilder(
+        valueListenable: team,
+        builder: (_, id, _) => WorkspaceScreen(network: n, workspace: id),
+      ),
+      'switch-team',
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Listing paused'), findsOneWidget);
+    expect(find.text('Not in any channels yet. Browse them to join one.'), findsNothing);
+    team.value = 'gone';
+    await tester.pumpAndSettle();
+    expect(find.text('Not signed in to this workspace'), findsOneWidget);
+    helper.answer = slack;
+    team.value = 'T1';
+    await tester.pump();
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Listing paused'), findsNothing);
+    expect(find.text('daily'), findsOneWidget);
+  });
+
+  testWidgets('Slack sidebar opens activity, channel browsing and a new conversation in the current team', (
+    tester,
+  ) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, _) = await started(tester, slack, 'slack');
+    addTearDown(n.dispose);
+    await h.shoot(
+      tester,
+      WorkspaceScreen(network: n, workspace: 'T1'),
+      'sidebar-navigation',
+      choices: const {'look': 'sharp'},
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    for (final heading in ['CHANNELS', 'DIRECT MESSAGES']) {
+      await tester.tap(find.text(heading));
+      await tester.pumpAndSettle();
+      if (heading == 'CHANNELS') expect(find.text('daily'), findsNothing);
+      await tester.tap(find.text(heading));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('daily'), findsOneWidget);
+    for (final (button, page) in [
+      (find.byKey(const ValueKey('workspace-activity')), WorkspaceActivity),
+      (find.byKey(const ValueKey('workspace-browse')), WorkspaceChannelsPage),
+      (find.bySemanticsLabel('New message'), WorkspaceMembersPage),
+    ]) {
+      await tester.tap(button);
+      await tester.pump();
+      await tester.runAsync(settle);
+      await tester.pumpAndSettle();
+      final screen = find.byType(page);
+      expect(screen, findsOneWidget);
+      if (page == WorkspaceMembersPage) expect(tester.widget<WorkspaceMembersPage>(screen).toWrite, isTrue);
+      Navigator.of(tester.element(screen)).pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('a custom section can be created for a channel, renamed, then removed without losing its channel', (
+    tester,
+  ) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, _) = await started(tester, discord, 'discord');
+    addTearDown(n.dispose);
+    await h.shoot(
+      tester,
+      WorkspaceScreen(network: n, workspace: '100'),
+      'custom-sections',
+      size: SpaceHarness.computer,
+    );
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+    Future<void> choose(String text, {bool menu = false}) async {
+      final row = find.text(text);
+      if (menu) {
+        await tester.longPress(row);
+      } else {
+        await tester.tap(row);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> name(String label) async {
+      await tester.enterText(find.byType(EditableText), label);
+      await tester.tap(find.byKey(const ValueKey('words-save')));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('news', menu: true);
+    await choose('Move to…');
+    await choose('New section…');
+    await name('  Incoming  ');
+    expect(top(tester, 'INCOMING'), lessThan(top(tester, 'news')));
+    await choose('INCOMING', menu: true);
+    await choose('Rename');
+    await name('Alerts');
+    expect(find.text('INCOMING'), findsNothing);
+    expect(top(tester, 'ALERTS'), lessThan(top(tester, 'news')));
+    await choose('ALERTS', menu: true);
+    await choose('Remove section');
+    expect(find.text('ALERTS'), findsNothing);
+    expect(top(tester, 'news'), lessThan(top(tester, 'CLUBS')));
+    await tester.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('a Discord server drawn as arranged: a category moved up, a channel and a voice channel moved into it', (tester) async {
     final h = await SpaceHarness.load(tester);
@@ -150,6 +332,38 @@ void main() {
     n.dispose();
   });
 
+  testWidgets('dragging sidebar channels and categories updates the local order only', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (n, helper) = await started(tester, discord, 'discord');
+    addTearDown(n.dispose);
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-sidebar-sort', size: SpaceHarness.computer);
+    await tester.runAsync(settle);
+    await tester.pumpAndSettle();
+
+    Future<void> drag(String row, Finder target) async {
+      final from = tester.getCenter(find.text(row));
+      final to = tester.getCenter(target) - Offset(0, tester.getSize(target).height / 4);
+      final gesture = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+      for (var i = 1; i <= 12; i++) {
+        await gesture.moveTo(Offset.lerp(from, to, i / 12)!);
+        await tester.pump(const Duration(milliseconds: 17));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    final requests = helper.ops.length;
+    await drag('GAMES', find.text('CLUBS'));
+    expect(top(tester, 'GAMES'), lessThan(top(tester, 'CLUBS')));
+    await drag('sci-fi', find.text('chess'));
+    expect(top(tester, 'GAMES'), lessThan(top(tester, 'sci-fi')));
+    expect(top(tester, 'sci-fi'), lessThan(top(tester, 'chess')));
+    await drag('chess', find.byKey(const ValueKey('workspace-drop-top')));
+    expect(top(tester, 'chess'), lessThan(top(tester, 'news')));
+    expect(helper.ops.skip(requests), isEmpty);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('a channel dragged with the mouse onto another category\'s heading goes in at its top', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (n, _) = await started(tester, discord, 'discord');
@@ -217,6 +431,34 @@ void main() {
     for (final k in ['arrange-group-own:w', 'arrange-group-', 'arrange-channel-T1:C3', 'arrange-channel-T1:C1', 'arrange-reset']) {
       expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
     }
+    expect(tester.widget<ArrangeChannelsScreen>(find.byType(ArrangeChannelsScreen)).usagePage, 'workspace/slack/arrange');
+    final first = find.byKey(const ValueKey('arrange-channel-T1:C3'));
+    final last = find.byKey(const ValueKey('arrange-channel-T1:C1'));
+    final grip = find.descendant(of: first, matching: find.byType(ReorderableDragStartListener));
+    final from = tester.getCenter(grip);
+    final to = Offset(from.dx, tester.getBottomRight(last).dy + 24);
+    final finger = await tester.startGesture(from);
+    await tester.pump();
+    for (var step = 1; step <= 12; step++) {
+      await finger.moveTo(Offset.lerp(from, to, step / 12)!);
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(first).dy, greaterThan(tester.getTopLeft(last).dy));
+    await tester.tap(find.byKey(const ValueKey('arrange-new-section')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '  Projects  ');
+    await tester.tap(find.byKey(const ValueKey('words-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('PROJECTS'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('arrange-reset')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('arrange-reset')), findsNothing);
+    expect(find.byKey(const ValueKey('arrange-group-own:w')), findsNothing);
+    expect(find.text('PROJECTS'), findsNothing);
+    expect(first, findsOneWidget);
     await h.again(tester, 'slack-arrange');
     await tester.pump(const Duration(seconds: 6));
     n.dispose();

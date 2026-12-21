@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnSendQuote;
 import 'package:ghost_messaging/wallet/wallet.dart';
@@ -19,8 +21,26 @@ const _recipient = '0x3333333333333333333333333333333333333333';
 class _Wallet extends Wallet {
   _Wallet() : super(vault: MemoryVault());
   bool offline = false;
+  final delayed = <Completer<BigInt?>>[];
+
+  void switchAccount() {
+    current = _second;
+    notifyListeners();
+  }
+
   String current = _first;
   Object? failure;
+  Completer<String>? pending;
+  int opens = 0;
+  @override
+  int? get asking => pending == null ? null : 12;
+  @override
+  String? get walletLink => 'https://wallet.invalid/';
+  @override
+  Future<bool> openWallet() async {
+    opens++;
+    return true;
+  }
   final requests = <(String, BigInt)>[];
   @override
   Future<void> load() async {}
@@ -35,6 +55,9 @@ class _Wallet extends Wallet {
   @override
   Future<BigInt?> balance(WalletChain chain, {WalletAsset? asset}) async {
     if (offline) throw StateError('unavailable');
+    if (asset == null && chain == WalletChain.monad && delayed.isNotEmpty) {
+      return delayed.removeAt(0).future;
+    }
     return BigInt.from(7) * BigInt.from(10).pow(asset?.places ?? 18);
   }
 
@@ -50,6 +73,11 @@ class _Wallet extends Wallet {
     Future<bool> Function(OwnSendQuote quote)? approve,
   }) async {
     requests.add((to, value));
+    if (pending != null) {
+      notifyListeners();
+      scheduleMicrotask(notifyListeners);
+      return pending!.future;
+    }
     throw failure ?? StateError('offline');
   }
 }
@@ -109,6 +137,62 @@ void main() {
     await t.pump(const Duration(minutes: 1));
   }
 
+  for (final switchAccounts in [false, true]) {
+    testWidgets('the latest wallet balance wins after ${switchAccounts ? 'switching accounts' : 'refreshing'}', (
+      t,
+    ) async {
+      final stale = Completer<BigInt?>();
+      wallet.delayed.add(stale);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        WalletPanelScreen(
+          friend: (id: 'maya', name: 'Maya', address: '@maya', write: (String _) async => false),
+          wallet: wallet,
+        ),
+        AppState(),
+        size: const Size(520, 1060),
+      );
+      await settle(t);
+      String? held() => switch (t.widget(find.byKey(const ValueKey('wallet-panel-held-143')))) {
+        Text(:final data) => data,
+        _ => null,
+      };
+      expect(held(), isNull);
+      if (switchAccounts) {
+        wallet.switchAccount();
+      } else {
+        final refresh = find.byKey(const ValueKey('wallet-panel-refresh'));
+        await t.ensureVisible(refresh);
+        await settle(t);
+        await t.tap(refresh);
+      }
+      await settle(t);
+      expect(held(), '7');
+      stale.complete(parseCoins('42'));
+      await settle(t);
+      expect(held(), '7');
+      await close(t);
+    });
+  }
+
+  testWidgets('an unavailable balance leaves the other controls usable', (t) async {
+    wallet.offline = true;
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      WalletPanelScreen(
+        friend: (id: 'maya', name: 'Maya', address: '@maya', write: (String _) async => false),
+        wallet: wallet,
+      ),
+      AppState(),
+    );
+    await settle(t);
+    expect(find.text("Couldn't read"), findsWidgets);
+    expect(find.byKey(const ValueKey('wallet-panel-request')), findsOneWidget);
+    await close(t);
+  });
+
   testWidgets('the selected deposit network supplies the QR address, clipboard and explorer', (t) async {
     await show(t, WalletPlace.overview, phone: true);
     await use(t, 'chip-deposit');
@@ -156,6 +240,43 @@ void main() {
     expect(wallet.requests, isEmpty);
     expect(find.text('The wallet or transfer changed. Review it again.'), findsOneWidget);
     expect(control('out-sent'), findsNothing);
+    await close(t);
+  });
+
+  test('a negative amount groups whole coins independently of its sign', () {
+    expect(groupedCoins(BigInt.from(-1234567), places: 2), '-12,345.67');
+  });
+
+  testWidgets('overview shows locked Stardust and opens the account breakdown', (t) async {
+    Me.instance.seedChain({'chain': 10143, 'token': _first, 'balance': 50, 'locked': 7});
+    addTearDown(() => Me.instance.seedChain(null));
+    await show(t, WalletPlace.overview);
+    expect(find.text('7 stardust locked'), findsOneWidget);
+    await use(t, 'stardust');
+    expect(control('stardust-card'), findsOneWidget);
+    expect(control('stardust-withdraw'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('a pending transfer brings the wallet forward only once unless asked again', (t) async {
+    await show(t, WalletPlace.withdraw);
+    await use(t, 'out-asset-${WalletAsset.usdcMonad.id}');
+    await t.enterText(field('to'), _recipient);
+    await settle(t);
+    await use(t, 'out-all');
+    await use(t, 'out-send');
+    wallet.pending = Completer<String>();
+    await t.tap(find.text('Send 7 ${WalletAsset.usdcMonad.label}'));
+    await settle(t);
+    expect(wallet.opens, 1);
+    expect(wallet.requests, hasLength(1));
+    await use(t, 'out-open');
+    expect(wallet.opens, 2);
+    expect(wallet.requests, hasLength(1));
+    wallet.pending!.completeError(const WalletError('Cancelled'));
+    await settle(t);
+    expect(control('out-open'), findsNothing);
+    expect(find.textContaining('Cancelled'), findsWidgets);
     await close(t);
   });
 

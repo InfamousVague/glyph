@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart';
@@ -216,6 +218,173 @@ void main() {
     expect(feedbackUrlFor('wss://satellite.im/hub').toString(), 'https://satellite.im/feedback');
     expect(feedbackUrlFor('ws://127.0.0.1:8787/hub').toString(), 'http://127.0.0.1:8787/feedback');
     expect(feedbackUrlFor('wss://example.com/relay/hub').toString(), 'https://example.com/relay/feedback');
+  });
+
+  testWidgets('the device picker converts an unfamiliar picture, skips a broken file and keeps the draft', (t) async {
+    final h = await SpaceHarness.load(t);
+    final dir = Directory.systemTemp.createTempSync('uplink-feedback-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final picture = File('assets/art/ghost-mark.png').copySync('${dir.path}/screenshot.unknown');
+    final broken = File('${dir.path}/damaged.data')..writeAsStringSync('bad image');
+    final copies = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'pickImages') return ['content:sample', broken.path];
+      if (call.method == 'cacheCopy') {
+        copies.add(call.arguments['uri'] as String);
+        return picture.path;
+      }
+      return null;
+    });
+    final sent = <FeedbackReport>[];
+    final form = FeedbackScreen(
+      username: '',
+      send: (report) async {
+        sent.add(report);
+        return 'sample';
+      },
+    );
+    expect(form.usagePage, 'feedback');
+    await h.shoot(t, form, 'feedback-native-picker', size: const Size(540, 1100));
+    await t.enterText(
+      find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(EditableText)),
+      'New draft',
+    );
+    await t.pump();
+    await _press(t, 'feedback-add-shot');
+    final preview = find.byKey(const ValueKey('feedback-shot-0'));
+    for (var i = 0; i < 100 && preview.evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 10));
+    }
+    expect(copies, ['content:sample']);
+    expect(preview, findsOneWidget);
+    expect(find.byKey(const ValueKey('feedback-shot-1')), findsNothing);
+    expect(find.text("Couldn't use that picture."), findsOneWidget);
+    await _press(t, 'feedback-send');
+    expect(sent.single.text, 'New draft');
+    final shot = sent.single.shots.single;
+    expect(shot.name, 'screenshot.png');
+    expect(shot.mime, 'image/png');
+    expect(shot.bytes.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+  });
+
+  testWidgets('switching feedback categories updates the guidance and submits the last choice', (t) async {
+    final h = await SpaceHarness.load(t);
+    final sent = <FeedbackReport>[];
+    await h.shoot(
+      t,
+      FeedbackScreen(
+        username: '',
+        send: (report) async {
+          sent.add(report);
+          return 'sample';
+        },
+      ),
+      'feedback-categories',
+      size: const Size(520, 1040),
+    );
+    for (final entry in const {
+      FeedbackType.confusing: "Where you were, and what wasn't clear.",
+      FeedbackType.praise: 'What you like.',
+      FeedbackType.other: 'Tell us anything.',
+    }.entries) {
+      await _press(t, 'feedback-type');
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text(entry.key.label).last);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump();
+      expect(find.text(entry.value), findsOneWidget);
+    }
+    await t.enterText(
+      find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(EditableText)),
+      'Other feedback',
+    );
+    await t.pump();
+    await _press(t, 'feedback-send');
+    expect(sent.single.type, FeedbackType.other);
+  });
+
+  testWidgets('feedback without a connection keeps the form available', (t) async {
+    final h = await SpaceHarness.load(t);
+    await h.shoot(t, const FeedbackScreen(username: ''), 'feedback-offline', size: const Size(520, 1040));
+    await t.enterText(
+      find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(EditableText)),
+      'Feedback while offline',
+    );
+    await t.pump();
+    await _press(t, 'feedback-send');
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining("Couldn't reach the server"), findsOneWidget);
+    expect(find.text('Feedback while offline'), findsOneWidget);
+  });
+
+  testWidgets('sending waits for the selected screenshots and excludes removed previews', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final picked = Completer<List<({String name, Uint8List bytes})>>();
+    final sent = <FeedbackReport>[];
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    );
+    await h.shoot(
+      tester,
+      FeedbackScreen(
+        username: '',
+        pickPictures: () => picked.future,
+        send: (report) async {
+          sent.add(report);
+          return 'sample';
+        },
+      ),
+      'feedback-selecting',
+      size: const Size(520, 1040),
+    );
+    await tester.enterText(
+      find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(EditableText)),
+      'Please check the screenshot',
+    );
+    await tester.pump();
+    await _press(tester, 'feedback-add-shot');
+    expect(find.text('Adding…'), findsOneWidget);
+    await _press(tester, 'feedback-send');
+    expect(sent, isEmpty);
+    picked.complete([for (var i = 0; i <= FeedbackReport.mostShots; i++) (name: 'preview-$i.png', bytes: png)]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('screenshots go with feedback'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await _press(tester, 'feedback-remove-shot-0');
+    await _press(tester, 'feedback-send');
+    expect(sent.single.shots.map((shot) => shot.name), [
+      for (var i = 1; i < FeedbackReport.mostShots; i++) 'preview-$i.png',
+    ]);
+  });
+
+  testWidgets('a rejected screenshot selection leaves the feedback draft and the picker usable', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    var calls = 0;
+    await h.shoot(
+      tester,
+      FeedbackScreen(
+        username: '',
+        pickPictures: () async {
+          if (++calls == 1) throw StateError('Picker unavailable');
+          return [];
+        },
+        send: (_) async => throw StateError('unexpected submission'),
+      ),
+      'feedback-picker-error',
+    );
+    final text = find.descendant(of: find.byKey(const ValueKey('feedback-text')), matching: find.byType(EditableText));
+    await tester.enterText(text, 'Still editing');
+    await _press(tester, 'feedback-add-shot');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Picker unavailable'), findsOneWidget);
+    await _press(tester, 'feedback-add-shot');
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+    expect(tester.widget<EditableText>(text).controller.text, 'Still editing');
   });
 
   testWidgets('the form: Send waits for a description, and sends the kind, title, words, screenshot and username', (tester) async {
