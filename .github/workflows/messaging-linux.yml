@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: UplinkMessenger/Uplink
-          ref: f7129aa3129ccdd1de1e81f59172ba8f760c7ebb
+          ref: 21be5396a7a76b504966abbc3be33d37e9261c19
           persist-credentials: false
 
       - name: Verify the exact Uplink commit and native action
@@ -50,7 +50,7 @@ jobs:
           WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "f7129aa3129ccdd1de1e81f59172ba8f760c7ebb"
+          test "$(git rev-parse HEAD)" = "21be5396a7a76b504966abbc3be33d37e9261c19"
           test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "2af0ccfe38535e35a11668cf9c857a6c82e197d1"
           git diff --exit-code HEAD -- .github/actions/uplink-rust
           test "$WALLET_CONFIGURED" = true
