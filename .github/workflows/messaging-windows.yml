@@ -29,7 +29,7 @@ permissions: {}
 
 jobs:
   installer:
-    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/codex/uplink-01514-01a290a5' && github.event_name == 'workflow_dispatch' && inputs.version == '0.15.14' && inputs.build == '331' && inputs.p2p == 'yes'
+    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/codex/uplink-01515-01a29a2d' && github.event_name == 'workflow_dispatch' && inputs.version == '0.15.15' && inputs.build == '332' && inputs.p2p == 'yes'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: UplinkMessenger/Uplink
-          ref: 21be5396a7a76b504966abbc3be33d37e9261c19
+          ref: 510a0df32802e405cdfce675e8d4c4e48df328e7
           persist-credentials: false
 
       - name: Verify the exact Uplink commit and native action
@@ -57,11 +57,11 @@ jobs:
           WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "21be5396a7a76b504966abbc3be33d37e9261c19"
+          test "$(git rev-parse HEAD)" = "510a0df32802e405cdfce675e8d4c4e48df328e7"
           test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "2af0ccfe38535e35a11668cf9c857a6c82e197d1"
           git diff --exit-code HEAD -- .github/actions/uplink-rust
           test "$WALLET_CONFIGURED" = true
-          test "$(git show HEAD:apps/uplink/pubspec.yaml | grep '^version:')" = 'version: 0.15.14+331'
+          test "$(git show HEAD:apps/uplink/pubspec.yaml | grep '^version:')" = 'version: 0.15.15+332'
           test "$SIGNING" = true
 
       # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
@@ -94,6 +94,16 @@ jobs:
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
         run: flutter build windows --release --build-name="$env:APP_VERSION" --build-number="$env:APP_BUILD" --dart-define="GHOST_BUILD=$env:APP_BUILD" --dart-define="GHOST_VERSION=$env:APP_VERSION" --dart-define="KLIPY_APP_KEY=$env:KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$env:POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$env:WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$env:GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$env:GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$env:GHOST_GCHAT_CLIENT_SECRET"
         working-directory: apps/uplink
+
+      - name: Build the update engine
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink-update
+          library: uplink_update.dll
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the update engine
+        run: Copy-Item native/uplink-update/target/release/uplink_update.dll apps/uplink/build/windows/x64/runner/Release/uplink_update.dll
 
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names (rustup, on the runner, installs it):
