@@ -152,7 +152,7 @@ asking, which notifications need).
 
 ## Looked at and fine
 
-Icon paths are parsed once (`lib/art/svg_path.dart`); token lookups are cached per theme; the conversation list is
+Icon paths are parsed once (`packages/uplink_icons/lib/svg_path.dart`); token lookups are cached per theme; the conversation list is
 lazy and keyed; contact-photo futures are cached; effects, ripple avatars and spinners stop by themselves; glass blur
 is in menus, popovers and call screens, not the everyday screen (and `--dart-define=GHOST_PLAIN=true` turns the kit's
 blur off: an option for the Linux build); game sensing does not run on Linux.
@@ -341,7 +341,7 @@ measurement this page does not have.
 
 ```sh
 # A relay of this branch, and a stand-in for the call relay (below).
-(cd relay && GHOST_TURN_SECRET=x GHOST_TURN_URLS=stun:10.0.2.2:34780 dart run bin/relay.dart --port 8787 --data <a new folder>)
+(cd services/relay && GHOST_TURN_SECRET=x GHOST_TURN_URLS=stun:10.0.2.2:34780 dart run bin/relay.dart --port 8787 --data <a new folder>)
 # Two emulators; on each: the build, the relay's port, and the relay's address as the app's own choice.
 flutter build apk --profile --target-platform android-arm64
 adb -s <emulator> install -r build/app/outputs/flutter-apk/app-profile.apk

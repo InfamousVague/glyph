@@ -1,6 +1,6 @@
 # Uplink plugins, workspace actions and connections
 
-17 December 2026 · [Decisions](audit/plugin-release-plan.md) · [Feature catalog](plugin-catalog.md) · [Plugin SDK](plugin-sdk.md) · [Marketplace review](marketplace.md)
+[Feature catalog](plugin-catalog.md) · [Plugin SDK](plugin-sdk.md) · [Marketplace review](marketplace.md)
 
 This is the implementation guide for the selected fixes, settings migration and six workspace capabilities. No pilot plugin is included. Channel Forms remains on hold. The other nine ideas remain in the backlog.
 
@@ -15,7 +15,7 @@ This is the implementation guide for the selected fixes, settings migration and 
 
 Before sending or retrying an automated challenge, Human check verifies the destination. Workspace channels, threads and forums are ineligible. Discord uses local review even for direct requests. Secondary inbox views can include an item already filed elsewhere, preserving its primary category and unread count. Scope hints cover device, circle, administrator, connection and availability requirements.
 
-The [catalog test](../test/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](audit/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
+The [catalog test](../test/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](../test/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
 
 ## Slack and Discord
 
@@ -42,7 +42,7 @@ Choose **Save source on this device** or **Follow changes on this device** on an
 | P5 · Reviewed forms | The SDK form module and legacy `ghost-plugin/2` packs request only `write`. One template uses one to eight text, number or choice fields exactly once each. The kit and app validate the form. The relay checks the envelope and retains its legacy form validator. The host renders literal text and reviewers can preview it. A form gets no history, SMS rules, provider handles, new network access or send action. |
 | P6 · Selected changes | The host records status for explicitly followed items from events already received, including edits, reactions, Slack thread replies, Discord quotes and replies in accessible Discord threads with known starters. It remembers up to eight revision hashes. Deletion is terminal. A restart or interrupted stream can leave gaps, shown as **Updates may be missing**. Following respects mutes and access. |
 
-Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.dart) on the [workspace host](../lib/ui/workspace/workspace_pages.dart). The [form UI](../lib/ui/workspace/workspace_tools.dart) keeps form packs separate from those compiled tools. Use the [author guide](../docs-src/pages/build-a-plugin.html) and **Developer → Plugins in development** for local review. Existing text packs use `ghost-plugin/1`.
+Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.dart) on the [workspace host](../lib/ui/workspace/workspace_pages.dart). The [form UI](../lib/ui/workspace/workspace_tools.dart) keeps form packs separate from those compiled tools. Use the [author guide](../apps/website/docs/pages/build-a-plugin.html) and **Developer → Plugins in development** for local review. Existing text packs use `ghost-plugin/1`.
 
 **F2 remains open.** The general policy for expanded permissions during updates and restores is unchanged. Review that policy before distributing forms with broader effects. Keep any pilot decision separate.
 
@@ -50,10 +50,10 @@ Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.
 
 The app retains the connection controls, provider-specific UI and host bridges. All eleven connections have separate runtimes. Opening the catalog or receiving a synced preference alone should download nothing. A device with an existing local session can resume it. Disconnect stops the runtime and removes its managed desktop download. Android manages installed packages separately.
 
-- **Desktop.** Release clients use the platform pins in [helper_pins.g.dart](../lib/inbox/helper_pins.g.dart). The store verifies size and SHA-256, handles cancellation and retry and reuses a verified local copy offline. The [publisher](../tool/release-helpers.mjs) builds or imports the artifacts separately. Unsupported platform and provider combinations remain unavailable.
+- **Desktop.** Release clients use the platform pins in [helper_pins.g.dart](../lib/inbox/helper_pins.g.dart). The store verifies size and SHA-256, handles cancellation and retry and reuses a verified local copy offline. The [publisher](../tool/release/release-helpers.mjs) builds or imports the artifacts separately. Unsupported platform and provider combinations remain unavailable.
 - **Windows.** The workflow signs the helpers alongside the app, then removes them from the installer and uploads the helper artifact with a source and digest record. If a pin is stale, the workflow can still produce this artifact. Use the publisher's `--take windows-x64=<folder>` path to verify the signed files. Publish the helpers and rebuild the app with the resulting pins before releasing the installer.
 - **Teams and Google Chat.** The app launches each desktop client as a separate process. Release builds need published pins and the corresponding installed-app configuration through `GHOST_TEAMS_CLIENT_ID`, `GHOST_GCHAT_CLIENT_ID` and `GHOST_GCHAT_CLIENT_SECRET`. Local compilation and fixture tests do not publish these clients or exercise live OAuth.
-- **Android ARM64.** The [release builder](../tool/release.mjs) builds Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack with every release, publishes them beside the desktop helpers and names each one's SHA-256 and size to the app. The app downloads one when its network is connected, verifies it and keeps it in its own storage. Android refuses to run a program from there directly, so the app starts it through the system linker. Builds are reproducible, so an update fetches a helper again only when it changed. Teams and Google Chat have desktop clients only. Web and restricted store builds retain their exclusions.
+- **Android ARM64.** The [release builder](../tool/release/release.mjs) builds Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack with every release, publishes them beside the desktop helpers and names each one's SHA-256 and size to the app. The app downloads one when its network is connected, verifies it and keeps it in its own storage. Android refuses to run a program from there directly, so the app starts it through the system linker. Builds are reproducible, so an update fetches a helper again only when it changed. Teams and Google Chat have desktop clients only. Web and restricted store builds retain their exclusions.
 
 ## Reproduce the local checks
 
@@ -64,12 +64,12 @@ mkdir -p build/adapters
 dart compile exe tool/adapters/teams.dart -o build/adapters/teams-sidecar
 dart compile exe tool/adapters/googlechat.dart -o build/adapters/googlechat-sidecar
 flutter test --dart-define=CHECK_ADAPTER_BINARIES=true test/adapter_delivery_test.dart
-flutter test test/plugin_release_test.dart test/human_check_test.dart docs/audit/plugin_checks_test.dart
+flutter test test/plugin_release_test.dart test/human_check_test.dart test/plugin_checks_test.dart
 flutter test test/workspace_capabilities_test.dart test/slack_workspaces_test.dart test/discord_servers_test.dart
 flutter test test/inbox_teams_test.dart test/inbox_google_chat_test.dart test/helper_publish_test.dart
 (cd packages/uplink_plugin_kit && dart test)
-(cd relay && dart test test/market*_test.dart)
-cmp packages/uplink_plugin_kit/lib/forms.dart relay/lib/market_form.dart
+(cd services/relay && dart test test/market*_test.dart)
+cmp packages/uplink_plugin_kit/lib/forms.dart services/relay/lib/market_form.dart
 node tool/build-docs.mjs --check
 ```
 
