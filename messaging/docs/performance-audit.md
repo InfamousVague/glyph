@@ -152,7 +152,7 @@ asking, which notifications need).
 
 ## Looked at and fine
 
-Icon paths are parsed once (`lib/art/svg_path.dart`); token lookups are cached per theme; the conversation list is
+Icon paths are parsed once (`packages/uplink_icons/lib/svg_path.dart`); token lookups are cached per theme; the conversation list is
 lazy and keyed; contact-photo futures are cached; effects, ripple avatars and spinners stop by themselves; glass blur
 is in menus, popovers and call screens, not the everyday screen (and `--dart-define=GHOST_PLAIN=true` turns the kit's
 blur off: an option for the Linux build); game sensing does not run on Linux.
@@ -257,8 +257,11 @@ answer, sealed it and sent it, on the local network or through the relay, for as
 open. `lib/desk_stamp.dart`: the computer now says the mark of the answer it has, and the phone answers `same`
 while nothing changed; the spaces are still taken whole every two minutes, which is what hands the phone a space the
 computer made while it was away. The asking itself still comes every 8 and 20 seconds, and the link's ping every 20:
-each wakes the phone's radio. Telling the computer when something changes, in place of being asked, is what would
-stop that.
+each wakes the phone's radio. Since 2026-12-21 a computer whose window is hidden asks for its spaces every two
+minutes instead, and at once when it is shown again: 30 askings an hour where there were 450, counted on a test's
+clock (`test/perf_audit6_quiet_test.dart`); what that saves of a phone's battery was not measured. In a call, and while
+the phone does not answer, it asks every 8 seconds as before. Telling the computer when something changes, in place of
+being asked, is what would stop the rest.
 
 ## What a call still costs, and what would lower it
 
@@ -341,7 +344,7 @@ measurement this page does not have.
 
 ```sh
 # A relay of this branch, and a stand-in for the call relay (below).
-(cd relay && GHOST_TURN_SECRET=x GHOST_TURN_URLS=stun:10.0.2.2:34780 dart run bin/relay.dart --port 8787 --data <a new folder>)
+(cd services/relay && GHOST_TURN_SECRET=x GHOST_TURN_URLS=stun:10.0.2.2:34780 dart run bin/relay.dart --port 8787 --data <a new folder>)
 # Two emulators; on each: the build, the relay's port, and the relay's address as the app's own choice.
 flutter build apk --profile --target-platform android-arm64
 adb -s <emulator> install -r build/app/outputs/flutter-apk/app-profile.apk
