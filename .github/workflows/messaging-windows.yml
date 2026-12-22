@@ -29,7 +29,7 @@ permissions: {}
 
 jobs:
   installer:
-    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/claude/uplink-01518' && github.event_name == 'workflow_dispatch' && inputs.version == '0.15.18' && inputs.build == '335' && inputs.p2p == 'yes'
+    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/codex/uplink-01519-01a280a8' && github.event_name == 'workflow_dispatch' && inputs.version == '0.15.19' && inputs.build == '336' && inputs.p2p == 'yes'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: UplinkMessenger/Uplink
-          ref: 94abebb8ac55d72ada0c74d29a2ce98e54424e22
+          ref: a758f26afb8b90eb63e3ebbbfdb950602f31213b
           persist-credentials: false
 
       - name: Verify the exact Uplink commit and native action
@@ -57,11 +57,11 @@ jobs:
           WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "94abebb8ac55d72ada0c74d29a2ce98e54424e22"
+          test "$(git rev-parse HEAD)" = "a758f26afb8b90eb63e3ebbbfdb950602f31213b"
           test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "2af0ccfe38535e35a11668cf9c857a6c82e197d1"
           git diff --exit-code HEAD -- .github/actions/uplink-rust
           test "$WALLET_CONFIGURED" = true
-          test "$(git show HEAD:apps/uplink/pubspec.yaml | grep '^version:')" = 'version: 0.15.18+335'
+          test "$(git show HEAD:apps/uplink/pubspec.yaml | grep '^version:')" = 'version: 0.15.19+336'
           test "$SIGNING" = true
 
       # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
