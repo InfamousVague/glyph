@@ -86,8 +86,7 @@ class GlacierInput extends StatelessWidget {
 
   /// A control pinned inside the trailing edge at its own size, not an icon's: a message field's send button. The
   /// text pads clear of it by [trailingExtent], its width. Not in the React kit, whose fields put such a button
-  /// beside the input; added for Ghost.md's chat (Matt, 2026-10-17: "the send button should be nested inside the
-  /// input as well to the right"). Takes the place of [trailingIcon] when both are given.
+  /// beside the input; added for Ghost.md's chat. Takes the place of [trailingIcon] when both are given.
   final Widget? trailing;
 
   /// How wide [trailing] is, in logical pixels: the room the text keeps clear for it.
@@ -145,13 +144,12 @@ class GlacierInput extends StatelessWidget {
     var background = t.color(glass ? 'glacier-glass-regular' : 'glacier-surface');
     if (s.disabled) background = t.color('glacier-surface-sunken');
 
-    // .input / .glass; :focus; [aria-invalid] (as specific as :focus, and later); [aria-invalid]:focus; and
-    // :hover:not(:disabled):not(:focus), the most specific of them, which so wins over an invalid field's border.
+    // .input / .glass; :focus; [aria-invalid] (as specific as :focus, and later); [aria-invalid]:focus.
+    // A pointer's is the ground every control has (HoverGround, in field_core.dart).
     var border = t.color(glass ? 'glacier-glass-border' : 'glacier-border');
     if (s.focused) border = t.color('glacier-focus-ring');
     if (s.invalid) border = t.color('glacier-danger-border');
     if (s.invalid && s.focused) border = t.color('glacier-danger-solid');
-    if (s.hovered && !s.disabled && !s.focused) border = t.color('glacier-border-strong');
 
     // box-shadow is one property: the glass's inset highlight until :focus puts the ring in its place.
     var ring = none;

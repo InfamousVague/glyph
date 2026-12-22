@@ -5,7 +5,6 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/carrier.dart' show CarrierState;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/ui/account_screens.dart' show askSignOut;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, spaceKindIcon;
@@ -158,7 +157,7 @@ class _Sidebar extends StatelessWidget {
           child: Container(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1) + 1, t.space(2), t.space(1) + 1),
             decoration: BoxDecoration(
-              color: shown ? Ink.accent.withValues(alpha: 0.1) : (state.pressed ? t.color('glacier-active') : (state.hovered ? t.color('glacier-hover') : null)),
+              color: shown ? Ink.accent.withValues(alpha: 0.1) : (state.pressed ? t.color('glacier-active') : null),
               border: BorderDirectional(start: BorderSide(color: shown ? Ink.accent : const Color(0x00000000), width: 2)),
             ),
             child: Row(children: [
