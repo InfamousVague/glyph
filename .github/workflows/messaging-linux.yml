@@ -1,15 +1,4 @@
-# Uplink for Linux: the desktop app built on an Ubuntu runner (Matt, 2026-11-20: "add support on the website
-# for linux based systems and downloads"). A Mac cannot build a Linux Flutter app, so this does: by hand (Run workflow,
-# or `gh workflow run messaging-linux.yml -f version=0.10.5 -f build=116`), or by pushing a tag messaging-linux-*
-# (which runs the workflow as that commit has it, before it is on the default branch). What it makes, as one artifact:
-#   ghost-messaging_<version>_amd64.deb   for Ubuntu, Debian, Mint, Pop!_OS and the rest of the Debian family
-#   ghost-messaging-linux-x64.tar.gz      the app's folder, for any other distribution (run ./ghost-messaging)
-# messaging/tool/release-linux.mjs fetches it and puts both on gogho.st with linux.json describing them.
-#
-# THE COPY THAT IS KEPT FOR NOW. Since 2026-11-27 this build runs in the app's own repository, Satellite-im/Uplink,
-# from messaging/.github/workflows/linux.yml (the same steps without messaging/ before each path). This one is what
-# `--on glyph` on the release script starts. Change the other first, and this
-# with it for as long as it is kept.
+# Build the Flutter desktop client, native libraries and Linux packages.
 name: Uplink for Linux
 
 on:
@@ -30,54 +19,57 @@ on:
         type: boolean
         required: false
         default: false
-  push:
-    tags:
-      - 'messaging-linux-*'
 
 concurrency:
-  group: messaging-linux-${{ github.ref }}
+  group: linux-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    working-directory: messaging
-
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   package:
+    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/claude/uplink-01518' && github.event_name == 'workflow_dispatch' && inputs.version == '0.15.18' && inputs.build == '335' && inputs.p2p == 'yes'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # A tag push says no version: pubspec.yaml's.
+      VERSION: ${{ inputs.version }}
+      BUILD: ${{ inputs.build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          repository: UplinkMessenger/Uplink
+          ref: 94abebb8ac55d72ada0c74d29a2ce98e54424e22
           persist-credentials: false
 
-      - name: Validate release inputs
+      - name: Verify the exact Uplink commit and native action
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
-          BUILD: ${{ inputs.build }}
+          WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            release=$(sed -n 's/^version:[[:blank:]]*//p' pubspec.yaml)
-          else
-            release="$VERSION+$BUILD"
+          test "$(git rev-parse HEAD)" = "94abebb8ac55d72ada0c74d29a2ce98e54424e22"
+          test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "2af0ccfe38535e35a11668cf9c857a6c82e197d1"
+          git diff --exit-code HEAD -- .github/actions/uplink-rust
+          test "$WALLET_CONFIGURED" = true
+          test "$(git show HEAD:apps/uplink/pubspec.yaml | grep '^version:')" = 'version: 0.15.18+335'
+
+      - name: The version
+        run: |
+          if [ -z "$VERSION" ]; then
+            line=$(grep -E '^version:' apps/uplink/pubspec.yaml | sed 's/version: *//')
+            echo "VERSION=${line%%+*}" >> "$GITHUB_ENV"
+            echo "BUILD=${line##*+}" >> "$GITHUB_ENV"
           fi
-          if [[ ! "$release" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]]; then
-            echo 'Expected a three-part version and a numeric build number' >&2
-            exit 1
-          fi
-          printf 'VERSION=%s\nBUILD=%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
 
       # What a Flutter app for Linux builds against, and libmpv for the video player (media_kit_libs_linux). patchelf
       # points the video plugin at libghost_mpv.so in place of this runner's libmpv.so.1 (linux/CMakeLists.txt).
       - name: Build tools and libraries
         run: |
           sudo apt-get update
-          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf)
+          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf zstd)
           # Bound only downloads. Never interrupt dpkg or change the runner's system sources.
           options=()
           if ! sudo timeout -k 15s 180s apt-get -y --download-only install "${packages[@]}"; then
@@ -93,28 +85,38 @@ jobs:
           fi
           sudo apt-get "${options[@]}" install -y "${packages[@]}"
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.47.6
           channel: stable
-          cache: true
+          cache: false
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+        working-directory: apps/uplink
 
       - name: Build the app
         env:
           KLIPY_APP_KEY: ${{ secrets.KLIPY_APP_KEY }}
           POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
           WALLETCONNECT_PROJECT_ID: ${{ secrets.WALLETCONNECT_PROJECT_ID }}
-        run: >-
-          flutter build linux --release
-          "--build-name=$VERSION" "--build-number=$BUILD"
-          "--dart-define=GHOST_BUILD=$BUILD" "--dart-define=GHOST_VERSION=$VERSION"
-          "--dart-define=KLIPY_APP_KEY=$KLIPY_APP_KEY" "--dart-define=POSTHOG_KEY=$POSTHOG_KEY"
-          "--dart-define=WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID"
+          GHOST_TEAMS_CLIENT_ID: ${{ secrets.GHOST_TEAMS_CLIENT_ID }}
+          GHOST_GCHAT_CLIENT_ID: ${{ secrets.GHOST_GCHAT_CLIENT_ID }}
+          GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
+        run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
+        working-directory: apps/uplink
 
-      # The direct network's core (messaging/native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
+      - name: Build the update engine
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink-update
+          library: libuplink_update.so
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the update engine
+        run: cp native/uplink-update/target/release/libuplink_update.so apps/uplink/build/linux/x64/release/bundle/lib/libuplink_update.so
+
+      # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names: in the app's lib folder as
       # libghost_p2p.so, where the app looks for it, so in the .deb and the folder alike. Left out (p2p: no), the app
       # has no direct route and is otherwise the same. A tag push, which can say no p2p, builds it and goes on without
@@ -123,20 +125,10 @@ jobs:
         id: rust
         if: inputs.p2p != 'no'
         continue-on-error: ${{ github.event_name == 'push' }}
-        working-directory: messaging/native/p2p
+        working-directory: native/p2p
         run: |
           rustup toolchain install --no-self-update
           rustc --version
-
-      # Fetching Glyph as an action archive fails on an unrelated dangling symlink.
-      # Check the local action against the dispatched revision before executing it.
-      - name: Verify the checked-out native build action
-        if: inputs.p2p != 'no' && steps.rust.outcome == 'success'
-        working-directory: .
-        shell: bash
-        run: |
-          set -euo pipefail
-          git show "$GITHUB_SHA:.github/actions/uplink-rust/action.yml" | cmp - .github/actions/uplink-rust/action.yml
 
       - name: Build the direct network's core
         id: core
@@ -144,7 +136,7 @@ jobs:
         continue-on-error: ${{ github.event_name == 'push' }}
         uses: ./.github/actions/uplink-rust
         with:
-          crate: messaging/native/p2p
+          crate: native/p2p
           library: libghost_p2p.so
           rebuild: ${{ inputs.rebuild_native || false }}
 
@@ -153,7 +145,7 @@ jobs:
       - name: No libmpv asked for by number
         run: |
           set -e
-          BUNDLE=build/linux/x64/release/bundle
+          BUNDLE=apps/uplink/build/linux/x64/release/bundle
           test -f "$BUNDLE/lib/libghost_mpv.so"
           for f in "$BUNDLE/ghost-messaging" "$BUNDLE"/lib/*.so; do
             if patchelf --print-needed "$f" | grep -q '^libmpv'; then echo "$f asks for $(patchelf --print-needed "$f" | grep '^libmpv')"; exit 1; fi
@@ -164,25 +156,39 @@ jobs:
       - name: Put the direct network's core in the app's folder
         if: inputs.p2p != 'no' && steps.core.outcome == 'success'
         run: |
-          cp native/p2p/target/release/libghost_p2p.so build/linux/x64/release/bundle/lib/libghost_p2p.so
-          ls -la build/linux/x64/release/bundle/lib/libghost_p2p.so
+          cp native/p2p/target/release/libghost_p2p.so apps/uplink/build/linux/x64/release/bundle/lib/libghost_p2p.so
+          ls -la apps/uplink/build/linux/x64/release/bundle/lib/libghost_p2p.so
 
       - name: Package it
         run: |
           set -e
-          BUNDLE=build/linux/x64/release/bundle
+          BUNDLE=apps/uplink/build/linux/x64/release/bundle
           OUT=build/linux-packages
           rm -rf "$OUT" && mkdir -p "$OUT"
-          # The folder, for any distribution.
-          cp linux/packaging/ghost-messaging.desktop linux/packaging/ghost-messaging.png "$BUNDLE/"
-          tar -C build/linux/x64/release -czf "$OUT/ghost-messaging-linux-x64.tar.gz" --transform 's,^bundle,ghost-messaging,' bundle
+          # Flutter can copy the same library under its plain name and each SONAME.
+          # Keep all names, but let tar and dpkg store identical files just once.
+          for alias in "$BUNDLE"/lib/*.so.[0-9]*; do
+            lib=${alias%%.so.*}.so
+            if [[ -f "$lib" && -f "$alias" && ! -L "$lib" && ! -L "$alias" && ! "$lib" -ef "$alias" ]] &&
+               [[ $(stat -c %a "$lib") == "$(stat -c %a "$alias")" ]] && cmp -s "$lib" "$alias"; then
+              ln -f "$lib" "$alias"
+            fi
+          done
+          # The folder, for any distribution: deterministic entry order and timestamps with rsyncable gzip so incremental updates reuse unchanged spans.
+          cp apps/uplink/linux/packaging/ghost-messaging.desktop apps/uplink/linux/packaging/ghost-messaging.png "$BUNDLE/"
+          tar -C apps/uplink/build/linux/x64/release --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --transform 's,^bundle,ghost-messaging,' -cf - bundle | gzip -n --rsyncable > "$OUT/ghost-messaging-linux-x64.tar.gz"
+          # Check that hard links still resolve after tar renames the bundle.
+          unpacked=$(mktemp -d)
+          tar -xzf "$OUT/ghost-messaging-linux-x64.tar.gz" -C "$unpacked"
+          diff -qr --no-dereference "$BUNDLE" "$unpacked/ghost-messaging"
+          rm -rf "$unpacked"
           # The Debian package: the folder in /opt, a command, a menu entry and an icon.
           PKG=build/deb/ghost-messaging
           rm -rf build/deb && mkdir -p "$PKG/DEBIAN" "$PKG/opt" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/usr/share/icons/hicolor/512x512/apps"
-          cp -r "$BUNDLE" "$PKG/opt/ghost-messaging"
+          cp -a "$BUNDLE" "$PKG/opt/ghost-messaging"
           ln -s /opt/ghost-messaging/ghost-messaging "$PKG/usr/bin/ghost-messaging"
-          cp linux/packaging/ghost-messaging.desktop "$PKG/usr/share/applications/"
-          cp linux/packaging/ghost-messaging.png "$PKG/usr/share/icons/hicolor/512x512/apps/"
+          cp apps/uplink/linux/packaging/ghost-messaging.desktop "$PKG/usr/share/applications/"
+          cp apps/uplink/linux/packaging/ghost-messaging.png "$PKG/usr/share/icons/hicolor/512x512/apps/"
           SIZE=$(du -sk "$PKG/opt" | cut -f1)
           cat > "$PKG/DEBIAN/control" <<CONTROL
           Package: ghost-messaging
@@ -208,13 +214,30 @@ jobs:
           printf '#!/bin/sh\nset -e\nif command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi\n' > "$PKG/DEBIAN/postinst"
           cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
           chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
-          dpkg-deb --build --root-owner-group "$PKG" "$OUT/ghost-messaging_${VERSION}_amd64.deb"
+          find "$PKG" -exec touch -h -d @0 {} +
+          DEB="$OUT/ghost-messaging_${VERSION}_amd64.deb"
+          dpkg-deb --build --root-owner-group "$PKG" "$DEB"
+          # Repack data.tar.zst with rsyncable zstd so incremental updates reuse unchanged spans across releases.
+          deb_abs=$(realpath "$DEB")
+          deb_work=$(mktemp -d)
+          (
+            cd "$deb_work"
+            ar x "$deb_abs"
+            dpkg-deb --fsys-tarfile "$deb_abs" | zstd --rsyncable -T2 -15 -B4M -o data.tar.zst.new
+            mv -f data.tar.zst.new data.tar.zst
+            rm -f "$deb_abs"
+            control_member=$(ls control.tar.*)
+            ar rcD "$deb_abs" debian-binary "$control_member" data.tar.zst
+          )
+          rm -rf "$deb_work"
+          dpkg-deb --info "$DEB" >/dev/null
+          dpkg-deb --contents "$DEB" >/dev/null
           ls -la "$OUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ghost-messaging-linux
-          path: messaging/build/linux-packages/*
+          path: build/linux-packages/*
           if-no-files-found: error
 
   # It built; does it run? On the Ubuntu it was built on, whose libmpv is libmpv.so.1, and on 24.04, whose libmpv is
@@ -223,6 +246,7 @@ jobs:
   # plugin's libmpv found: the one apt installed with the package.
   try:
     needs: package
+    permissions: {}
     strategy:
       fail-fast: false
       matrix:
@@ -233,7 +257,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ghost-messaging-linux
-          path: messaging/packages
+          path: packages
 
       - name: Install it and start it
         run: |

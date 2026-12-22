@@ -12,7 +12,7 @@ dependencies:
   # The app itself: its account, circles and spaces, and the screens that change them (circle settings, roles, members
   # and bans, the chat), the same code rather than a copy, as Uplink Relay does (apps/relay/README.md).
   ghost_messaging:
-    path: ../..
+    path: ../uplink
   glacier:
     path: ../../packages/glacier
   window_manager: ^0.6.0
@@ -38,7 +38,7 @@ flutter:
   # GPU shaders (FragmentProgram): the Ion Thruster name effect (lib/ui/ion_name.dart).
   shaders:
     - shaders/ion_name.frag
-    # The nameplates' moving panels (lib/ui/name_tag_inline.dart), every effect in one.
+    # The nameplates' moving panels (lib/ui/name_tags/name_tag_inline.dart), every effect in one.
     - shaders/plates/plate.frag
     # The gift name effects (lib/ui/shader_name.dart), one each.
     - shaders/names/prism.frag
@@ -98,8 +98,25 @@ flutter:
     - assets/legacy/ghost/
     # The app's own mark, cut from its icon (tool/app_icon.py).
     - assets/art/
-    # The Orbit scene shared by signup and sign-in.
-    - assets/art/orbit/
+    # The Orbit scene of signup and sign-in (lib/ui/orbit), each picture where it is drawn (apps/admin/test/pubspec_test.dart).
+    - assets/art/orbit/cirrus.webp
+    - assets/art/orbit/crystal-lake.webp
+    - assets/art/orbit/east.webp
+    - assets/art/orbit/havens.webp
+    - assets/art/orbit/island.webp
+    - assets/art/orbit/peaks.webp
+    # The splash as the app starts, on a computer and on an iPhone paired with a phone (lib/desktop/ui/launch_splash.dart).
+    - path: assets/art/orbit/launch-cloudbank.webp
+      platforms: [macos, windows, linux, ios]
+    - path: assets/art/orbit/launch-sky.webp
+      platforms: [macos, windows, linux, ios]
+    # What stands outside the page, in the clear part of a Mac's window.
+    - path: assets/art/orbit/debris.webp
+      platforms: [macos]
+    - path: assets/art/orbit/launch-islands.webp
+      platforms: [macos]
+    - path: assets/art/orbit/shore.webp
+      platforms: [macos]
     # The app's words in each language but English, which is in the code (lib/l10n/words.dart, tool/l10n.dart).
     - assets/l10n/
     # The interface sounds, made by tool/ui_sounds.py (lib/sounds.dart).
@@ -117,7 +134,7 @@ flutter:
     - assets/cosmetics/nameplates/
     # The packs' pictures, shown as one is given (lib/ui/pack_gift.dart).
     - assets/cosmetics/packs/
-    # Every emoji with its names, keywords and skin tones, for the app's own picker (lib/emoji_data.dart; emojibase,
+    # Every emoji with its names, keywords and skin tones, for the app's own picker (lib/emoji/emoji_data.dart; emojibase,
     # MIT, assets/emoji/LICENSE-emojibase).
     - assets/emoji/emoji.tsv
   fonts:
@@ -139,7 +156,7 @@ flutter:
         - asset: assets/fonts/AtkinsonHyperlegibleNextVariable-latin.ttf
         - asset: assets/fonts/AtkinsonHyperlegibleNextVariable-latin-Italic.ttf
           style: italic
-    # The emoji sets the person chooses between (lib/emoji_sets.dart, assets/emoji/LICENSES.md).
+    # The emoji sets the person chooses between (lib/emoji/emoji_sets.dart, assets/emoji/LICENSES.md).
     - family: Ghost Emoji Noto
       fonts:
         - asset: assets/emoji/NotoColor.ttf

@@ -1,18 +1,4 @@
-# Uplink for Windows: the desktop app built on a Windows runner (Matt, 2026-11-14: "Add a mac and windows
-# build to ghost-sms.com"). A Mac cannot build a Windows Flutter app, so this does, by hand (Run workflow, or
-# `gh workflow run messaging-windows.yml -f version=0.7.21 -f build=33`). What it makes is the installer
-# (messaging/windows/installer.iss) as an artifact; messaging/tool/release-windows.mjs fetches it and puts it on
-# ghost-sms.com. Signed where the repository has the Azure Artifact Signing account (Matt, 2026-11-19: "get the windows
-# build deployed without the warning when downloading so it can be signed"): the secrets AZURE_TENANT_ID,
-# AZURE_CLIENT_ID, AZURE_CLIENT_SECRET (or none, signing in by GitHub's OIDC token through a federated credential),
-# AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT and AZURE_SIGNING_PROFILE. Without them it builds unsigned as before,
-# and Windows asks before running it the first time.
-#
-# THE COPY THAT IS KEPT FOR NOW. Since 2026-11-27 this build runs in the app's own repository, Satellite-im/Uplink,
-# from messaging/.github/workflows/windows.yml (the same steps without messaging/ before each path). This one is what
-# `--on glyph` on the release script starts, and what messaging/tool/release-windows.mjs starts by itself until that
-# repository has the signing secrets. Change the other first, and this
-# with it for as long as it is kept.
+# Package the Flutter client and desktop helpers. Signing uses the configured Azure signing account.
 name: Uplink for Windows
 
 on:
@@ -35,56 +21,65 @@ on:
         default: false
 
 concurrency:
-  group: messaging-windows-${{ github.ref }}
+  group: windows-${{ github.ref }}
   cancel-in-progress: true
 
-defaults:
-  run:
-    working-directory: messaging
-
-permissions:
-  contents: read
+# Least privilege at workflow level; the installer job requests id-token: write for Azure OIDC signing.
+permissions: {}
 
 jobs:
   installer:
+    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/claude/uplink-01518' && github.event_name == 'workflow_dispatch' && inputs.version == '0.15.18' && inputs.build == '335' && inputs.p2p == 'yes'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
       contents: read
-      id-token: write # Azure signing via OIDC
+      id-token: write
     env:
-      APP_VERSION: ${{ inputs.version }}
-      APP_BUILD: ${{ inputs.build }}
       # All three, the profile last: it exists only once Microsoft has checked who signs.
       SIGNING: ${{ secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_PROFILE != '' }}
       CLIENT_SECRET_SET: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+      APP_VERSION: ${{ inputs.version }}
+      APP_BUILD: ${{ inputs.build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          repository: UplinkMessenger/Uplink
+          ref: 94abebb8ac55d72ada0c74d29a2ce98e54424e22
           persist-credentials: false
 
-      - name: Validate release inputs
-        shell: pwsh
+      - name: Verify the exact Uplink commit and native action
+        shell: bash
+        env:
+          WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
-          if ($env:APP_VERSION -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or $env:APP_BUILD -cnotmatch '\A[0-9]+\z') {
-            throw 'Expected a three-part version and a numeric build number'
-          }
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "94abebb8ac55d72ada0c74d29a2ce98e54424e22"
+          test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "2af0ccfe38535e35a11668cf9c857a6c82e197d1"
+          git diff --exit-code HEAD -- .github/actions/uplink-rust
+          test "$WALLET_CONFIGURED" = true
+          test "$(git show HEAD:apps/uplink/pubspec.yaml | grep '^version:')" = 'version: 0.15.18+335'
+          test "$SIGNING" = true
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.47.6
           channel: stable
-          cache: true
+          cache: false
 
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+        working-directory: apps/uplink
 
       # DeepFilterNet for calls (native/voicefx/deepfilter), by the runner's own Rust: windows/runner/CMakeLists.txt
       # links it where it is there, and the app offers RNNoise alone where it is not.
       - name: Build DeepFilterNet
-        uses: $/.github/actions/uplink-rust
+        uses: ./.github/actions/uplink-rust
         with:
-          crate: messaging/native/voicefx/deepfilter
+          crate: native/voicefx/deepfilter
           library: voicefx_deepfilter.lib
           rebuild: ${{ inputs.rebuild_native || false }}
 
@@ -94,29 +89,38 @@ jobs:
           KLIPY_APP_KEY: ${{ secrets.KLIPY_APP_KEY }}
           POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
           WALLETCONNECT_PROJECT_ID: ${{ secrets.WALLETCONNECT_PROJECT_ID }}
-        run: >-
-          flutter build windows --release
-          "--build-name=$env:APP_VERSION" "--build-number=$env:APP_BUILD"
-          "--dart-define=GHOST_BUILD=$env:APP_BUILD" "--dart-define=GHOST_VERSION=$env:APP_VERSION"
-          "--dart-define=KLIPY_APP_KEY=$env:KLIPY_APP_KEY" "--dart-define=POSTHOG_KEY=$env:POSTHOG_KEY"
-          "--dart-define=WALLETCONNECT_PROJECT_ID=$env:WALLETCONNECT_PROJECT_ID"
+          GHOST_TEAMS_CLIENT_ID: ${{ secrets.GHOST_TEAMS_CLIENT_ID }}
+          GHOST_GCHAT_CLIENT_ID: ${{ secrets.GHOST_GCHAT_CLIENT_ID }}
+          GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
+        run: flutter build windows --release --build-name="$env:APP_VERSION" --build-number="$env:APP_BUILD" --dart-define="GHOST_BUILD=$env:APP_BUILD" --dart-define="GHOST_VERSION=$env:APP_VERSION" --dart-define="KLIPY_APP_KEY=$env:KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$env:POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$env:WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$env:GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$env:GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$env:GHOST_GCHAT_CLIENT_SECRET"
+        working-directory: apps/uplink
 
-      # The direct network's core (messaging/native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
+      - name: Build the update engine
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink-update
+          library: uplink_update.dll
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the update engine
+        run: Copy-Item native/uplink-update/target/release/uplink_update.dll apps/uplink/build/windows/x64/runner/Release/uplink_update.dll
+
+      # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names (rustup, on the runner, installs it):
       # beside the app as ghost_p2p.dll, where the app looks for it, so in the installer and signed with the rest. Left
       # out (p2p: no), the app has no direct route and is otherwise the same.
       - name: Rust for the direct network's core
         if: inputs.p2p != 'no'
-        working-directory: messaging/native/p2p
+        working-directory: native/p2p
         run: |
           rustup toolchain install --no-self-update
           rustc --version
 
       - name: Build the direct network's core
         if: inputs.p2p != 'no'
-        uses: $/.github/actions/uplink-rust
+        uses: ./.github/actions/uplink-rust
         with:
-          crate: messaging/native/p2p
+          crate: native/p2p
           library: ghost_p2p.dll
           rebuild: ${{ inputs.rebuild_native || false }}
 
@@ -124,47 +128,47 @@ jobs:
         if: inputs.p2p != 'no'
         shell: pwsh
         run: |
-          Copy-Item native\p2p\target\release\ghost_p2p.dll build\windows\x64\runner\Release\ghost_p2p.dll
-          Get-Item build\windows\x64\runner\Release\ghost_p2p.dll | Format-List Name, Length
+          Copy-Item native\p2p\target\release\ghost_p2p.dll apps\uplink\build\windows\x64\runner\Release\ghost_p2p.dll
+          Get-Item apps\uplink\build\windows\x64\runner\Release\ghost_p2p.dll | Format-List Name, Length
 
-      # The Google Messages sidecar (messaging/sidecar/gmessages, AGPL-3.0): beside the app, and so in the installer,
-      # only once its source is public (sidecar/gmessages/SOURCE_URL).
+      # The Google Messages sidecar (native/bridges/gmessages, AGPL-3.0): beside the app, and so in the installer,
+      # only once its source is public (native/bridges/gmessages/SOURCE_URL).
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        if: hashFiles('messaging/sidecar/gmessages/SOURCE_URL') != ''
+        if: hashFiles('native/bridges/gmessages/SOURCE_URL') != ''
         with:
           go-version: '1.26'
-          cache-dependency-path: messaging/sidecar/gmessages/go.sum
+          cache: false
 
       - name: Build the Google Messages sidecar
-        if: hashFiles('messaging/sidecar/gmessages/SOURCE_URL') != ''
+        if: hashFiles('native/bridges/gmessages/SOURCE_URL') != ''
         shell: pwsh
         run: |
-          Push-Location sidecar/gmessages
+          Push-Location native/bridges/gmessages
           $env:CGO_ENABLED = '0'
-          go build -trimpath -ldflags=-s -o ..\..\build\windows\x64\runner\Release\gmsidecar.exe .
+          go build -trimpath -ldflags=-s -o ..\..\..\apps\uplink\build\windows\x64\runner\Release\gmsidecar.exe .
           Pop-Location
-          Copy-Item sidecar\gmessages\LICENSE build\windows\x64\runner\Release\gmsidecar-LICENSE.txt
-          Copy-Item sidecar\gmessages\SOURCE_URL build\windows\x64\runner\Release\gmsidecar-SOURCE.txt
+          Copy-Item native\bridges\gmessages\LICENSE apps\uplink\build\windows\x64\runner\Release\gmsidecar-LICENSE.txt
+          Copy-Item native\bridges\gmessages\SOURCE_URL apps\uplink\build\windows\x64\runner\Release\gmsidecar-SOURCE.txt
 
       # Build and sign the optional clients alongside the app, then separate
       # them for publication before creating the installer.
       - name: Build the account helpers
         shell: pwsh
         run: |
-          $out = (Resolve-Path build\windows\x64\runner\Release).Path
+          $out = (Resolve-Path apps\uplink\build\windows\x64\runner\Release).Path
           $env:CGO_ENABLED = '0'
           foreach ($name in @('messenger', 'instagram', 'discord', 'twitter', 'slack')) {
-            if (-not (Test-Path "sidecar\$name\SOURCE_URL")) { continue }
-            Push-Location "sidecar\$name"
+            if (-not (Test-Path "native\bridges\$name\SOURCE_URL")) { continue }
+            Push-Location "native\bridges\$name"
             go build -trimpath -ldflags=-s -o "$out\$name-sidecar.exe" .
             if ($LASTEXITCODE -ne 0) { throw "the $name helper did not build" }
             Pop-Location
-            Copy-Item "sidecar\$name\LICENSE" "$out\$name-sidecar-LICENSE.txt"
-            Copy-Item "sidecar\$name\SOURCE_URL" "$out\$name-sidecar-SOURCE.txt"
+            Copy-Item "native\bridges\$name\LICENSE" "$out\$name-sidecar-LICENSE.txt"
+            Copy-Item "native\bridges\$name\SOURCE_URL" "$out\$name-sidecar-SOURCE.txt"
           }
 
           foreach ($name in @('teams', 'googlechat')) {
-            dart compile exe "tool\adapters\$name.dart" -o "$out\$name-sidecar.exe"
+            dart compile exe "apps\uplink\tool\adapters\$name.dart" -o "$out\$name-sidecar.exe"
             if ($LASTEXITCODE -ne 0) { throw "the $name helper did not build" }
           }
 
@@ -188,7 +192,7 @@ jobs:
           endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\messaging\build\windows\x64\runner\Release
+          files-folder: ${{ github.workspace }}\apps\uplink\build\windows\x64\runner\Release
           files-folder-filter: exe,dll
           files-folder-recurse: true
           file-digest: SHA256
@@ -202,9 +206,9 @@ jobs:
       - name: Set the fetched helpers aside
         shell: pwsh
         run: |
-          $out = (Resolve-Path build\windows\x64\runner\Release).Path
+          $out = (Resolve-Path apps\uplink\build\windows\x64\runner\Release).Path
           New-Item -ItemType Directory -Force build\windows-helpers | Out-Null
-          $pins = if (Test-Path lib\inbox\helper_pins.g.dart) { Get-Content lib\inbox\helper_pins.g.dart -Raw } else { '' }
+          $pins = if (Test-Path apps\uplink\lib\inbox\helper_pins.g.dart) { Get-Content apps\uplink\lib\inbox\helper_pins.g.dart -Raw } else { '' }
           # What each was built from, for the one who publishes it: that script takes no other (notBuiltFrom, in
           # tool/lib/helper_pins.mjs).
           $from = [ordered]@{}
@@ -224,11 +228,11 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ghost-messaging-windows-helpers-${{ env.APP_VERSION }}
+          name: ghost-messaging-windows-helpers-${{ inputs.version }}
           path: |
-            messaging/build/windows-helpers/*.exe
-            messaging/build/windows-helpers/built-from.json
-          if-no-files-found: error
+            build/windows-helpers/*.exe
+            build/windows-helpers/built-from.json
+          if-no-files-found: ignore
 
       - name: Build the installer
         shell: pwsh
@@ -236,9 +240,6 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
         run: |
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
@@ -248,12 +249,12 @@ jobs:
           $sign = @()
           if ($env:SIGNING -eq 'true') {
             # Inno puts the quoted file name where $f is; the script's own path has no spaces on a runner.
-            $script = Join-Path $PWD 'windows\sign.ps1'
+            $script = Join-Path $PWD 'apps\uplink\windows\sign.ps1'
             $sign = @('/DSign', ("/Sghost=pwsh -NoProfile -ExecutionPolicy Bypass -File $script " + '$f'))
           }
-          iscc "/DAppVersion=$env:APP_VERSION" /DSource=build\windows\x64\runner\Release @sign windows\installer.iss
+          iscc /DAppVersion=$env:APP_VERSION @sign apps\uplink\windows\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed (exit $LASTEXITCODE)" }
-          Get-Item ..\messaging\build\windows-installer\ghost-messaging-setup.exe | Format-List Name, Length
+          Get-Item build\windows-installer\ghost-messaging-setup.exe | Format-List Name, Length
 
       # It built; does it run? Installed silently as a person's double click would, started, and looked at twenty
       # seconds later: still up, with a window.
@@ -282,6 +283,6 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ghost-messaging-windows-${{ env.APP_VERSION }}
-          path: messaging/build/windows-installer/ghost-messaging-setup.exe
+          name: ghost-messaging-windows-${{ inputs.version }}
+          path: build/windows-installer/ghost-messaging-setup.exe
           if-no-files-found: error

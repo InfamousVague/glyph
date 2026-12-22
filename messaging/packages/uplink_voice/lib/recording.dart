@@ -66,8 +66,7 @@ class Recording {
 
 /// How loud each voice is as it is recorded, a tenth of a second at a time: read from the files the native half
 /// writes (48 kHz mono 16-bit, kept in step by the clock), so the recording's panel can draw each track's waveform as
-/// it grows (lib/ui/recording_float.dart; Matt, 2026-11-20: "show the different audio tracks being recorded and the
-/// sound waves from each audio track").
+/// it grows (lib/ui/recording_float.dart).
 class RecordingMeter extends ChangeNotifier {
   /// Samples in one step of the waveform: a tenth of a second.
   static const step = 4800;
@@ -78,6 +77,9 @@ class RecordingMeter extends ChangeNotifier {
   /// Samples in what a meter shows as "now": a twentieth of a second, so a meter moves as the voice does.
   static const window = 2400;
 
+  /// The most of a voice's file read at once, in bytes: ten seconds of it, a hundred whole steps. An hour is 346 MB.
+  static const piece = step * 2 * 100;
+
   /// At or over this a sample is at the top of what the file holds: the voice is clipping.
   static const clipAt = 0.985;
 
@@ -87,8 +89,7 @@ class RecordingMeter extends ChangeNotifier {
   /// How many bytes of each voice's file have gone into [levels] already.
   final Map<String, int> _read = {};
 
-  /// Each voice now (Matt, 2026-11-20: "show audio tracks being recorded in real time with meters and whatnot as well
-  /// as voice level changing"): the loudest sample and the average power (RMS) of the newest twentieth of a second
+  /// Each voice now: the loudest sample and the average power (RMS) of the newest twentieth of a second
   /// written, both 0 to 1 as the file holds them, before any fader. Zero for a voice that has stopped being written.
   final Map<String, ({double peak, double rms})> now = {};
 
@@ -98,8 +99,38 @@ class RecordingMeter extends ChangeNotifier {
   /// Voices that have clipped since the lamp was last cleared ([clearClip]).
   final Set<String> clipped = {};
 
+  /// Each voice's file, held open from one look to the next: looked for and opened twenty times a second it was half of
+  /// what a look costs. Let go of by [clear], which is called before the files are mixed or deleted (Windows deletes
+  /// none that is open).
+  final Map<String, ({String path, RandomAccessFile file})> _open = {};
+
+  /// [key]'s file at [path], opened the first time it is there; null until then.
+  RandomAccessFile? _fileOf(String key, String path) {
+    final had = _open[key];
+    if (had != null && had.path == path) return had.file;
+    had?.file.closeSync();
+    _open.remove(key);
+    final f = File(path);
+    if (!f.existsSync()) return null;
+    return (_open[key] = (path: path, file: f.openSync())).file;
+  }
+
+  void _close() {
+    for (final had in _open.values) {
+      had.file.closeSync();
+    }
+    _open.clear();
+  }
+
+  @override
+  void dispose() {
+    _close();
+    super.dispose();
+  }
+
   /// Forgets everything read, for a new recording or after one stops.
   void clear() {
+    _close();
     levels.clear();
     _read.clear();
     now.clear();
@@ -120,60 +151,62 @@ class RecordingMeter extends ChangeNotifier {
   void read(Map<String, String> files) {
     var any = false;
     for (final e in files.entries) {
-      final f = File(e.value);
-      if (!f.existsSync()) continue;
-      final length = f.lengthSync();
+      final raf = _fileOf(e.key, e.value);
+      if (raf == null) continue;
+      final length = raf.lengthSync();
       final from = _read[e.key] ?? 0;
       final grew = length != (_length[e.key] ?? -1);
       _length[e.key] = length;
-      RandomAccessFile? raf;
-      try {
-        // Now: the newest window, or silence where nothing has been written since the last look.
-        final was = now[e.key];
-        if (grew && length >= 2) {
-          raf = f.openSync();
-          // Two bytes a sample; `& ~1` keeps the read on a whole sample where the file ends mid-write.
-          final take = (length < window * 2 ? length : window * 2) & ~1;
-          raf.setPositionSync((length - take) & ~1);
-          final d = ByteData.sublistView(raf.readSync(take));
-          var peak = 0;
-          var sum = 0.0;
-          final n = d.lengthInBytes ~/ 2;
-          for (var i = 0; i < n; i++) {
-            final v = d.getInt16(i * 2, Endian.little);
-            final a = v.abs();
-            if (a > peak) peak = a;
-            sum += v * v;
-          }
-          final level = (peak: peak / 32768, rms: n == 0 ? 0.0 : math.sqrt(sum / n) / 32768);
-          now[e.key] = level;
-          if (level.peak >= clipAt && clipped.add(e.key)) any = true;
-          if (was != level) any = true;
-        } else if (was != null && (was.peak != 0 || was.rms != 0)) {
-          now[e.key] = (peak: 0, rms: 0);
-          any = true;
+      // Now: the newest window, or silence where nothing has been written since the last look.
+      final was = now[e.key];
+      if (grew && length >= 2) {
+        // Two bytes a sample; `& ~1` keeps the read on a whole sample where the file ends mid-write.
+        final take = (length < window * 2 ? length : window * 2) & ~1;
+        raf.setPositionSync((length - take) & ~1);
+        final d = ByteData.sublistView(raf.readSync(take));
+        var peak = 0;
+        var sum = 0.0;
+        final n = d.lengthInBytes ~/ 2;
+        for (var i = 0; i < n; i++) {
+          final v = d.getInt16(i * 2, Endian.little);
+          final a = v.abs();
+          if (a > peak) peak = a;
+          sum += v * v;
         }
-        // Whole steps only: what is past the last whole one is read next time.
-        final whole = ((length - from) ~/ (step * 2)) * step * 2;
-        if (whole <= 0) continue;
-        raf ??= f.openSync();
-        raf.setPositionSync(from);
-        final bytes = raf.readSync(whole);
-        final d = ByteData.sublistView(bytes);
-        final out = levels.putIfAbsent(e.key, () => <double>[]);
-        for (var at = 0; at + step * 2 <= bytes.length; at += step * 2) {
+        final level = (peak: peak / 32768, rms: n == 0 ? 0.0 : math.sqrt(sum / n) / 32768);
+        now[e.key] = level;
+        if (level.peak >= clipAt && clipped.add(e.key)) any = true;
+        if (was != level) any = true;
+      } else if (was != null && (was.peak != 0 || was.rms != 0)) {
+        now[e.key] = (peak: 0, rms: 0);
+        any = true;
+      }
+      // Whole steps only: what is past the last whole one is read next time.
+      final whole = ((length - from) ~/ (step * 2)) * step * 2;
+      if (whole <= 0) continue;
+      raf.setPositionSync(from);
+      final out = levels.putIfAbsent(e.key, () => <double>[]);
+      // In pieces, all read into the same bytes, but all of it now: the timeline works a step of the mix out once, as
+      // soon as anyone has it.
+      final bytes = Uint8List(math.min(piece, whole)), d = ByteData.sublistView(bytes);
+      var got = 0, n = 0;
+      while (got < whole && (n = raf.readIntoSync(bytes, 0, math.min(piece, whole - got))) > 0) {
+        for (var at = 0; at + step * 2 <= n; at += step * 2) {
           var peak = 0;
-          for (var i = at; i < at + step * 2; i += 2) {
-            final v = d.getInt16(i, Endian.little).abs();
-            if (v > peak) peak = v;
+          // The time someone missed is silence, half an hour of it when they are first heard, and that is known eight
+          // bytes at a time.
+          if (Int64List.sublistView(bytes, at, at + step * 2).any((v) => v != 0)) {
+            for (var i = at; i < at + step * 2; i += 2) {
+              final v = d.getInt16(i, Endian.little).abs();
+              if (v > peak) peak = v;
+            }
           }
           out.add(peak / 32768);
         }
-        _read[e.key] = from + bytes.length;
-        any = true;
-      } finally {
-        raf?.closeSync();
+        got += n;
       }
+      _read[e.key] = from + got;
+      any = true;
     }
     if (any) notifyListeners();
   }
@@ -216,7 +249,7 @@ class RecordingMeter extends ChangeNotifier {
 /// as recorded, up to [RecordingMix.most]).
 typedef GainPoint = ({int sample, double gain});
 
-/// The recording's mixer (Matt, 2026-11-20: "voice level changing and more"): how loud each voice is in the track of
+/// The recording's mixer: how loud each voice is in the track of
 /// everyone mixed, its fader, and whether it is muted or soloed there. Moved while recording, the mix follows as it
 /// was moved: each change is kept with the moment it was made and played back into the mix when the recording stops
 /// ([mixPcm]). Each person's own track is left as it was recorded, so the recording can always be mixed again.
