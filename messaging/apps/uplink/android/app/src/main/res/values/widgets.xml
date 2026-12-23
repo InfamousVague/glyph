@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_brief_name">TL;DR</string>
+    <string name="widget_brief_about">Catch up on unread conversations.</string>
+    <string name="widget_unread_name">Unread chats</string>
+    <string name="widget_unread_about">See your unread chats by type.</string>
+    <string name="widget_people_name">Favorites</string>
+    <string name="widget_people_about">Open pinned people and favorite chats.</string>
+    <string name="widget_replies_name">Needs a reply</string>
+    <string name="widget_replies_about">Find questions waiting for an answer.</string>
+    <string name="widget_mentions_name">Buried mentions</string>
+    <string name="widget_mentions_about">Jump to the message that mentioned you.</string>
+    <string name="widget_drafts_name">Continue a draft</string>
+    <string name="widget_drafts_about">Return to unfinished messages.</string>
+    <string name="widget_space_name">Pinned space</string>
+    <string name="widget_space_about">Follow a space and its unread messages.</string>
+    <string name="widget_lounge_name">Live lounge</string>
+    <string name="widget_lounge_about">See who is in voice and open the room.</string>
+    <string name="widget_rewind_name">Call rewind</string>
+    <string name="widget_rewind_about">Revisit a moment in a saved call.</string>
+    <string name="widget_changes_name">Plan changes</string>
+    <string name="widget_changes_about">See confirmed changes in followed topics.</string>
+    <string name="widget_next_name">Up next</string>
+    <string name="widget_next_about">Track upcoming plans and scheduled messages.</string>
+    <string name="widget_followups_name">Follow-ups</string>
+    <string name="widget_followups_about">Keep reminders from conversations in sight.</string>
+    <string name="widget_networks_name">Network shortcuts</string>
+    <string name="widget_networks_about">Jump to a connected inbox.</string>
+    <string name="widget_chats_name">Recent chats</string>
+    <string name="widget_chats_about">Reopen conversations across messaging apps.</string>
+    <string name="widget_map_name">Chat map</string>
+    <string name="widget_map_about">See recent activity and where you left off.</string>
+</resources>

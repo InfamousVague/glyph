@@ -298,14 +298,14 @@ packages:
   ghost_messaging:
     dependency: "direct main"
     description:
-      path: "../.."
+      path: "../uplink"
       relative: true
     source: path
-    version: "0.15.13+330"
+    version: "0.15.22+339"
   ghost_relay:
     dependency: transitive
     description:
-      path: "../../relay"
+      path: "../../services/relay"
       relative: true
     source: path
     version: "0.1.0"
