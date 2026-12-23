@@ -138,8 +138,7 @@ abstract class VoiceMedia {
   Future<void> setVideo(bool on);
 
   /// How loud [id] is played on this device, 0 to 2 (1 as they send it), and whether they are silenced for this
-  /// device alone (Matt, 2026-11-15: "press and hold on a user to habe options like muting changing volume levels for
-  /// that user").
+  /// device alone.
   void setPeerVolume(String id, double volume);
   void setPeerMuted(String id, bool muted);
   VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate});
@@ -149,6 +148,13 @@ abstract class VoiceMedia {
 abstract class LinkedMedia {
   /// true: through. false: not through yet, or lost and trying by itself. null: no connection, or one that failed.
   bool? linkUp(String id);
+}
+
+/// Media that asks each connection how loud its person is, and need not where they send only silence: their microphone
+/// is off. lib/voice/rtc.dart's is one; a test's may be.
+abstract class QuietMedia {
+  /// Says whether [id] sends only silence. Asked at every reading, so nothing is kept here for an unmuting to change.
+  set quiet(bool Function(String id) says);
 }
 
 /// Media that can play each person at a gain for where they stand in an open space, under their own volume

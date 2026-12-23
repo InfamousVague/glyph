@@ -7,7 +7,7 @@ import 'package:ghost_messaging/ui/common.dart' show PaneRoot, toast;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:glacier/glacier.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 
 import 'admin_kit.dart';
 import 'blueprint.dart' show adminUplink;
@@ -74,7 +74,7 @@ class PaneBody extends StatelessWidget {
 }
 
 /// Who may post in a space: everyone, members with newcomers only commenting under posts (a feed's), or only those
-/// given a role, newcomers reading along. As the SDK's dashboard set it (uplink-sdk/web/src/admin.ts setWho): by the
+/// given a role, newcomers reading along. As the SDK's dashboard set it (sdk/web/src/admin.ts setWho): by the
 /// role newcomers join as.
 enum WhoPosts { all, comment, some }
 

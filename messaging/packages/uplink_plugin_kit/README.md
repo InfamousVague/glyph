@@ -24,8 +24,8 @@ dart run bin/uplink_plugin.dart init stagecues stagecues.json --template=sounds
 dart run bin/uplink_plugin.dart init listeningroom listeningroom.json --template=music
 ```
 
-- [Stage cues](https://github.com/UplinkMessenger/Uplink/blob/main/plugins/examples/stagecues.uplinkplugin) adds a soundboard. Use `SoundPad.stock('Welcome', 'tada')` or `SoundPad.pcm('Cue', samples)`. Supply unsigned 8-bit mono samples at 16 kHz, up to ten seconds total and 16 pads. The file limit is 256 KiB. Pressing a pad sends its package hash and pad number over the call. A listener needs the exact file enabled. Local mute, deafen, speaker roles and rate limits still apply.
-- [Listening room](https://github.com/UplinkMessenger/Uplink/blob/main/plugins/examples/listeningroom.uplinkplugin) adds a Spotify queue. `MusicPanel.spotify()` requests `call.music`. Opt in to `call.dj` with `host: true`. Use `MusicData.title`, `artist`, `playing`, `waiting` and `live` in expressions. A `ToolAction.enqueue` button takes a Spotify track link or URI. The host displays the target, checks who may speak and controls the player. Desktop audio sharing requires an explicit confirmation on a supported computer. A plugin cannot access credentials, raw audio or the microphone, choose an arbitrary URL or start playback by itself.
+- [Stage cues](https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugins/examples/stagecues.uplinkplugin) adds a soundboard. Use `SoundPad.stock('Welcome', 'tada')` or `SoundPad.pcm('Cue', samples)`. Supply unsigned 8-bit mono samples at 16 kHz, up to ten seconds total and 16 pads. The file limit is 256 KiB. Pressing a pad sends its package hash and pad number over the call. A listener needs the exact file enabled. Local mute, deafen, speaker roles and rate limits still apply.
+- [Listening room](https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugins/examples/listeningroom.uplinkplugin) adds a Spotify queue. `MusicPanel.spotify()` requests `call.music`. Opt in to `call.dj` with `host: true`. Use `MusicData.title`, `artist`, `playing`, `waiting` and `live` in expressions. A `ToolAction.enqueue` button takes a Spotify track link or URI. The host displays the target, checks who may speak and controls the player. Desktop audio sharing requires an explicit confirmation on a supported computer. A plugin cannot access credentials, raw audio or the microphone, choose an arbitrary URL or start playback by itself.
 
 Media tools use `ui.tool` with `call.controls` and optionally `space.header`. Test privately in **Try it** with local sounds and a simulated queue. To test live, have each participant enable the file. In **Circle settings → Plugins**, an administrator also approves the exact digest for that circle. Approve the new digest after an update. Soundboards can also run in standalone calls. Music requires a circle. The native Soundboard and Spotify plugins can remain off.
 
@@ -67,8 +67,24 @@ An expression compiles to a list of at most 64 instructions. A scalar pushes its
 | `contains starts eq gt lt and or not` | boolean |
 | `if` | the selected result |
 
-The [validator](lib/manifest.dart) checks permissions, type safety and bounds. [ToolSession](lib/tool.dart) exercises an isolated page in a unit test. [PluginProgram](lib/program.dart) is the same interpreter Uplink uses. The Marketplace relay accepts a stable envelope, and reviewing and installing clients check module semantics. Keep the app's [examples](https://github.com/UplinkMessenger/uplink-plugins/tree/main/examples) and the [author guide](https://uplinkmessenger.com/docs/build-a-plugin/) handy.
+The [validator](lib/manifest.dart) checks permissions, type safety and bounds. [ToolSession](lib/tool.dart) exercises an isolated page in a unit test. [PluginProgram](lib/program.dart) is the same interpreter Uplink uses. The Marketplace relay accepts a stable envelope, and reviewing and installing clients check module semantics. Keep the app's [examples](https://github.com/UplinkMessenger/plugins/tree/main/examples) and the [author guide](https://uplinkmessenger.com/docs/build-a-plugin/) handy.
 
 MIT licence.
 
 Run `dart run bin/uplink_plugin.dart --help` for validation and packaging commands.
+
+## MCP image providers
+
+```dart
+const builder = McpImagesBuilder(
+  domain: 'example.org',
+  endpoint: 'https://images.example.org/mcp',
+  tool: 'generate_image',
+  statusTools: ['get_task_status'],
+);
+final pack = builder.check(metadata, appVersion: '0.15.19', submission: true);
+```
+
+The builder emits one `rules.mcp` module and only the `mcp.images` permission. The package ID identifies the service. Use a public HTTPS endpoint under the declared domain. For OAuth include an HTTPS issuer on that domain and a registered public client ID for the host (`clientId`) or Codex (`codexClient`). A token-only connection needs neither. An optional `cover` is a base64 PNG up to 150 KB with sides from 64 to 1600 pixels.
+
+The host controls the inputs, tool allowlist, connection, preview and draft. The package receives no credentials, messages or tool results. No commands, links, executable scripts, headers, secrets or callbacks are accepted. A reviewer must verify the domain, service ownership, tool behavior and sign-in details. Development previews cannot authorize a generation.

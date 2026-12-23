@@ -1,29 +1,29 @@
 <div align="center">
-<a href="https://github.com/UplinkMessenger/Uplink/actions/runs/50665144803">
+<a href="https://uplinkmessenger.com/tests/">
   <picture>
-    <source media="(max-width: 650px)" srcset=".github/readme/uplink-mobile.webp">
-    <img width="100%" src=".github/readme/uplink.webp" alt="Uplink — Talk freely with the people you love. E2E results from 20 Dec 2026 across 20 relays. 131 cases passed and 21 Files cases were deferred.">
+    <source media="(max-width: 650px)" srcset="https://raw.githubusercontent.com/UplinkMessenger/Uplink/readme-status/uplink-mobile.svg">
+    <img width="100%" src="https://raw.githubusercontent.com/UplinkMessenger/Uplink/readme-status/uplink.svg" alt="Uplink — Talk freely with the people you love. Open the latest end-to-end test results by suite.">
   </picture>
 </a>
 
 ## CI status
 
-[![Uplink](https://github.com/UplinkMessenger/Uplink/actions/workflows/pr-ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/Uplink/actions/workflows/pr-ci.yml?query=branch%3Amain) &nbsp; [![Live relays](https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml?query=branch%3Amain)
+[![Uplink](https://uplinkmessenger.com/ci-badges/uplink.svg)](https://github.com/UplinkMessenger/Uplink/actions/workflows/pr-ci.yml?query=branch%3Amain) &nbsp; [![Live relays](https://uplinkmessenger.com/ci-badges/live-relays.svg)](https://github.com/UplinkMessenger/Uplink/actions/workflows/live-relays.yml?query=branch%3Amain)
 
 <details>
 <summary>18 more workflows and test details</summary>
 
-[CI guide](docs/CI.md) · [All E2E cases](tool/ci/live_cases.json) · [Live run](https://github.com/UplinkMessenger/Uplink/actions/runs/50665144803)
+[CI guide](docs/CI.md) · [All E2E cases](tool/ci/live_cases.json) · [Live results](https://uplinkmessenger.com/tests/)
 
-[![Docs](https://github.com/UplinkMessenger/uplink-docs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-docs/actions/workflows/ci.yml?query=branch%3Amain) [![Keys extension](https://github.com/UplinkMessenger/uplink-keys-extension/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-keys-extension/actions/workflows/check.yml?query=branch%3Amain)
+[![Docs](https://uplinkmessenger.com/ci-badges/docs.svg)](https://github.com/UplinkMessenger/docs/actions/workflows/ci.yml?query=branch%3Amain) [![Keys extension](https://uplinkmessenger.com/ci-badges/keys-extension.svg)](https://github.com/UplinkMessenger/keys-extension/actions/workflows/check.yml?query=branch%3Amain)
 
-[![SDK](https://github.com/UplinkMessenger/uplink-sdk/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-sdk/actions/workflows/test.yml?query=branch%3Amain) [![Unity](https://github.com/UplinkMessenger/uplink-unity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-unity/actions/workflows/ci.yml?query=branch%3Amain) [![Unreal](https://github.com/UplinkMessenger/uplink-unreal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-unreal/actions/workflows/ci.yml?query=branch%3Amain)
+[![SDK](https://uplinkmessenger.com/ci-badges/sdk.svg)](https://github.com/UplinkMessenger/sdk/actions/workflows/test.yml?query=branch%3Amain) [![Unity](https://uplinkmessenger.com/ci-badges/unity.svg)](https://github.com/UplinkMessenger/unity/actions/workflows/ci.yml?query=branch%3Amain) [![Unreal](https://uplinkmessenger.com/ci-badges/unreal.svg)](https://github.com/UplinkMessenger/unreal/actions/workflows/ci.yml?query=branch%3Amain)
 
-[![Relay](https://github.com/UplinkMessenger/uplink-relay/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-relay/actions/workflows/tests.yml?query=branch%3Amain) [![P2P](https://github.com/UplinkMessenger/uplink-p2p/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-p2p/actions/workflows/test.yml?query=branch%3Amain) [![Routes](https://github.com/UplinkMessenger/uplink-routes/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-routes/actions/workflows/test.yml?query=branch%3Amain) [![Crypto](https://github.com/UplinkMessenger/uplink-crypto/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-crypto/actions/workflows/test.yml?query=branch%3Amain) [![Bridges](https://github.com/UplinkMessenger/uplink-bridges/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-bridges/actions/workflows/check.yml?query=branch%3Amain)
+[![Relay](https://uplinkmessenger.com/ci-badges/relay.svg)](https://github.com/UplinkMessenger/relay/actions/workflows/tests.yml?query=branch%3Amain) [![P2P](https://uplinkmessenger.com/ci-badges/p2p.svg)](https://github.com/UplinkMessenger/p2p/actions/workflows/test.yml?query=branch%3Amain) [![Routes](https://uplinkmessenger.com/ci-badges/routes.svg)](https://github.com/UplinkMessenger/routes/actions/workflows/test.yml?query=branch%3Amain) [![Crypto](https://uplinkmessenger.com/ci-badges/crypto.svg)](https://github.com/UplinkMessenger/crypto/actions/workflows/test.yml?query=branch%3Amain) [![Bridges](https://uplinkmessenger.com/ci-badges/bridges.svg)](https://github.com/UplinkMessenger/bridges/actions/workflows/check.yml?query=branch%3Amain)
 
-[![Glacier](https://github.com/UplinkMessenger/glacier-flutter/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/glacier-flutter/actions/workflows/test.yml?query=branch%3Amain) [![Icons](https://github.com/UplinkMessenger/uplink-icons/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-icons/actions/workflows/test.yml?query=branch%3Amain) [![Notes](https://github.com/UplinkMessenger/uplink-notes/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-notes/actions/workflows/test.yml?query=branch%3Amain) [![Voice](https://github.com/UplinkMessenger/uplink-voice/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-voice/actions/workflows/test.yml?query=branch%3Amain) [![Voice FX](https://github.com/UplinkMessenger/uplink-voicefx/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-voicefx/actions/workflows/test.yml?query=branch%3Amain)
+[![Glacier](https://uplinkmessenger.com/ci-badges/glacier-flutter.svg)](https://github.com/UplinkMessenger/glacier-flutter/actions/workflows/test.yml?query=branch%3Amain) [![Icons](https://uplinkmessenger.com/ci-badges/icons.svg)](https://github.com/UplinkMessenger/icons/actions/workflows/test.yml?query=branch%3Amain) [![Notes](https://uplinkmessenger.com/ci-badges/notes.svg)](https://github.com/UplinkMessenger/notes/actions/workflows/test.yml?query=branch%3Amain) [![Voice](https://uplinkmessenger.com/ci-badges/voice.svg)](https://github.com/UplinkMessenger/voice/actions/workflows/test.yml?query=branch%3Amain) [![Voice FX](https://uplinkmessenger.com/ci-badges/voicefx.svg)](https://github.com/UplinkMessenger/voicefx/actions/workflows/test.yml?query=branch%3Amain)
 
-[![Plugin kit](https://github.com/UplinkMessenger/uplink-plugin-kit/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-plugin-kit/actions/workflows/test.yml?query=branch%3Amain) [![Plugin examples](https://github.com/UplinkMessenger/uplink-plugins/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/uplink-plugins/actions/workflows/ci.yml?query=branch%3Amain) [![Team plugins](https://github.com/UplinkMessenger/team-plugins/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/UplinkMessenger/team-plugins/actions/workflows/check.yml?query=branch%3Amain)
+[![Plugin kit](https://uplinkmessenger.com/ci-badges/plugin-kit.svg)](https://github.com/UplinkMessenger/plugin-kit/actions/workflows/test.yml?query=branch%3Amain) [![Plugin examples](https://uplinkmessenger.com/ci-badges/plugins.svg)](https://github.com/UplinkMessenger/plugins/actions/workflows/ci.yml?query=branch%3Amain) [![Team plugins](https://uplinkmessenger.com/ci-badges/team-plugins.svg)](https://github.com/UplinkMessenger/team-plugins/actions/workflows/check.yml?query=branch%3Amain)
 
 </details>
 </div>
@@ -50,15 +50,19 @@ You can also [connect your existing chats](https://uplinkmessenger.com/docs/netw
 
 ## Build it
 
+The Flutter project lives in [apps/uplink](apps/uplink/). Run these targets from the repository root or use Flutter directly in that directory.
+
 With [Flutter stable](https://docs.flutter.dev/get-started/install) and Dart 3.11+ installed, connect a device or start an emulator. Run these commands from the project root.
 
 ```sh
-flutter pub get
-flutter run
+make bootstrap
+make run
 ```
 
-[Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
+The app builds from a regular checkout. For documentation and cross-project tests, run **make website** to fetch the pinned [website](https://github.com/UplinkMessenger/website). **make test** includes this step.
+
+[Source layout](docs/REPOS.md) · [Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
 
 <p align="center"><a href="https://uplinkmessenger.com/docs/"><img align="top" src=".github/readme/docs.webp" width="100%" alt="Explore the Uplink docs"></a><a href="https://uplinkmessenger.com/docs/developer/build/"><img align="top" src=".github/readme/build.webp" width="25%" alt="Build guide"></a><a href="docs/plugin-sdk.md"><img align="top" src=".github/readme/plugins.webp" width="25%" alt="Plugins"></a><a href="https://uplinkmessenger.com/docs/sdk/"><img align="top" src=".github/readme/sdk.webp" width="25%" alt="Chat SDK"></a><a href="docs/SELF_HOSTING.md"><img align="top" src=".github/readme/relay.webp" width="25%" alt="Host a relay"></a></p>
 
-Uplink and the Matrix helper use the [MIT License](LICENSE). Most [chat helpers](sidecar/), including [WhatsApp](sidecar/whatsapp/LICENSE), use AGPL-3.0. Third-party components retain their own licenses.
+Uplink and the Matrix helper use the [MIT License](LICENSE). Most [chat helpers](native/bridges/), including [WhatsApp](native/bridges/whatsapp/LICENSE), use AGPL-3.0. Third-party components retain their own licenses.
