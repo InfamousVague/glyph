@@ -1,5 +1,5 @@
-//! ML-KEM-768 (NIST FIPS 203, August 2024) for forward secrecy's one-off keys (lib/net/forward_secrecy.dart): the
-//! three things lib/net/ml_kem.dart does in pure Dart, which the app still uses wherever this library is not there (a
+//! ML-KEM-768 (NIST FIPS 203, August 2024) for forward secrecy's one-off keys (packages/uplink_crypto/lib/forward_secrecy.dart): the
+//! three things packages/uplink_crypto/lib/ml_kem.dart does in pure Dart, which the app still uses wherever this library is not there (a
 //! browser, an iPhone, a library from before this), and which the tests hold this to, byte for byte.
 //!
 //! The work is Cryspen's libcrux-ml-kem (formally verified; nothing in it branches on or indexes by a secret; Neon on
@@ -113,7 +113,7 @@ mod tests {
 
     /// The vectors, read where the repository keeps them (two folders up from this crate).
     fn vectors() -> Value {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../test/vectors/ml_kem_768.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/uplink/test/vectors/ml_kem_768.json");
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("the ML-KEM vectors at {path}: {e}"));
         serde_json::from_str(&text).expect("the ML-KEM vectors are JSON")
     }

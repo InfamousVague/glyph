@@ -43,9 +43,9 @@ place of regular expressions. Packs are sent for review to the store on the rela
 | Part | Where | What |
 | --- | --- | --- |
 | Packs | `lib/plugins/pack/` | The format and its checks (`format.dart`, `manifest.dart`, `canonical.dart`, `png.dart`), the phrase language (`phrases.dart`), a pack as a plugin (`pack_plugin.dart`) and the host its buttons run through (`gated_host.dart`), approvals, withdrawals and retirements (`review.dart`) and the keys this build trusts (`review_keys.dart`), what is installed and loaded (`installed.dart`), Try it and the lints (`trial.dart`) |
-| The store | `relay/lib/market.dart`, `market_pack.dart`, `market_store.dart` | `/market` on the relay: the routes, signed requests and limits; the relay's own checks of a pack; the records, files and the daily sweep |
+| The store | `services/relay/lib/market.dart`, `market_pack.dart`, `market_store.dart` | `/market` on the relay: the routes, signed requests and limits; the relay's own checks of a pack; the records, files and the daily sweep |
 | The Marketplace and review | `lib/ui/market/`, `lib/market/`, `lib/ui/plugins_page/`, `lib/ui/admin_page.dart` | The ring's place and its sections, Discover, Added and Updates, Submit a plugin, My submissions, Plugins in development (`dev_plugins.dart`), the review queue, an item and reports; the client (`market_api.dart`) and the catalog's checked state (`market_state.dart`) |
-| The docs | `docs-src/pages/build-a-plugin.html` and the eight pages after it, `plugins.html`; `plugins/examples/` (uplink-plugins, a submodule) | The "Build a plugin" section of satellite.im/docs, for developers; the two example packs, which `tool/build-docs.mjs` copies to `site/docs/examples/` |
+| The docs | `apps/website/docs/pages/build-a-plugin.html`, related pages and the pinned [plugin examples](https://github.com/UplinkMessenger/plugins) | The docs builder copies the SDK examples from `docs/plugins/examples/` to `apps/website/public/docs/examples/` byte for byte. |
 
 ## Why packs and not code
 
@@ -81,7 +81,7 @@ and [What a plugin may do](https://satellite.im/docs/plugin-permissions/). What 
 - **One file, one hash.** `canonicalJson` writes every object's keys sorted by UTF-16 code units, `jsonEncode`'s string
   escapes and no whitespace; a package's SHA-256 is over those bytes, and the store takes only canonical bytes
   (`not_canonical`), so a file's hash and its content's are the same thing. The relay has its own copy; both are held to
-  the same vectors (`test/pack_canonical_test.dart`, `relay/test/market_pack_test.dart`).
+  the same vectors (`test/pack_canonical_test.dart`, `services/relay/test/market_pack_test.dart`).
 - **Nesting is counted before decoding.** `jsonDepthOk` counts `[` and `{` outside strings in one pass and refuses
   deeper than 8 (`too_deep`): `jsonDecode` doesn't recurse, but `canonicalJson`'s rebuild and `jsonEncode` do, and a
   262,144-byte file of nested arrays would overflow the stack in the app and on the relay. The format's deepest path
@@ -196,7 +196,10 @@ The disk is what is installed; prefs hold small indexes, each starting `plugins_
   the rest carries on): `revoked.json` merged with the lists the build ships, each verified again; for each store pack,
   the highest version that passes the install checks 1 to 6 below, installed after the built-ins in the order they were
   added, within the device's caps; anything that fails is listed with its problem and drawn as stuck, not run. Dev packs
-  only where Developer mode is on (and not in an App Store build).
+  only where Developer mode is on (and not in an App Store build). A withdrawal signed by a wallet needs the chain to say
+  who is on Team Uplink: with a store pack here the start waits for that answer, which a computer asks for while it looks
+  for its update (`prepare`); with none, it is checked as the next thing in the installer's queue, and MarketState waits
+  for it (`withdrawalsDue`).
 - **Installing** (`installReviewed`), in order, stopping at the first that fails: not an iPhone; at most 262,144 bytes;
   the bytes' SHA-256 is the approval's; not revoked; it parses with an icon and is canonical; its id and version are the
   approval's and the approval verifies with a pinned key that isn't retired; no dev pack of that id; not lower than the
@@ -289,8 +292,8 @@ more is refused, 507 `withdrawals_full`, where review sees it: an app refused a 
 withdrawals had silently stopped reaching devices. Making room means shipping the old ones in a release
 (`shippedRevocations`) and taking them out of `state.json` by hand.
 
-**Limits**, each with its environment name (`relay/lib/market.dart`'s `MarketConfig.names`, and `KNOWN` in
-`tool/deploy-relay.mjs`): `GHOST_MARKET_ON` (1), `GHOST_MARKET_MAX_PACKAGE` (262144), `GHOST_MARKET_MAX_SHOT` (1048576),
+**Limits**, each with its environment name (`services/relay/lib/market.dart`'s `MarketConfig.names`, and `KNOWN` in
+`tool/release/deploy-relay.mjs`): `GHOST_MARKET_ON` (1), `GHOST_MARKET_MAX_PACKAGE` (262144), `GHOST_MARKET_MAX_SHOT` (1048576),
 `GHOST_MARKET_MAX_SHOTS` (4), `GHOST_MARKET_MAX_BODY` (6291456, under Caddy's 10 MiB), `GHOST_MARKET_TOTAL` (1 GiB),
 `GHOST_MARKET_SUBMISSIONS_A_DAY` (5 per someone), `GHOST_MARKET_SUBMISSIONS_PER_ADDRESS` (3),
 `GHOST_MARKET_OPEN_PER_DEVELOPER` (3), `GHOST_MARKET_OPEN_PER_ADDRESS` (3), `GHOST_MARKET_OPEN_TOTAL` (200),
@@ -300,7 +303,7 @@ withdrawals had silently stopped reaching devices. Making room means shipping th
 `GHOST_MARKET_BODIES_IN_FLIGHT` (3), `GHOST_MARKET_READS_PER_MINUTE` (240), `GHOST_MARKET_REPORTS_A_DAY` (500),
 `GHOST_MARKET_NEED_VERIFIED` (0) and `GHOST_MARKET_REVIEW_KEYS` (legacy P-256 keys only). A value
 that doesn't read keeps its default. Caddy sends `/market` and `/market/*` to the relay beside `/files` and
-`/feedback`, in the satellite.im, gogho.st and ghost-sms.com blocks (`tool/deploy-site.mjs`).
+`/feedback`, in the satellite.im, gogho.st and ghost-sms.com blocks (`tool/release/deploy-site.mjs`).
 
 **Serving.** Packages are `application/octet-stream` attachments named `<id>-<version>.uplinkplugin`; screenshots are
 always PNG; both with `nosniff` and a sandboxing CSP, since satellite.im is also the site's and the docs' origin. Nothing
@@ -321,7 +324,7 @@ The [Team Uplink workflow](#review-with-team-uplink) controls plugin moderation.
   developer, where one can't be fetched as the package names it, until each has loaded, and where one can't be shown
   here (it can't be checked). Notes, a report's words and the reviewer's notes are checked as the relay holds them (a
   plugin's rule for words, their length in UTF-16 code units) before they are sent, and line ends are made one kind.
-- **Legacy signatures** use the P-256 device keys in `lib/plugins/pack/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
+- **Legacy signatures** use the P-256 device keys in `packages/uplink_plugin_kit/lib/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
 - **Retiring a legacy P-256 key.** Make the retirement as soon as the key is pinned (Make a retirement for this key copies it) and
   keep it offline. If the key is ever lost or taken, send it:
 
@@ -332,8 +335,8 @@ The [Team Uplink workflow](#review-with-team-uplink) controls plugin moderation.
   and ship it in `shippedRetirements` in the next release. From then on that key's approvals fail at install and at
   every load; its withdrawals still count, since a withdrawal only takes trust away. Withdrawals ship the same way, in
   `shippedRevocations`, so a relay that withholds them can't keep a withdrawn plugin running on a new build.
-- **The words test.** `test/pack_words_test.dart` fails if any file under `lib/` or `relay/lib/`, other than
-  `lib/plugins/pack/review.dart` and `relay/lib/market*.dart`, holds the approve, revoke or retire words, so no later
+- **The words test.** `test/pack_words_test.dart` fails if any file under `lib/` or `services/relay/lib/`, other than
+  `lib/plugins/pack/review.dart` and `services/relay/lib/market*.dart`, holds the approve, revoke or retire words, so no later
   feature can become a way to have the review key sign them.
 - **Reports** come from a plugin's page (route 7): a reason, words, and the username only where the person chose. Each
   address and each someone may send five a day, counted in memory; who sent one is never kept (no hub id in
