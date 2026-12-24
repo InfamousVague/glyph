@@ -32,6 +32,8 @@ const writes = {
   'tool/ci/messaging-security.yml': {say:'contents'},
   '.github/workflows/admin.yml': {windows:'id-token'},
   '.github/workflows/windows.yml': {installer:'id-token'},
+  '.github/workflows/live-relays.yml': {publish:'contents'},
+  '.github/workflows/project-status.yml': {publish:'contents'},
   '.github/workflows/relay.yml': {stage:'contents', image:'packages', names:'packages', release:'contents', latest:'packages'},
 };
 function check(path, workflow) {
@@ -62,13 +64,23 @@ test('external workflow actions are immutable and writes are limited to reviewed
   assert.throws(()=>check('sample',sample),/unreviewed/);
 });
 
+test('relay checks and archives use the Uplink release version', () => {
+  const {check, program} = workflows['.github/workflows/relay.yml'].jobs;
+  const manifest = 'apps/uplink/pubspec.yaml';
+  assert.match(read(manifest), /^version: \d+\.\d+\.\d+/m);
+  for (const step of [check.steps.find(s => s.id === 'version'), program.steps.find(s => s.name === 'Pack')]) {
+    assert.equal(step['working-directory'] ?? '.', '.');
+    assert.ok(step.run.split('\n').some(line => /version=.*sed /i.test(line) && line.includes(manifest)), step.name);
+  }
+});
+
 test('relay CI uses both native programs in the production runtime and gates promotion', () => {
   const {jobs} = workflows['.github/workflows/relay.yml'];
   const {program,image,stage,names,release,latest} = jobs;
   assert.deepEqual(image.strategy.matrix.include.map(x=>x.platform).sort(),['linux/amd64','linux/arm64']);
   assert.deepEqual(image.strategy.matrix.include.map(x=>x.arch),program.strategy.matrix.include.map(x=>x.arch));
   const build = image.steps.find(s=>s.id === 'build');
-  assert.equal(build.with.file,'relay/Dockerfile');
+  assert.equal(build.with.file,'services/relay/Dockerfile');
   assert.equal(build.with['build-args'],'PROGRAM_SOURCE=prebuilt');
   assert.match(build.with.outputs,/push-by-digest=true/);
   const smoke = image.steps.findIndex(s=>s.run?.includes('/readyz'));
@@ -95,15 +107,15 @@ test('relay CI uses both native programs in the production runtime and gates pro
     }
   }
   // A checkout without submodules still checks the complete publishing workflow.
-  if (!existsSync(join(root, 'relay/Dockerfile'))) {
-    const entry = execFileSync('git', ['ls-tree','HEAD','relay'], { cwd:root, encoding:'utf8' });
-    assert.match(entry, /^160000 commit [a-f0-9]{40}\trelay\s*$/);
+  if (!existsSync(join(root, 'services/relay/Dockerfile'))) {
+    const entry = execFileSync('git', ['ls-tree','HEAD','services/relay'], { cwd:root, encoding:'utf8' });
+    assert.match(entry, /^160000 commit [a-f0-9]{40}\tservices\/relay\s*$/);
     return;
   }
-  const dockerfile = read('relay/Dockerfile');
+  const dockerfile = read('services/relay/Dockerfile');
   assert.match(dockerfile,/ARG PROGRAM_SOURCE=build[\s\S]+FROM scratch AS prebuilt\s+COPY out \/out\s+FROM \$\{PROGRAM_SOURCE\} AS program/);
   assert.match(dockerfile,/FROM debian:[^\n]+\nRUN .*ca-certificates curl[\s\S]+COPY --from=program \/out\/ghost-relay \/app\/ghost-relay[\s\S]+USER 65532:65532/);
-  assert.match(read('relay/deploy/compose.yaml'),/image: \$\{UPLINK_RELAY_IMAGE/);
+  assert.match(read('services/relay/deploy/compose.yaml'),/image: \$\{UPLINK_RELAY_IMAGE/);
 });
 
 test('build and badge jobs run from trusted refs and avoid workflow completion payloads', () => {
@@ -130,4 +142,44 @@ test('build and badge jobs run from trusted refs and avoid workflow completion p
     assert.match(draw.if, /github\.ref == 'refs\/heads\/main'/);
     assert.match(draw.if, /github\.repository == 'InfamousVague\/glyph'/);
   }
+});
+
+test('live release checks do not restore shared dependency caches', () => {
+  const {steps} = workflows['.github/workflows/live-relays.yml'].jobs.fleet;
+  const flutter = steps.find(s => s.uses?.startsWith('subosito/flutter-action@'));
+  const node = steps.find(s => s.uses?.startsWith('actions/setup-node@'));
+  assert.equal(flutter.with.cache, false);
+  assert.equal(node.with['package-manager-cache'], false);
+  assert.ok(!node.with.cache);
+  assert.ok(!steps.some(s => s.uses?.startsWith('actions/cache')));
+  assert.ok(steps.some(s => s.run === 'flutter pub get --enforce-lockfile'));
+  assert.ok(steps.some(s => s.run === 'npm ci --ignore-scripts'));
+});
+
+test('only the scoped report publisher writes to the live status branch', () => {
+  const workflow = workflows['.github/workflows/live-relays.yml'];
+  const {fleet, publish} = workflow.jobs;
+  assert.deepEqual((workflow.on ?? workflow.true).release.types, ['published']);
+  assert.deepEqual(fleet.permissions ?? workflow.permissions, {contents:'read'});
+  assert.deepEqual(publish.permissions, {contents:'write'});
+  assert.equal(publish.needs,'fleet');
+  assert.match(publish.if,/!cancelled\(\).*needs\.fleet\.outputs\.report/);
+  for (const job of [fleet, publish]) {
+    assert.match(job.if,/github\.repository == 'UplinkMessenger\/Uplink'/);
+    assert.match(job.if,/github\.event_name == 'release'.*refs\/tags\/v/);
+    for (const step of job.steps) if (step.run) execFileSync('bash',['-n'],{input:step.run});
+  }
+  assert.equal(publish.steps[0].with.ref,'main');
+  assert.equal(publish.steps[0].with['persist-credentials'],false);
+  assert.equal(publish.steps.at(-1).run,'bash tool/ci/publish_readme.sh build/readme-status');
+});
+
+test('only trusted main workflow code can publish project graphics', () => {
+  const workflow = workflows['.github/workflows/project-status.yml'];
+  assert.deepEqual(Object.keys(workflow.on ?? workflow.true).sort(), ['schedule', 'workflow_dispatch']);
+  const job = workflow.jobs.publish;
+  assert.match(job.if, /github\.repository == 'UplinkMessenger\/Uplink' && github\.ref == 'refs\/heads\/main'/);
+  assert.equal(job.steps[0].with['persist-credentials'], false);
+  assert.equal(job.steps.at(-1).run, 'bash tool/ci/publish_projects.sh');
+  assert.match(read('tool/ci/publish_projects.sh'), /push origin HEAD:refs\/heads\/project-status/);
 });
