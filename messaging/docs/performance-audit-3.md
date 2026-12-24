@@ -262,7 +262,7 @@ These follow from source inspection. Their relative benefit needs device or traf
 
 | Path | Cost and next experiment |
 |---|---|
-| [Files list](../lib/ui/files_space/files_screen.dart#L347) | Progress [can notify every 120 ms](../lib/files/files_store.dart#L604). The page also listens to Voice and its room, filters and sorts, and [creates every list row configuration](../lib/ui/files_space/files_screen.dart#L581). [Folder counts](../lib/ui/files_space/files_screen.dart#L234) scan files and folders per folder. Use lazy list creation as in the grid, cached descendant counts and progress-only listeners. Test a transfer with 5,000 files and 100 folders. |
+| [Files list](../apps/uplink/lib/files/ui/files_screen.dart#L347) | Progress [can notify every 120 ms](../lib/files/files_store.dart#L604). The page also listens to Voice and its room, filters and sorts, and [creates every list row configuration](../apps/uplink/lib/files/ui/files_screen.dart#L581). [Folder counts](../apps/uplink/lib/files/ui/files_screen.dart#L234) scan files and folders per folder. Use lazy list creation as in the grid, cached descendant counts and progress-only listeners. Test a transfer with 5,000 files and 100 folders. |
 | [Upload queue](../lib/files/files_store.dart#L1048) | One upload runs at a time. [Native HTTP](../lib/files/files_http_io.dart#L10) sets a connect timeout, while headers and body progress have no explicit application deadline. [Browser fetch](../lib/files/files_http_web.dart#L20) also waits. Test stalled headers and a stalled mid-body stream. Abort the specific request on inactivity, reconcile the relay offset before resuming, and let unrelated queued work proceed. |
 | [Paired phone media](../lib/desktop/remote.dart#L1115) | A 12 MiB handoff uses 32 sequential 384 KiB requests and about 16 MiB of base64 before framing. At 80 ms RTT that adds 2.56 s of serial waits. Test a small negotiated window or cumulative acknowledgments with ordered writes, backpressure and legacy fallback. [Reads](../lib/desktop/remote.dart#L1050) also wait per piece. |
 | [Reconnecting to a phone](../lib/desktop/link/link.dart#L326) | The relay socket can already be joined while local candidates are tried sequentially, with 1.5 s per TCP connect and separate handshake waits. Bound the local preference window, prioritize recent successes and allow only one session to advance pairing state. Test stale addresses after moving networks. |
@@ -314,7 +314,7 @@ flutter test --no-pub --concurrency=2 --timeout 2m \
   test/{desk_link,desk_texts,desk_own,desk_updates,overlay,pack_installed,net,official_relays,official_relays_io,hub_alive,auto_relay,circle_fallback}_test.dart \
   test/{inbox_account_helper,inbox_screens,inbox_matrix,inbox_whatsapp,inbox_signal,inbox_telegram,inbox_thread_ui,inbox_threads,inbox_reactions}_test.dart \
   test/{perf_lists,perf_rooms,perf_rebuilds,perf_verify,notes_doc,hangout,hangout_early_delete,hangout_outbox,space_history,big_rooms,voice,voice_channels,aside}_test.dart
-(cd relay && dart test --concurrency=3 test/{mailbox_totals,held_overhead,held_store,hub_before,hub_socket,hub_v2,audit_fix_A,wire_budget,files,files_hardening,files_limits}_test.dart)
+(cd services/relay && dart test --concurrency=3 test/{mailbox_totals,held_overhead,held_store,hub_before,hub_socket,hub_v2,audit_fix_A,wire_budget,files,files_hardening,files_limits}_test.dart)
 (cd packages/uplink_voice && flutter test --no-pub)
 ```
 

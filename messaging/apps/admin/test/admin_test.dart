@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/account_screens.dart' show SignInScreen;
 import 'package:ghost_messaging/voice/voice.dart';
@@ -323,7 +323,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // Matt, 2026-12-11: "make sure nothing uses the default styling, it should all use the admin styling so it's clear".
     // Uplink's own circle settings and chats, drawn in the admin's look.
     testWidgets('Uplink\'s own screens shown here are drawn in the admin\'s look', tags: const ['golden'], (tester) async {
       final cast = _Cast();
