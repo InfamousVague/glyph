@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/relay_host/handover.dart';
 import 'package:ghost_messaging/relay_host/pass_policy.dart';
 import 'package:ghost_messaging/relay_host/manage.dart';
@@ -69,7 +69,7 @@ class HeadlessRelay extends ManagedRelay {
   final String? _via;
 
   /// Where GHOST_PLACE and GHOST_PLACE_AT are read: where its keeper says it is, said in its greeting for the relay maps
-  /// of the circles that took it in (relay/lib/place.dart; Matt, 2026-12-07).
+  /// of the circles that took it in (relay/lib/place.dart).
   final Map<String, String> _env;
 
   /// Where it says it is, as it last started; null where its keeper says nowhere.
@@ -408,6 +408,8 @@ class HeadlessRelay extends ManagedRelay {
     if (traffic == null) return RelayStats(connections: hub.connected);
     final files = _files;
     traffic.roomsKeep({...hub.keptByRoom(), ...?files?.usedBySpace()});
+    // Asked for by a dashboard, which asks again every few seconds: the drive's room as fresh as it draws it.
+    unawaited(traffic.lookIfOld());
     final u = traffic.usage, l = traffic.limits, k = traffic.kinds, d = traffic.drive;
     final (up, down) = traffic.rate;
     return RelayStats(

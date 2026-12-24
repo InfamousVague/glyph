@@ -19,7 +19,7 @@ works with one account on several devices and with builds from before it.
 Post-quantum (ML-KEM-768 beside P-256) is in docs/POST_QUANTUM.md: for friends since 0.13.18, and for handing out
 circles' keys since 2026-12-06.
 
-Code: `lib/net/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
+Code: `packages/uplink_crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
 with the switchboard (`lib/net/switchboard.dart`), the circle's room (`CircleRoom` in `lib/circles/circles.dart`) and a
 space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/forward_secrecy_test.dart`,
 `test/circle_keys_test.dart`.
@@ -422,7 +422,7 @@ circle's key", right to left in ar, fa, he and ur).
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into" (D10, "Start any remaining work now"). A Files
 space's log holds an entry for each file, sealed, and each file's own key (32 random bytes, with the eight bytes of its
-nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (lib/net/file_seal.dart).
+nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (packages/uplink_crypto/lib/file_seal.dart).
 So whoever opens the entries opens the files. Until now the entries were sealed with the space's files key alone, made
 from the seed, which someone put out still holds.
 
@@ -465,7 +465,7 @@ after a split key (`_keySettled`) brought only the answerer's own.
 Since then every message, edit, deletion, vote and reaction is signed by whoever said it, with their device's net key
 (`NetSigner`), and the signature (`sl`: their 33-byte key, then the 64-byte signature, in base64) goes with it and is
 kept with it (lib/voice/space_seals.dart). The SDK signs the same packets in another form
-under `sg` (uplink-sdk, PROTOCOL.md); its `sg` is passed over here, and a deletion goes with that signature as well as its
+under `sg` (sdk, PROTOCOL.md); its `sg` is passed over here, and a deletion goes with that signature as well as its
 seal, since the SDK's chat takes what was written with it away for nothing less. What is signed starts with words naming it and its version, then the
 space's chat room (`VoiceChannel.chatRoom`, the same under every key), then who:
 
@@ -500,7 +500,7 @@ signs it again.
 - **Why it can't be moved.** The room is in every signature, so nothing signed in one space passes in another; a
   message's thread, time and id are in its own, so it can't be moved or dated again; an edit's id and time are in its,
   so an older edit can't be passed off as newer or put on another message.
-- **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, lib/voice/p256_check.dart, against pointycastle's 12),
+- **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, packages/uplink_crypto/lib/p256_check.dart, against pointycastle's 12),
   more than a few at once on an isolate of their own; in a browser, the browser's own WebCrypto
   (lib/voice/seal_check_web.dart), as Dart compiled to JavaScript takes hundreds of milliseconds a signature.
   Signing is the device's own net key (`netSign`), and in a browser the browser's own too: pointycastle compiled to
@@ -527,7 +527,7 @@ signs it again.
 - After a change, a build from before **can't read** what newer builds post in the circle's room or its spaces'
   chat, can't be heard in them, and can't set up a call with newer builds. Once it updates, it asks and is given the key. Messages the relay kept (7 days, 300 per room) then open when
   it next joins the room.
-- Browser guests in a circle space (`site/join`) don't know about epochs, so after a change they can't read the
+- Browser guests in a circle space (`apps/website/public/join`) don't know about epochs, so after a change they can't read the
   space's chat.
 
 ## What is protected, and what is NOT
@@ -643,7 +643,7 @@ the keys.
 
 What it can't see: a copied device that never sends a copy to its own account offers the account's devices no prekey,
 so it is never heard from here. Only the relay's hub knows every device signed in under an identity
-(`relay/lib/hub.dart`, `_here`). Having the hub tell an identity's devices which devices are signed in under it would
+(`services/relay/lib/hub.dart`, `_here`). Having the hub tell an identity's devices which devices are signed in under it would
 close that, but it needs a relay change.
 
 **On the relay, stage 1** (A3, 2026-12-06; relay c0d67d1, pushed and deployed to the box on Matt's word: "Push and
@@ -652,7 +652,7 @@ devices' hub names, from a device name the list doesn't have, and writes it to i
 digits of the name and device, and a count), keeping the last 1,000 in memory (`Hub.unlistedDevices`). It refuses
 nothing. It sees what the app can't: a copy that never writes to its own account. Later stages, each a relay deploy:
 tell the account's devices, then refuse a device not on the list, for names with an account only, once builds that
-don't say their hub name are gone (relay/README.md, "Devices not on their account's list").
+don't say their hub name are gone (services/relay/README.md, "Devices not on their account's list").
 
 ## A friend's new device
 
@@ -709,7 +709,7 @@ is that device to everyone, and nothing here tells the two apart.
 
 **Relay:** nothing is needed. Prekeys travel inside sealed envelopes, and circle keys travel in the circle's room as
 kept packets. A relay that knows nothing about this carries all of it. One optional relay change is written and
-tested (`relay/lib/hub.dart`, `relay/test/devices_test.dart`) but not deployed: a packet a device sends to its own
+tested (`services/relay/lib/hub.dart`, `services/relay/test/devices_test.dart`) but not deployed: a packet a device sends to its own
 name while nobody else of it is online is kept for the account's other devices, not handed back to that device. It
 saves passed-on packets from bouncing back. The app works without it.
 

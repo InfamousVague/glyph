@@ -262,7 +262,7 @@ app was closed, still writes its card when the answer is heard (within the five 
   `Arriving.openLink`). Coming back to Uplink is by hand.
 - **Mac, Windows, Linux**: the code is scanned with the wallet on a phone, and each transfer is approved there.
 - **A browser** (`satellite.im/app`): not yet. Its page's policy allows no connection to the relay or the chains
-  (`tool/deploy-site.mjs`, `APP_CSP`), and widening it is a decision of its own. The plugin says it can't connect.
+  (`tool/release/deploy-site.mjs`, `APP_CSP`), and widening it is a decision of its own. The plugin says it can't connect.
 - **A computer paired with a phone** that shows the phone's conversations leaves this to the phone (`Sms.ownNetwork`).
 
 ## What has and hasn't been tried
@@ -296,7 +296,7 @@ specification as the client, so a misreading would pass both. Before a release, 
 ## Not yet
 
 - Tokens beyond USDC on Monad. Other networks were offered and taken out (below): each is another way to be confused.
-- A page in the public docs (`docs-src/pages/`), the words in other languages, and an icon of its own (it wears the
+- A page in the public docs (`apps/website/docs/pages/`), the words in other languages, and an icon of its own (it wears the
   coin: a new one needs the icon packs fetched, `tool/phosphor.mjs`).
 - Android opening any installed wallet through the `wc:` scheme, in place of the three named.
 - The browser.
