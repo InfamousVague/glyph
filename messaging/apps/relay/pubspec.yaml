@@ -13,9 +13,9 @@ dependencies:
   # dashboard: the same code, not a copy. It brings the app's plugins and assets into this build too, which a package
   # of the relay host and its screens alone would not (see apps/relay/README.md).
   ghost_messaging:
-    path: ../..
+    path: ../uplink
   ghost_relay:
-    path: ../../relay
+    path: ../../services/relay
   glacier:
     path: ../../packages/glacier
   # The half with no window (headless/): its choices file and one-copy lock are the window's too.
@@ -28,6 +28,8 @@ dependencies:
 
 # As the app's own pubspec: uplink_icons names Glacier by its repository, and the app's submodule is the one used.
 dependency_overrides:
+  uplink_icons:
+    path: ../../packages/uplink_icons
   uplink_crypto:
     path: ../../packages/uplink_crypto
   glacier:

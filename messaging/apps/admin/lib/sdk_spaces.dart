@@ -3,13 +3,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/invites/link_relay.dart' show LinkRelay;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 /// The relay a space made with the SDK is on where its link names none: the SDK's own default
-/// (uplink-sdk/web/src/model.ts DEFAULT_HUB).
+/// (sdk/web/src/model.ts DEFAULT_HUB).
 const sdkDefaultHub = 'wss://satellite.im/hub';
 
 /// A space made with the SDK (a website's chat, `<uplink-chat>`), looked after here by its link and its owner's key:
@@ -221,7 +221,7 @@ class SdkSaveError implements Exception {
   final String message;
 }
 
-/// A new space for a website, as the SDK makes one (uplink-sdk/js/src/space.ts Space.create): a texting space named
+/// A new space for a website, as the SDK makes one (sdk/js/src/space.ts Space.create): a texting space named
 /// [name] whose owner is a new key, on [relay] where one is given (its host, as a link names it). Its link, and the
 /// owner's key, which is the only way to look after it: kept nowhere until it is added.
 ({String link, String keyHex}) makeSdkSpace(String name, {String relay = ''}) {

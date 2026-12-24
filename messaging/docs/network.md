@@ -13,12 +13,12 @@ and were written so they need not). Here the interface is a **route**.
 
 | Part | Where | What |
 | --- | --- | --- |
-| A route | `lib/net/carrier.dart` (`Carrier`) | One way of getting bytes to another install: start, stop, "do you reach them", send, what arrived, and what it is like (how long a packet, does it cost money, does it wake a closed app) |
+| A route | `packages/uplink_routes/lib/carrier.dart` (`Carrier`) | One way of getting bytes to another install: start, stop, "do you reach them", send, what arrived, and what it is like (how long a packet, does it cost money, does it wake a closed app) |
 | The switchboard | `lib/net/switchboard.dart` | Chooses a route for each thing sent, falls back, seals, opens, tells copies apart, answers |
-| The relay server's hub | `relay/lib/hub.dart`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
+| The relay server's hub | `services/relay/lib/hub.dart`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
 | The direct route | `lib/net/p2p/` (`P2pCarrier`, `P2p`, `DeviceCard`, `P2pNode`) | Straight between a person's own devices and their friends', with no server in between: the way through when the relay can't carry something ([OPEN_NETWORK.md](OPEN_NETWORK.md), section 2) |
 | Checking the relay | `lib/net/ledger.dart` (`Ledger`, `LedgerCheck`), `lib/net/name_watch.dart` | What went to each friend and came from them, compared over direct links to find what the relay dropped or kept back; and friends' usernames asked of the relay again ([below](#checking-the-relay)) |
-| The local network route | `lib/net/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
+| The local network route | `packages/uplink_routes/lib/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
 | SMS | `lib/net/sms_carrier.dart`, `android/…/NetSms.kt` | The route through the phone network: data texts |
 | The phone's keys | `android/…/Net.kt`, `E2e.kt` | Who this phone is, who it can reach, a signature for a hub |
 | The app's hold on it all | `lib/net/net.dart` (`Net`), `lib/ui/network.dart` | Set up as the app opens; Settings › Network |
@@ -71,7 +71,7 @@ against an hour, and an app started over and over is a cost of its own.
 
 ## The local network route
 
-`lan`, shown as "Local network" (`lib/net/lan/`, GMFB-24: "A LAN route: two devices on the same network find each
+`lan`, shown as "Local network" (`packages/uplink_routes/lib/lan/`, GMFB-24: "A LAN route: two devices on the same network find each
 other (mDNS or similar) and exchange sealed packets directly"). One more `Carrier`, after the relay's and the direct
 route in the order: the way through when neither can carry something, and by itself where there is a network and no
 internet. All of it is Dart but an Android phone's leave to listen (below), and none of it needs the direct route's
@@ -259,7 +259,7 @@ them a day. What a device shows of a friend it asks again a day on, whatever its
 name; a device asks about a friend no sooner than a day after it last did.
 
 **Lookups made of the app's own accord** (`lib/me/lookup_budget.dart`, `LookupBudget`). The relay answers **an account**
-120 lookups an hour, counted for all its devices together (they sign in as one: `relay/lib/handles.dart`). The name
+120 lookups an hour, counted for all its devices together (they sign in as one: `services/relay/lib/handles.dart`). The name
 watch's lookups and the friend requests' checks (`Buddies`: each request as it comes, and again) are held to one budget
 of thirty an hour for the whole account, shared out among its devices, and the rest are the person's: their adds and
 Accepts, which always ask, and the add-friend drawer's lookups as a name is typed. The requests' checks leave the watch
@@ -295,7 +295,7 @@ One lookup goes at a time, and two of one name share one question (`Me.whois`).
   and gives it to another account when others ask does it contradict itself. It goes when this device's username
   changes or is given up, or nobody holds the name.
 - An add-me link (`lib/friends/add_link.dart`) carries the account's whole name, 32 hex digits, after `#`, which no
-  browser sends to a server (`site/add` carries it into the app's own `ghostmsg://add/` address). The app refuses a
+  browser sends to a server (`apps/website/public/add` carries it into the app's own `ghostmsg://add/` address). The app refuses a
   `whois` answer whose key doesn't make that name (`Buddies.add`'s `keyPrefix`), and keeps and sends nothing. A link
   from before, with eight, is still taken as it says.
 - Nothing changes who a friend is: a friend stays the key that was added, whatever the relay says after. What the watch
@@ -310,7 +310,7 @@ and no ledger is kept. The ledger, the comparing, "Check now" and the rounds com
 `test/ledger_test.dart` (the lists, comparing between installs over a real hub in memory that a test can make drop
 what it says, and a stand-in node), `test/name_watch_test.dart`, `test/name_lookups_relay_test.dart` (Me.whois against
 a real relay over a socket), `test/kept_files_test.dart`, `test/relay_check_settings_test.dart`, and parts of
-`test/add_me_test.dart`, `test/p2p_net_test.dart`, `test/profile_open_test.dart` and `relay/test/hub_socket_test.dart`.
+`test/add_me_test.dart`, `test/p2p_net_test.dart`, `test/profile_open_test.dart` and `services/relay/test/hub_socket_test.dart`.
 
 ## Who is who
 
@@ -321,12 +321,12 @@ in hex: a hub and a stranger learn no number from it.
 
 Two installs seal with a key made from their conversation key and used for nothing else
 (`HMAC(conversation key, "ghost-net pair" 01)`): AES-256-GCM, a random nonce, "ghost-net-v1" bound in. Kotlin makes
-it on the phone and hands it to Dart; `lib/net/crypto.dart` makes the same in Dart for a computer and the tests
+it on the phone and hands it to Dart; `packages/uplink_crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
 (`NetCryptoTest.kt` and `test/net_test.dart` hold both to the same bytes from the same two key pairs).
 
 ## What crosses
 
-An **envelope** (`lib/net/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
+An **envelope** (`packages/uplink_crypto/lib/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
 `typing`, `call`, `room`, `hello`, `ping`, `ack`), when, a body, and whether an answer is wanted. JSON, so a newer
 build can say more and an older one passes over what it does not know.
 
@@ -386,12 +386,12 @@ a week, read only by the account it was written under, and deleted at sign-out (
 ## The hub
 
 `relay/` serves it at any address ending `/hub`, beside the pairings' relay (`/relay/<channel>`): on our server
-that is `wss://ghost-sms.com/hub`, live since 2026-11-14 (`relay/README.md`, "On our server"). Anyone can run
+that is `wss://ghost-sms.com/hub`, live since 2026-11-14 (`services/relay/README.md`, "On our server"). Anyone can run
 one; Settings › Network takes its address.
 
 1. The hub says `{"hello": <64 hex digits>}`. The app answers `{"id", "key", "sig"}`: its name, its public key
    (33 bytes, base64) and its signature over `"ghost-hub v1 "` and those 32 bytes (r then s, base64). The hub
-   checks the name is that key's and the signature is that key's (`relay/lib/p256.dart`, Dart's BigInt and nothing
+   checks the name is that key's and the signature is that key's (`services/relay/lib/p256.dart`, Dart's BigInt and nothing
    else, held to RFC 6979's example), then `{"ok": true, "held": n, "now": ms, "since": ms}` (its time, and when it
    started: what it kept before then went with a restart; a hub that keeps what it holds on disk, `GHOST_HUB_KEEP_HELD`,
    says the start of the one before it after a clean restart) and whatever was kept. Where the relay was
@@ -411,9 +411,9 @@ one; Settings › Network takes its address.
    with no device's name, and takes nothing it is handed.
 2. `[1][a number: 4 bytes][to: 16 bytes][packet]` goes to that name as `[1][from: 16 bytes][packet]`, answered
    `{"ack": number, "here": true}`; or is kept (200 packets or 1 MB a person, seven days, in memory, and on the relay's disk too where its keeper set
-   `GHOST_HUB_KEEP_HELD=1`: sealed, with who it is for and from, `relay/README.md`, "What it keeps") and answered
+   `GHOST_HUB_KEEP_HELD=1`: sealed, with who it is for and from, `services/relay/README.md`, "What it keeps") and answered
    `"here": false`; or refused, `{"nak": number, "err": "full"}`. For someone who lives on another relay (where this
-   one talks to others: `relay/README.md`, "Other relays") the answer carries `"fed": true` and never says whether they
+   one talks to others: `services/relay/README.md`, "Other relays") the answer carries `"fed": true` and never says whether they
    are connected (`"here": false`, taken), `"waiting": true` where it waits on this relay for theirs, or `nak` with
    `home`, `busy`, `far` or `refused`, which the app says as the reason in the conversation.
    A packet an account sends its own name goes, to each of its devices whose hello said `"stamp": true`, as
@@ -477,7 +477,7 @@ in pieces; the switchboard's choosing with stand-in routes; and two installs thr
 
 On two throwaway emulators, 2026-11-14, with the release build:
 
-    dart run relay/bin/relay.dart --port 8788 --verbose        # the hub, on the Mac
+    dart run services/relay/bin/relay.dart --port 8788 --verbose        # the hub, on the Mac
     emulator -avd ghostflutter2 -read-only -no-window -port 5590   # and another on 5592
 
 Each app made its key pair as it opened. Each was then given the other's public key by writing a `peer:` entry

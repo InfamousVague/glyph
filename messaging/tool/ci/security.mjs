@@ -22,7 +22,7 @@
  *               no lock file shows is asked of OSV here: the app's Android libraries, and the libraries that come
  *               already built (tool/ci/security/native.json).
  *   licences    the licence of each package, against that of the folder it is used in: nothing copyleft under MIT.
- *               uplink-bridges is AGPL and may use what it is built on (its README).
+ *               bridges is AGPL and may use what it is built on (its README).
  *   workflows   zizmor: actions not held to a commit, permissions wider than needed, text from outside run as a script.
  *   old         packages given up by their makers, withdrawn, or a year and more behind. Told, never failed for.
  *
@@ -298,7 +298,7 @@ function scoreOf(vector) {
 async function packages(tree, files, findings, whose) {
   const osv = await tool('osv-scanner');
   const out = join(OUT, 'raw/packages.json');
-  // Ends with 1 where it found anything. goolm: the tag the Matrix helper is built with (tool/build-matrixsidecar.sh),
+  // Ends with 1 where it found anything. goolm: the tag the Matrix helper is built with (tool/build/build-matrixsidecar.sh),
   // without which its code can't be read.
   run(osv, ['scan', 'source', '-r', '--no-ignore', '--all-packages', '--licenses', '--x-flag-deprecated-packages', '--format', 'json', '--output-file', out, '.'],
     { cwd: tree, fine: [0, 1], env: { ...process.env, GOFLAGS: '-tags=goolm' } });
@@ -359,7 +359,7 @@ async function android(tree, files, findings, whose) {
 /** Native libraries, including the ones built from source by local Flutter plugins. */
 async function native(tree, findings) {
   const { repo, libraries, inputs } = readJson(join(HERE, 'security/native.json'));
-  const lockText = existsSync(join(tree, 'pubspec.lock')) ? readFileSync(join(tree, 'pubspec.lock'), 'utf8') : '';
+  const lockText = existsSync(join(tree, 'apps/uplink/pubspec.lock')) ? readFileSync(join(tree, 'apps/uplink/pubspec.lock'), 'utf8') : '';
   const lock = versionsIn(lockText);
   for (const [file, expected] of Object.entries(inputs)) {
     const path = join(tree, file);
@@ -376,7 +376,7 @@ async function native(tree, findings) {
     const manifest = join(tree, path, 'pubspec.yaml');
     const version = /^    version: "([^"]+)"$/m.exec(body)?.[1];
     if (version && /^    source: path$/m.test(body) &&
-        /^      path: "([^"]+)"$/m.exec(body)?.[1] === path &&
+        /^      path: "([^"]+)"$/m.exec(body)?.[1] === '../../' + path &&
         existsSync(manifest) && readFileSync(manifest, 'utf8').split('\n').includes('version: ' + version)) {
       lock[name] = version;
     } else {
@@ -655,7 +655,7 @@ async function selfTest() {
     put('.github/workflows/a.yml', 'on: pull_request_target\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo ${{ github.event.pull_request.title }}\n');
     put('android/app/build.gradle.kts', 'dependencies {\n    implementation("org.json:json:20230227")\n}\n');
     const carriers = new Set(readJson(join(HERE, 'security/native.json')).libraries.flatMap((l) => l.in));
-    put('pubspec.lock', `packages:\n${[...carriers].map((c) => `  ${c.split(' ')[0]}:\n    dependency: "direct main"\n    source: hosted\n    version: "${c.split(' ')[1]}"\n`).join('')}sdks:\n  dart: ">=3.0.0"\n`);
+    put('apps/uplink/pubspec.lock', `packages:\n${[...carriers].map((c) => `  ${c.split(' ')[0]}:\n    dependency: "direct main"\n    source: hosted\n    version: "${c.split(' ')[1]}"\n`).join('')}sdks:\n  dart: ">=3.0.0"\n`);
 
     const { findings, broken } = await scan(tree, { how: 'none', clones: {} });
     const found = (check, where, repo = 'Uplink') => findings.some((f) => f.check === check && f.repo === repo && f.where.startsWith(where) && f.counts !== false);

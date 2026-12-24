@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 /** The notes written for [version] in lib/changelog.dart under [root], one line each; null where there is no entry. */
 export function notesFor(root, version) {
-  const source = readFileSync(join(root, 'lib/changelog.dart'), 'utf8');
+  const source = readFileSync(join(root, 'apps/uplink/lib/changelog.dart'), 'utf8');
   const at = source.indexOf(`ReleaseNotes('${version}'`);
   if (at < 0) return null;
   const end = source.indexOf(']),', at);
@@ -29,16 +29,16 @@ export function requireNotes(root, version, args, fail) {
 }
 
 /**
- * Stops the release where lib/ui/settings_panes.dart's appVersion is not [version]. What's New comes up once the app's
+ * Stops the release where lib/app_version.dart's appVersion is not [version]. What's New comes up once the app's
  * version differs from the one last seen, and the app takes its version from appVersion, so a release that forgets it
  * shows no notes and names the wrong version in Settings › About and in feedback: 0.12.55 and 0.12.56 went out still
  * saying 0.12.54 (2026-11-28).
  */
 export function requireAppVersion(root, version, fail) {
-  const source = readFileSync(join(root, 'lib/ui/settings_panes.dart'), 'utf8');
+  const source = readFileSync(join(root, 'apps/uplink/lib/app_version.dart'), 'utf8');
   const said = /^const appVersion = '([^']+)';/m.exec(source)?.[1];
   if (said !== version) {
-    fail(`lib/ui/settings_panes.dart says appVersion = '${said ?? '?'}', not ${version}. Set it to '${version}' and commit it with the version: What's New and Settings › About read it.`);
+    fail(`lib/app_version.dart says appVersion = '${said ?? '?'}', not ${version}. Set it to '${version}' and commit it with the version: What's New and Settings › About read it.`);
   }
   console.log(`ok appVersion is ${version}`);
 }

@@ -365,7 +365,7 @@ who never turns Tor on runs none of it, but for one initialiser as the library i
 initialiser (`__mod_init_func` on a Mac, `.init_array` on Android and Linux, `.CRT$XCU` on Windows): it links one
 static record into a static list, an atomic swap of a pointer, with no allocation, file, thread or socket, and runs
 nothing else of Arti. It is the library's only one (without onion services there would be none), and
-`tool/build-p2p.sh android` allows it and no other: see "Building".
+`tool/build/build-p2p.sh android` allows it and no other: see "Building".
 
 | Function | What it does |
 | --- | --- |
@@ -496,9 +496,9 @@ tun of the system's. Pure Rust. About 275 KB more library (macOS arm64, as `carg
 ## ML-KEM-768
 
 `src/mlkem.rs` is the third thing this library carries: ML-KEM-768 (NIST FIPS 203), the post-quantum half of
-forward secrecy's one-off keys (`lib/net/forward_secrecy.dart`), by way of Cryspen's
-[libcrux-ml-kem](https://github.com/cryspen/libcrux) 0.0.12. `lib/net/ml_kem.dart` does the same in pure Dart, and
-hands its work here wherever this library is there (`lib/net/ml_kem_native.dart`). The Dart one stays: for a browser,
+forward secrecy's one-off keys (`packages/uplink_crypto/lib/forward_secrecy.dart`), by way of Cryspen's
+[libcrux-ml-kem](https://github.com/cryspen/libcrux) 0.0.12. `packages/uplink_crypto/lib/ml_kem.dart` does the same in pure Dart, and
+hands its work here wherever this library is there (`packages/uplink_crypto/lib/ml_kem_native.dart`). The Dart one stays: for a browser,
 an iPhone (whose app carries no library yet) and a library from before these functions, and as the reference this is
 held to, byte for byte (`test/ml_kem_native_test.dart`). It has nothing to do with the nodes or Tor, and shares no
 thread with them: it runs on the caller's.
@@ -527,7 +527,7 @@ libcrux hands it back) is written over before it is let go; what libcrux leaves 
 are outside `ghost_p2p_abi()`'s number: the Dart side looks them up by themselves, and a library without them leaves
 ML-KEM to the Dart one.
 
-**From Dart.** `lib/net/ml_kem_native_io.dart` opens the library lazily, in each isolate that asks for itself (forward
+**From Dart.** `packages/uplink_crypto/lib/ml_kem_native_io.dart` opens the library lazily, in each isolate that asks for itself (forward
 secrecy seals and opens on a worker isolate of its own), and looks the three up; a library without one of them is
 taken as none. Each call copies its bytes into memory of its own, and writes zeros over it afterwards.
 `MlKem768.usesNative` says which one an isolate uses; `MlKem768.debugNative = false` has a test's isolate use the
@@ -539,16 +539,16 @@ a key pair 11 µs (8.5) against 947; an encapsulation 9 µs (8.5) against 996; a
 
 ## Building
 
-    sh tool/build-p2p.sh mac        build/p2p/mac/libghost_p2p.dylib            both kinds of Mac in one file
-    sh tool/build-p2p.sh android    build/p2p/android/arm64-v8a/libghost_p2p.so
-    sh tool/build-p2p.sh ios        build/p2p/ios/GhostP2p.xcframework          a static library; not yet linked into the app
+    sh tool/build/build-p2p.sh mac        build/p2p/mac/libghost_p2p.dylib            both kinds of Mac in one file
+    sh tool/build/build-p2p.sh android    build/p2p/android/arm64-v8a/libghost_p2p.so
+    sh tool/build/build-p2p.sh ios        build/p2p/ios/GhostP2p.xcframework          a static library; not yet linked into the app
     cargo build --release           Windows (ghost_p2p.dll) and Linux (libghost_p2p.so), on their own runners
 
 `Cargo.lock` is committed and every direct dependency is pinned to the version the tests ran against. Rust is
-pinned too: 1.94.1, in `rust-toolchain.toml`, which rustup installs the first time; `tool/build-p2p.sh` stops on any
+pinned too: 1.94.1, in `rust-toolchain.toml`, which rustup installs the first time; `tool/build/build-p2p.sh` stops on any
 other and adds the targets it needs, and the Windows and Linux workflows install the same.
 
-Since Tor came in (2026-12-04) the library has one initialiser, tor-hsclient's (see "Tor"), and `tool/build-p2p.sh
+Since Tor came in (2026-12-04) the library has one initialiser, tor-hsclient's (see "Tor"), and `tool/build/build-p2p.sh
 android` allows exactly that one (Matt, 2026-12-04, "Allow that one entry"): no `DT_INIT` or `DT_PREINIT_ARRAY`, a
 `DT_INIT_ARRAY` of one entry (8 bytes), and that entry, as the linker's map (`target/aarch64-linux-android/release/
 libghost_p2p.map`, written by the build) names it, `tor_hsclient::keys::_::__CTOR` and nothing else; a second, or
