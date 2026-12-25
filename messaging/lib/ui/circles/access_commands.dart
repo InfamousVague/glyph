@@ -1,13 +1,15 @@
+// Slash commands for roles in a circle's composer, such as /promote, with the list that completes them as you type.
+// Used by lib/ui/calls/hangout_screen.dart. Every change still opens the review in lib/ui/circles/access_menu.dart.
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/settings_type.dart';
-import '../common.dart';
+import '../common/common.dart';
 import 'new_circle.dart';
+import '../motion/motion.dart';
 
 const _verbs = {
   'promote': 'Replace the highest role with a higher one',
@@ -175,7 +177,7 @@ class AccessSuggestions extends StatelessWidget {
               else
                 SizedBox(
                   height: math.min(height, extent * items.length),
-                  child: ListView.builder(
+                  child: TravelScope(ms: Pace.small, child: ListView.builder(
                     controller: controller,
                     itemCount: items.length,
                     itemExtent: extent,
@@ -184,12 +186,12 @@ class AccessSuggestions extends StatelessWidget {
                       return GlacierPressable(
                         semanticLabel: '${item.label}, ${item.detail}',
                         onPressed: item.choose,
-                        builder: (_, s) => Container(
+                        builder: (_, s) => TravelMark(on: i == index, color: t.color('app-accent').withValues(alpha: .13), radius: 8, child: Container(
                           alignment: AlignmentDirectional.centerStart,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(8),
-                            color: i == index || s.hovered || s.focused ? t.color('app-accent').withValues(alpha: .13) : null,
+                            color: i != index && (s.focused) ? t.color('app-accent').withValues(alpha: .13) : null,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,10 +201,10 @@ class AccessSuggestions extends StatelessWidget {
                               Text(item.detail, style: quiet, maxLines: 1, overflow: TextOverflow.ellipsis),
                             ],
                           ),
-                        ),
+                        )),
                       );
                     },
-                  ),
+                  )),
                 ),
             ],
           ),

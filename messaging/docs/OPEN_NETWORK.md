@@ -12,13 +12,13 @@ releasable at every step. **Status** lines say what is built; everything else is
 
 | Part | Where | Status (2026-11-23) |
 | --- | --- | --- |
-| Seams: a hub link and a hub socket that are not a WebSocket | `lib/net/hub_link.dart`, `relay/lib/hub.dart` | built, in 0.12.13 |
-| A link helper (iroh's relay server) for direct links | `tool/build-link.sh`, `tool/deploy-link.mjs`, `native/link-check/` | live at `https://satellite.im:7843` (UDP 7842 for address discovery), handed out by the relay (`GHOST_LINK_HELPERS`) since 2026-12-01, when Direct came on by default on computers; it was `https://gogho.st:7843` until 2026-12-05 |
+| Seams: a hub link and a hub socket that are not a WebSocket | `lib/net/hub_link.dart`, `services/relay/lib/hub.dart` | built, in 0.12.13 |
+| A link helper (iroh's relay server) for direct links | `tool/build/build-link.sh`, `tool/release/deploy-link.mjs`, `native/link-check/` | live at `https://satellite.im:7843` (UDP 7842 for address discovery), handed out by the relay (`GHOST_LINK_HELPERS`) since 2026-12-01, when Direct came on by default on computers; it was `https://gogho.st:7843` until 2026-12-05 |
 | The direct network's core (Rust, iroh 1.5) | `native/p2p/`, `lib/net/p2p/node_ffi*.dart` | built, reviewed, fixed; carried by the Android, Mac, Windows and Linux builds and never opened until Direct is switched on; run end to end between the Android emulator and a Mac through our link helper |
 | The direct route (`p2p`) | `lib/net/p2p/` | built, reviewed twice, fixed; offered in Settings › Routes on Android, the Mac, Windows and Linux, off until the person switches it on (`net_direct`; the default later). The contract it holds the core to is `lib/net/p2p/node.dart`. Next, a review of the core and the route together |
 | Checking the relay: the ledger, the name watch | `lib/net/ledger.dart`, `lib/net/name_watch.dart` | the name watch in 0.12.16; the ledger built, reviewed and fixed, running while Direct is on (it compares over direct links) |
-| Relays that talk to each other | `relay/lib/federation.dart` | built, reviewed four times, fixed (relay and app); merged; satellite.im's relay runs it switched off (`GHOST_FED` unset, deployed 2026-11-23); the app's side in 0.12.17. It is switched on once the v2 sign-in (0.12.17, the browser extension's 0.2.2) is in enough apps: `GHOST_HUB_NAMES` first, then `GHOST_FED=open` |
-| A relay hosted from the app | `lib/relay_host/`, its options in `relay/lib/hub.dart` and `federation.dart` | built on `relay-host`, reviewed twice and fixed; off by default, not merged yet. Usable for an app only once its public relay lets it stay, which satellite.im doesn't yet (section 5) |
+| Relays that talk to each other | `services/relay/lib/federation.dart` | built, reviewed four times, fixed (relay and app); merged; satellite.im's relay runs it switched off (`GHOST_FED` unset, deployed 2026-11-23); the app's side in 0.12.17. It is switched on once the v2 sign-in (0.12.17, the browser extension's 0.2.2) is in enough apps: `GHOST_HUB_NAMES` first, then `GHOST_FED=open` |
+| A relay hosted from the app | `lib/relay_host/`, its options in `services/relay/lib/hub.dart` and `federation.dart` | built on `relay-host`, reviewed twice and fixed; off by default, not merged yet. Usable for an app only once its public relay lets it stay, which satellite.im doesn't yet (section 5) |
 | The web client | `lib/web/`, `web/` | runs end to end in Chromium and WebKit (text, friends, circles' chat; no calls yet); merged after four reviews, its changes to phones and computers in 0.12.17 (part 6 says what it keeps and where it is served); not on `app.satellite.im` yet: its block and build are ready, its DNS record is to add |
 
 Each part is reviewed independently before it is switched on, and every review finding is fixed with a test that fails
@@ -104,7 +104,7 @@ How it is set up, and why (researched 2026-11-22, iroh 1.5.0):
   envelopes (below), and that is what a dial is given.
 - **Link helpers are ours, handed out by the relay.** iroh's public ones are for "development and hobby use only",
   so the app ships with none of its own: the relay's hub says which to use as an app signs in (`"helpers"`, from
-  `GHOST_LINK_HELPERS`), as it hands out the call relay. Ours is an `iroh-relay` on the box (`tool/deploy-link.mjs`,
+  `GHOST_LINK_HELPERS`), as it hands out the call relay. Ours is an `iroh-relay` on the box (`tool/release/deploy-link.mjs`,
   on Matt's word). With none, links are made only between devices that can reach each other's addresses as they
   are (one network).
 - **A phone's node is up only while there is something to say.** A node keeps every path warm every 5 seconds and
@@ -226,10 +226,10 @@ direct route yet), and anything while no two devices are ever online together.
 
 **What a restart loses** (GMFB-24). The hub holds what is kept for someone away, and what a room keeps, in memory;
 a restart loses it, and the `since` it says with each sign-in lets the ledger put that down to the restart, not to
-the relay. A relay whose keeper sets `GHOST_HUB_KEEP_HELD=1` keeps both on its disk too (`relay/lib/held_store.dart`):
+the relay. A relay whose keeper sets `GHOST_HUB_KEEP_HELD=1` keeps both on its disk too (`services/relay/lib/held_store.dart`):
 the sealed packets, and **who each is for, who sent it and when**, for up to seven days, so a stop loses nothing and
 a crash its last fifth of a second, and after a clean stop `since` stays the start of the hub before. It is off on
-our relay until Matt switches it on: it puts a week of who-wrote-to-whom on the box's disk (`relay/README.md`, "What
+our relay until Matt switches it on: it puts a week of who-wrote-to-whom on the box's disk (`services/relay/README.md`, "What
 it keeps"). A relay hosted from the app never keeps it.
 
 ## 4. Relays that talk to each other
@@ -240,7 +240,7 @@ says so (`"relay": {"id", "key"}`), which a build from before passes over.
 **A link between two relays** is one relay dialling the other's hub address and saying, in place of an app's
 hello, who it is, its own hub address where it has one, and a number it made up; the other answers with its own
 key. As built, each signs `"ghost-fed v2 "`, the number, both names and the address dialled, so a hello can't be
-used at another relay or another address; `relay/README.md` (Other relays) has every field, the allowances, and the
+used at another relay or another address; `services/relay/README.md` (Other relays) has every field, the allowances, and the
 standing links a relay keeps up. Each proves it holds its key; one that names a `url` is believed once the other has
 dialled that address and seen the same key there (TLS says whose address it is). A relay with no address of its own
 (one hosted from an app, section 5) links outward only. Whether a relay links at all is its keeper's choice:
@@ -280,7 +280,7 @@ Friends' apps follow the record; the old relay passes on what still comes to it.
 ## 5. A relay hosted from the app
 
 Matt, 2026-11-22: "i'd like everyone to be able to host a relay from their client". **Built** on `relay-host`
-(`lib/relay_host/`; the relay's options in `relay/lib/hub.dart` and `federation.dart`, each inert unless set, so
+(`lib/relay_host/`; the relay's options in `services/relay/lib/hub.dart` and `federation.dart`, each inert unless set, so
 satellite.im's relay, whose `bin/relay.dart` sets none, says and does what it did), off by default, on the Mac, Windows,
 Linux and Android. An iPhone and a browser have none (`lib/relay_host/relay_host.dart` chooses the half; a browser's
 build never names the relay package, which the guard test holds it to). Settings › Routes › Host a relay on this device
@@ -352,31 +352,31 @@ What stood in the way, surveyed 2026-11-22, and what answers each:
 | `Platform.isX` 166 times in 59 files: compiles, then throws in a browser | `lib/platform_info.dart`: the same questions, answered from `dart:io` where there is one and "a browser" where not |
 | `Isolate.run` in 14 files | `runAside()`: an isolate where there is one, in place where not |
 | `gzip` from `dart:io` on the sign-in path | A Dart one (`package:archive`) in the browser |
-| Argon2id (64 MiB, 3 passes) would freeze the page | The same JavaScript one the extension uses (`extension/src/ghost/crypto.ts`), which gives way as it works |
+| Argon2id (64 MiB, 3 passes) would freeze the page | The same JavaScript one the extension uses (`src/ghost/crypto.ts` in UplinkMessenger/keys-extension), which gives way as it works |
 | The platform seam (`SmsCalls`: about 40 calls) | `WebCalls`, beside `StandaloneCalls`: `UsernameChats` as it is, kept in IndexedDB as one record |
 | The Keychain | Every record in IndexedDB sealed with a key the page can use but not read out (WebCrypto, not extractable); the recovery words and the password's key not kept at all, and the password asked again whenever they are wanted (below: what a browser keeps) |
 | The hub's WebSocket | `hub_link_web.dart` (the seam) |
 | Pickers that hand back paths | Bytes in the browser |
 
 In the first version: signing in, friends and groups of friends, circles and their spaces' chat, calls (the
-browser's WebRTC, as `site/join/voice.js` already proves the room protocol in one), who is here, profiles,
+browser's WebRTC, as `website/public/join/voice.js` already proves the room protocol in one), who is here, profiles,
 reporting, formatting, forward secrecy. Not in it: texts through a phone, the other networks' chats (they need
 helper programs), Files spaces unless the build has them (below), files in a space's chat, plugins and the Marketplace, recording, the voice changer and noise removal, screen
 sharing, the local API, and the direct route (so the browser doesn't check the relay). A closed tab gets nothing:
 there is no push to a browser yet.
 
-Tried against a relay on this machine (`dart run relay/bin/relay.dart`), with accounts made for the test
+Tried against a relay on this machine (`dart run services/relay/bin/relay.dart`), with accounts made for the test
 (`tool/web/e2e.mjs`, in Chromium and WebKit).
 
 **Calls** (GMFB-30, GMFB-51) are the app's own call code (`lib/voice/`: the room protocol, its sealing, the TURN relay
 the hub hands out) on the browser's WebRTC: flutter_webrtc has a browser half, so `RtcMedia` runs there as it is. What
 differs is small: a browser plays a received sound only through a media element of the page's, so
-`lib/voice/call_sound.dart` puts each person's sound in an audio element (at their volume, up to as loud as they
+`packages/uplink_voice/lib/call_sound.dart` puts each person's sound in an audio element (at their volume, up to as loud as they
 arrive; silenced as muting and deafening say; through the speaker chosen where the browser lets a page choose one,
 which Safari doesn't). Settings › Voice and video there has the microphone, the browser's own noise suppression, the
 sound's bit rate, stereo, echo cancellation and automatic gain, and the camera's quality, and says what a browser's call leaves out: recording, the voice changer, noise
 removal beyond the browser's own (RNNoise, DeepFilterNet), boosting past 100% and screen sharing, all of which need the
-app's native halves. In every build since 2026-11-25 unless left out (`node tool/build-web.mjs --no-calls`,
+app's native halves. In every build since 2026-11-25 unless left out (`node tool/build/build-web.mjs --no-calls`,
 `Sms.browserCalls`; before, only with `--calls`). Tried by `tool/web/e2e.mjs`: two
 browsers ring each other and hear each other (WebRTC's own count of the sound's bytes and energy received, and the
 element playing it), muted is silence, both join a circle's voice space and hear each other, a camera's picture is
@@ -387,7 +387,7 @@ more reason the app has an address of its own.
 
 **Files spaces** (GMFB-30's last box) are the app's own files layer (`lib/files/`) with the few places it touches the
 device split off, as the rest of the web client was. What a browser does differently is only where bytes come from and
-go to; every rule stays in one place for both: the sealing and its chunks (`lib/net/file_seal.dart`), the relay's
+go to; every rule stays in one place for both: the sealing and its chunks (`packages/uplink_crypto/lib/file_seal.dart`), the relay's
 files routes, their signing and their errors (`FilesApi`), and the log, the roster, the queue and the rules of who may
 do what (`FilesStore`). The split, smallest first:
 
@@ -395,11 +395,11 @@ do what (`FilesStore`). The split, smallest first:
 | --- | --- |
 | dart:io's `HttpClient` under `FilesApi` | The page's own `fetch`, its answer read as it streams (`lib/files/files_http.dart`: a pair, with the request built and its answer read in plain Dart, `files_http_fetch.dart`, so a test drives it with a stand-in fetch) |
 | A file's path, read a piece at a time and hashed on another isolate (`FileSource`, `lib/files/file_source.dart`) | The picked or dropped `File`, read a piece at a time with `Blob.slice` and hashed a megabyte at a time between frames |
-| AES-GCM in Dart on isolates (`FastGcm`) | The browser's own AES-GCM (WebCrypto), chunk by chunk, with `FileSeal`'s own nonces and bindings (`lib/net/file_seal_async.dart`); the Dart one in a browser is a megabyte or two a second and holds the page still |
+| AES-GCM in Dart on isolates (`FastGcm`) | The browser's own AES-GCM (WebCrypto), chunk by chunk, with `FileSeal`'s own nonces and bindings (`packages/uplink_crypto/lib/file_seal_async.dart`); the Dart one in a browser is a megabyte or two a second and holds the page still |
 | The part file and the cache folder | What comes down goes into a `Blob` a chunk at a time (`lib/files/file_sink.dart`), checked against its SHA-256 as it comes, then saved with the browser's own download or shown in the page (pictures, videos and sounds where the app shows them) |
 | The lists, the queue and the cache kept on disk | Nothing kept: a space's list is read from the relay each time the page opens it, an upload stops with the tab (the relay lets its part go a day later, or Remove does), and what came down lasts until the tab closes |
 
-In every build since 2026-11-25 unless left out (`node tool/build-web.mjs --no-files`,
+In every build since 2026-11-25 unless left out (`node tool/build/build-web.mjs --no-files`,
 `--dart-define=GHOST_WEB_FILES=false`, `Sms.browserFiles`; before, only with `--files`). Nothing is opened in a tab of its own: a file someone put in a space could be a page with a
 script in it, and at the app's address it could read the store. So a browser shows pictures, videos and sounds in
 the app's own page (Flutter draws a picture; the `<video>` element plays the others) and saves everything else to
@@ -408,7 +408,7 @@ the downloads, as `application/octet-stream`. The relay lets app.satellite.im re
 `https://satellite.im/files/`; a relay's own `/app/` is the relay's own address and needs neither. What the web server in
 front of the relay answers on its own (a body over its limit, a `502` while the relay restarts) carries no CORS
 header, so a page across addresses sees only a failed request, which it takes as the relay out of reach: an upload
-waits and tries again (satellite.im's blocks take 10 MiB a request, `tool/deploy-site.mjs`; the app's pieces are 4 MB).
+waits and tries again (satellite.im's blocks take 10 MiB a request, `tool/release/deploy-site.mjs`; the app's pieces are 4 MB).
 Opening a file brings it into the tab only where the page shows it (`browserShowsHere`: a picture of 8 MB at most,
 words of 16 MB, a sound or a video of 512 MB), and only the first 256 KB of words is read out of the tab; anything
 else, or bigger, is downloaded when the person asks. What a browser keeps of
@@ -434,24 +434,24 @@ nothing is answered.
 
 ### Its address
 
-Ours is served at **app.satellite.im**, an address of its own (`tool/deploy-site.mjs --app`, `tool/lib/web_site.mjs`),
+Ours is served at **app.satellite.im**, an address of its own (`tool/release/deploy-site.mjs --app`, `tool/lib/web_site.mjs`),
 never under satellite.im: the site's pages have scripts written into them and `/join` takes an address to dial, and the
 relay's `/link`, `/files` and `/market` answer there too. A page at the same address as any of those shares the
 app's store, so a script slipped into one of them could read what the app keeps, and an account's identity can't be
 changed once it has been read. The build for it names its hub, `wss://satellite.im/hub`
-(`node tool/build-web.mjs --app`, `--dart-define=GHOST_WEB_HUB`), and its policy lets it speak to that and to its own
+(`node tool/build/build-web.mjs --app`, `--dart-define=GHOST_WEB_HUB`), and its policy lets it speak to that and to its own
 address and nothing else, but for the two things it sends over plain HTTP, from the page's own `fetch`
 (`lib/web/http.dart`): a report to the review, `https://satellite.im/market/abuse`, and feedback, `https://satellite.im/feedback`
 (`tool/lib/web_site.mjs` `connectFor`). The relay lets app.satellite.im read those two answers, and no others
 (`GHOST_APP_ORIGIN=https://app.satellite.im`: `Access-Control-Allow-Origin` on `/market/abuse` and `/feedback` alone,
-`relay/lib/relay.dart`). A relay anyone runs can serve the same app from its own `/app/` (`--web`, `GHOST_WEB_DIR`),
+`services/relay/lib/relay.dart`). A relay anyone runs can serve the same app from its own `/app/` (`--web`, `GHOST_WEB_DIR`),
 built without a hub, which then speaks to the hub beside it; feedback goes to that relay, beside the page, and a
 report can't go from there (reports go to Uplink's review, at another address its policy doesn't name), so
 the report sheet says where to report from instead: app.satellite.im, or the app on a phone or a computer. Feedback from a
 browser is words alone: a page can't choose a picture yet.
 
 Both addresses tell the browser the same things on every answer (`tool/web/headers.json`, held to by
-`test/web_build_test.dart` and `relay/test/web_app_test.dart`): the page's own policy as a header, with
+`test/web/web_build_test.dart` and `services/relay/test/web_app_test.dart`): the page's own policy as a header, with
 `frame-ancestors 'none'` (the worker, `argon2id.js`, which the page's `<meta>` doesn't reach, is held to it too);
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
 `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` of `same-origin`, and a `Permissions-Policy` that lets
@@ -482,9 +482,9 @@ Operators of other relays set their own policy.
   changes). The password-sealed copy is kept, so whoever opens the store could try passwords against it as fast as
   they like: a long password is what stands in the way.
 - **Signing out deletes the whole database**, its key with it, asks the server for `Clear-Site-Data: "storage"`
-  (`relay/lib/web_app.dart`, app.satellite.im's block; answered only to the page's own asking, `Sec-Fetch-Site:
+  (`services/relay/lib/web_app.dart`, app.satellite.im's block; answered only to the page's own asking, `Sec-Fetch-Site:
   same-origin`, so a link to it from anywhere else signs nobody out), and loads the page again at the welcome; it takes itself off the
-  account's devices by its own number (`acct-leave`, `relay/lib/accounts.dart`), which needs no account key. Deleted,
+  account's devices by its own number (`acct-leave`, `services/relay/lib/accounts.dart`), which needs no account key. Deleted,
   the database is gone to the page and to whoever uses the browser next; Chrome kept its bytes, the key among them,
   among the profile's files for a while after, until the `Clear-Site-Data` answer took them away. On a computer others
   use, a private window, or clearing the browser's data for the app, is the safer way.
@@ -500,7 +500,7 @@ Operators of other relays set their own policy.
   A relay that doesn't hold the account at all (another relay, one that lost what it kept) can make no device delete
   or forget anything: it says so, and offers to list the device again, which puts the account on that relay from the
   device without signing in (signing in would put the backup's friends and circles in place of the device's). The relay
-  is to be deployed before an app with this (`relay/README.md`).
+  is to be deployed before an app with this (`services/relay/README.md`).
   A store that can't be opened (a record under another key, or changed) is deleted too, and the person is asked to
   sign in again, never made someone new under the account's choices; one that can't be read just now (busy, full) is
   not started on, and nothing is written over it.

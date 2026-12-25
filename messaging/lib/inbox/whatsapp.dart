@@ -7,12 +7,12 @@ import '../files/received_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart';
 import '../sms.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 import 'signal.dart' show signalReactions;
 
@@ -23,14 +23,13 @@ abstract class WhatsAppLink {
   Future<void> close();
 }
 
-/// What the person is told before linking WhatsApp, and in WhatsApp's settings (Matt, 2026-11-17: "enable whatsapp
-/// but warn the user that it's unsupported by whatsapp").
+/// What the person is told before linking WhatsApp, and in WhatsApp's settings.
 const whatsAppWarning =
     'WhatsApp doesn\'t support or allow other apps. Uplink links as another of your devices, the way WhatsApp Web does, through the open-source whatsmeow library. WhatsApp may suspend or ban accounts it finds using unofficial apps. Use it at your own risk.';
 
-/// WhatsApp, linked to the person's account as another device, as WhatsApp Web is (Matt, 2026-11-17: "enable whatsapp
-/// but warn the user that it's unsupported by whatsapp"): the helper `whatsapp-sidecar` (sidecar/whatsapp, on
-/// whatsmeow, MPL-2.0) runs as a child process and speaks sidecar/whatsapp/PROTOCOL.md, as Signal's does.
+/// WhatsApp, linked to the person's account as another device, as WhatsApp Web is: the helper `whatsapp-sidecar`
+/// (native/bridges/whatsapp, on whatsmeow, MPL-2.0) runs as a child process and speaks native/bridges/whatsapp/PROTOCOL.md, as
+/// Signal's does.
 ///
 /// Signing in is WhatsApp's own linking: a QR code that WhatsApp on the person's phone scans (Settings › Linked devices
 /// › Link a device), or an eight-letter code typed there instead. Unlike Signal, WhatsApp gives a new linked device its
@@ -108,7 +107,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// The eight-letter code to type on the phone instead, once asked for ([pairWithPhone]).
   String? get pairCode => _pairCode;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/whatsapp' : '${DeskStore.defaultDir().path}/whatsapp');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/whatsapp' : '${DeskProfile.current.dataDir.path}/whatsapp');
   File get _file => File('$_dir/chats.json');
 
   @override
@@ -116,14 +115,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error('whatsapp') ?? 'The WhatsApp helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -214,7 +217,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
   /// (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<WhatsAppLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<WhatsAppLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
@@ -225,6 +229,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     await Directory(_dir).create(recursive: true);
     try {
       final (program, args) = helperCommand(binary, ['--dir', _dir]);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await Process.start(program, args));
     } catch (_) {
       return null;
@@ -234,7 +239,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   // --- linking ------------------------------------------------------------------------------------------------------
 
   /// Asks the helper for a QR code to link this device with ([qr]). Only after the person has agreed to the warning
-  /// ([whatsAppWarning]; lib/ui/inbox_signin_whatsapp.dart).
+  /// ([whatsAppWarning]; lib/ui/inbox/inbox_signin_whatsapp.dart).
   Future<void> begin() async {
     if (_link == null) return;
     _error = null;
@@ -330,6 +335,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _jid = null;
     _files.clear();
     _pointers.clear();
+    touch();
     // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
     // would find it all again.
     await _writer.settled;
@@ -374,6 +380,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   void _takeGroup(Map m) {
     final gid = m['id'] as String?;
     if (gid == null) return;
+    touch();
     _groups.add(gid);
     final title = (m['title'] as String?)?.trim();
     if (title != null && title.isNotEmpty) _names[gid] = title;
@@ -387,20 +394,30 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       final jid = m['jid'] as String?;
       if (jid == null) continue;
       _takeName(m);
-      final number = (m['number'] as String?)?.trim();
-      _contacts[jid] = number == null || number.isEmpty ? null : number;
+      final said = (m['number'] as String?)?.trim();
+      final number = said == null || said.isEmpty ? null : said;
+      // It may show in any chat ([_titleOf], [_quoteName]).
+      if (_contacts[jid] != number) touch();
+      _contacts[jid] = number;
     }
   }
 
-  /// Someone's name, as the helper found it. An empty name never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it; false where it says nothing new. An empty name never stands in for one.
+  bool _takeName(Map m) {
     final jid = m['jid'] as String?;
-    if (jid == null) return;
-    final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names[jid] = name;
-    if (m['avatar'] is String) _avatars[jid] = m['avatar'] as String;
-    final number = (m['number'] as String?)?.trim();
-    if (number != null && number.isNotEmpty) _numbers[jid] = number;
+    if (jid == null) return false;
+    final name = (m['name'] as String?)?.trim() ?? '', number = (m['number'] as String?)?.trim() ?? '';
+    final named = name.isNotEmpty && _names[jid] != name, numbered = number.isNotEmpty && _numbers[jid] != number;
+    if (named) _names[jid] = name;
+    if (numbered) _numbers[jid] = number;
+    // Either may show in any chat. A face is in the row of their own alone: beside a message it is asked for as it is
+    // drawn ([faceOf]).
+    if (named || numbered) touch();
+    final face = m['avatar'];
+    if (face is! String || _avatars[jid] == face) return named || numbered;
+    _avatars[jid] = face;
+    touch(jid);
+    return true;
   }
 
   @override
@@ -423,18 +440,27 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       : InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: _numbers[chat.id] ?? _numberOf(chat.id));
 
   @override
-  List<InboxContact> get contacts => [
-        for (final e in _contacts.entries)
-          if (e.key != _jid)
-            InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
-      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<InboxContact> get contacts {
+    assert(() {
+      InboxNetwork.debugContactLists++;
+      return true;
+    }());
+    return [
+      for (final e in _contacts.entries)
+        if (hasContact(e.key))
+          InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  @override
+  bool hasContact(String chatId) => chatId != _jid && _contacts.containsKey(chatId);
 
   /// A chat with someone on WhatsApp is named by their JID: it is in the list from the first message sent.
   @override
   Future<String?> chatWith(InboxContact contact) async =>
       _state == InboxState.ready && contact.network == id && contact.id != _jid && !hiddenFromDirectory.contains(contact.id) ? contact.id : null;
 
-  /// A WhatsApp group as its drawer shows it (sidecar/whatsapp group_info). Read only: changes are made in WhatsApp.
+  /// A WhatsApp group as its drawer shows it (native/bridges/whatsapp group_info). Read only: changes are made in WhatsApp.
   @override
   Future<GroupDetails?> groupDetails(String chatId) async {
     if (_state != InboxState.ready || !_groups.contains(chatId)) return null;
@@ -488,9 +514,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
         _takeContacts((m['list'] as List?) ?? const []);
         notifyListeners();
       case 'name':
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'group':
         _takeGroup(m);
         _save();
@@ -519,11 +546,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       case 'receipt':
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final ids = {for (final i in (m['ids'] as List? ?? const [])) '$i'};
+        // As Signal's: the screens are given one word, sent, for one brought and one read, so the chat is told only of a
+        // message they still had as going, or as not gone. Whoever draws either tells the chat of it here.
+        var news = false, shown = false;
         for (final x in _messages['${m['chat']}'] ?? const <Map<String, Object?>>[]) {
-          if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read') x['state'] = kind;
+          if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read' && x['state'] != kind) {
+            if (x['state'] == 'sending' || x['state'] == 'failed') shown = true;
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(m['chat'].toString());
+        if (news) _save();
+        if (shown) notifyChat(m['chat'].toString());
       case 'deleted':
         _messages['${m['chat']}']?.removeWhere((x) => x['id'] == '${m['target_id']}');
         _ids.remove('${m['chat']}');
@@ -538,7 +572,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final group = m['group'] == true;
     if (group) _groups.add(chat);
     final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names.putIfAbsent(chat, () => name);
+    if (name != null && name.isNotEmpty) _learnName(chat, name);
     final fresh = !_chats.containsKey(chat);
     for (final x in (m['messages'] as List? ?? const [])) {
       _take((x as Map).cast<String, Object?>());
@@ -555,17 +589,13 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// Keeps a message (a live one or one from history) in its chat; false if it was here already.
   bool _take(Map<String, Object?> m) {
     final chat = '${m['chat']}';
+    // One that is here already may still say its chat is a group, and nobody is told.
+    touch(chat);
     final group = m['group'] == true;
     if (group) _groups.add(chat);
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty && m['mine'] != true) {
-      if (group) {
-        _names.putIfAbsent(from, () => name);
-      } else {
-        _names.putIfAbsent(chat, () => name);
-      }
-    }
+    if (name != null && name.isNotEmpty && m['mine'] != true) _learnName(group ? from : chat, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final mid = '${m['id'] ?? ''}';
     final ids = _idsOf(chat, list);
@@ -591,6 +621,13 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final c = _chats.putIfAbsent(chat, () => {'unread': 0});
     if (ts > ((c['last'] as int?) ?? 0)) c['last'] = ts;
     return true;
+  }
+
+  /// Keeps [name] for [who], where none is held yet. It may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names.containsKey(who)) return;
+    _names[who] = name;
+    touch();
   }
 
   /// The ids of [chat]'s messages, for knowing one that is here already without looking through them all. Made from
@@ -673,7 +710,14 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of WhatsApp went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   // --- the chats and their messages, as the screens have them -----------------------------------------------------
@@ -697,7 +741,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null) return null;
-    return _chatRow(chatId, c);
+    return keptRow(chatId, () => _chatRow(chatId, c));
   }
 
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
@@ -719,7 +763,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
 
   @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[for (final e in _chats.entries) _chatRow(e.key, e.value)];
+    final out = <InboxChat>[for (final e in _chats.entries) keptRow(e.key, () => _chatRow(e.key, e.value))];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -735,7 +779,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => [
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () => [
         for (final m in _messages[chatId] ?? const <Map<String, Object?>>[])
           InboxMessage(
             id: '${m['id']}',
@@ -751,7 +795,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
             replyText: (m['quote'] as Map?)?['text'] as String?,
             replySender: _quoteName((m['quote'] as Map?)?['author'] as String?),
           ),
-      ];
+      ]);
 
   @override
   String? faceOf(String user) => _avatars[user];
@@ -767,7 +811,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// never negative; what the helper said of it is kept under that number, to bring it down by.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       // A WhatsApp sticker (its pointer is one), or one of Uplink's sent from here: drawn on its own, with no bubble.
@@ -824,13 +868,14 @@ class WhatsApp extends InboxNetwork with HelperWatch {
         });
         _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = ts;
+        touch(chatId);
       } catch (e) {
         _error = '$e';
         break;
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// Copies a file being sent into this network's own folder, so its bubble still has it after the place it was
@@ -850,6 +895,9 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn),
   /// the one download is waited for, as lib/inbox/signal.dart and lib/inbox/account_helper.dart do. Two at once wrote
   /// one path through one `.part` file, and the second found it renamed away.
@@ -865,12 +913,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final pointer = a['pointer'];
     if (pointer is! Map || pointer['kind'] == null) return null;
     final ext = switch ('${a['mime'] ?? ''}'.split(';').first) {
@@ -886,17 +940,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'pointer': pointer, 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';
+      touchFile(fileId);
       return null;
     }
   }
@@ -981,12 +1036,12 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads the file back, to show what was seen before the helper has said anything.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
       });
@@ -1012,7 +1067,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final done = Completer<Object?>();
     _waiting[id] = done;
     link.say({'id': id, 'op': op, ...args});
-    // Longer than the helper gives each (sidecar/whatsapp's do: a minute, three for files), so its own reason arrives.
+    // Longer than the helper gives each (native/bridges/whatsapp's do: a minute, three for files), so its own reason arrives.
     final wait = switch (op) { 'download' || 'send_media' => 190, 'send' || 'react' || 'delete' || 'read' || 'groups' || 'group_info' || 'pair_phone' => 75, _ => 30 };
     return done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
@@ -1106,7 +1161,7 @@ String? whatsAppLogLine(String line) {
   return out.length > 300 ? out.substring(0, 300) : out;
 }
 
-/// A WhatsApp group as the helper's group_info gives it (sidecar/whatsapp groupInfo), in the drawer's words. Read
+/// A WhatsApp group as the helper's group_info gives it (native/bridges/whatsapp groupInfo), in the drawer's words. Read
 /// only here: WhatsApp's own app changes it.
 GroupDetails whatsAppGroupDetails(Map m, {Map<String, String> names = const {}}) {
   GroupPerson person(Object? raw) {

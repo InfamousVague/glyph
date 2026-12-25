@@ -7,7 +7,7 @@ import 'package:uplink_voice/rtc.dart' show CallSeen;
 /// behind a locked screen.
 ///
 /// What is only ever looked at stops while it can't be: a call's sound goes on, but how loud each voice is, read
-/// several times a second to ripple a face, is not read (lib/voice/rtc.dart). Matt, 2026-11-24, with Android's battery
+/// several times a second to ripple a face, is not read (packages/uplink_voice/lib/rtc.dart). Matt, 2026-11-24, with Android's battery
 /// page saying "High CPU usage" under the app: "please see what you can do about the high CPU usage"; a call cost the
 /// same with the phone in a pocket as with its screen on (docs/performance-audit.md, "Calls").
 ///
@@ -22,7 +22,7 @@ class AppSeen {
   /// Whether the app is in front of the person now: on the screen and the one being used (a computer's window with
   /// the keyboard's attention, a phone's app open with nothing pulled over it). Told when that changes.
   ///
-  /// What is shown is **read** only while this is so (Matt, 2026-12-02: "rework ... how messages are marked as read"):
+  /// What is shown is **read** only while this is so:
   /// a conversation left open in a window behind others, or on a phone in a pocket, used to mark everything that came
   /// into it read as it came, with nobody looking, and now that a read is told to every device of the account
   /// (Friends.readKind) it would be read everywhere. Stricter than [now], which a window behind another still is.
@@ -74,8 +74,7 @@ class AppSeen {
 }
 
 /// A repeating timer with two paces: [seen] while the app is on the screen, [away] while it is not, and none at all
-/// away where [away] is null (Matt, 2026-11-29: "Uplink is using 2x more battery than reddit, are there any obvious
-/// performance improvements we can make?"). Kept running past the screen by a foreground service, the app went on
+/// away where [away] is null. Kept running past the screen by a foreground service, the app went on
 /// asking each network every 15 to 30 seconds with the phone in a pocket: each asking wakes the phone's radio, which
 /// then stays up for seconds, so at that pace it never slept.
 ///

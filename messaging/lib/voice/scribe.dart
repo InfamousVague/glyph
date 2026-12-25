@@ -1,5 +1,4 @@
-/// Scribe: a recorded call's words, written out with who said each line and when (Matt, 2026-11-19: "Start with the
-/// recording plugin, then scribe").
+/// Scribe: a recorded call's words, written out with who said each line and when.
 ///
 /// A recording's MP4 has a track for each voice (lib/voice/recorder.dart), so who said what needs no guessing: each
 /// track is heard on its own by the device's own speech recognition (android Scribe.kt, macos/ios Scribe.swift), cut
@@ -109,8 +108,25 @@ class CallScribe extends ChangeNotifier {
   /// The recordings being written out now, by id, and how far each is (0 to 1).
   final Map<String, double> working = {};
 
-  /// The file beside [r]'s MP4 with [ext] in place of `mp4`.
-  static File _file(Recording r, String ext) => File(r.path.replaceFirst(RegExp(r'\.mp4$'), '.$ext'));
+  /// Keep the transcript beside the recording. A recording with another
+  /// extension still needs a distinct path so writing or forgetting its
+  /// transcript can never overwrite or delete the recording itself.
+  static File _file(Recording r, String ext) {
+    final stem = r.path.toLowerCase().endsWith('.mp4') ? r.path.substring(0, r.path.length - 4) : r.path;
+    return File('$stem.$ext');
+  }
+
+  /// The plain text attachment for sharing a transcript.
+  String textPathOf(Recording r) => _file(r, 'txt').path;
+
+  /// Dashboard reads should never start transcription or block on file I/O.
+  Future<Transcript?> readSaved(Recording r) async {
+    try {
+      return Transcript.fromJson(jsonDecode(await _file(r, 'transcript.json').readAsString()));
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// [r]'s words, where they were written out already.
   Transcript? of(Recording r) {

@@ -10,7 +10,7 @@ import 'ai/summary_sync.dart';
 import 'net/moves.dart';
 import 'app_state.dart';
 import 'platform_info.dart';
-import 'snooze.dart';
+import 'chat/snooze.dart';
 import 'sms.dart' show Sms;
 import 'circles/circles.dart';
 import 'circles/relay_offers.dart';
@@ -21,7 +21,7 @@ import 'friends/friends.dart';
 import 'friends/groups.dart';
 import 'me/lookup_budget.dart';
 import 'me/me.dart';
-import 'net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'net/home_record.dart' show splitUsername;
 import 'net/hub_carrier.dart';
 import 'net/auto_relay.dart';
@@ -29,13 +29,13 @@ import 'relay_host/remote_relay.dart';
 import 'net/circle_fallback.dart';
 import 'net/name_watch.dart';
 import 'net/net.dart';
-import 'scheduled.dart';
-import 'ui/rail_sync.dart';
+import 'chat/scheduled.dart';
+import 'inbox/telegram_approval.dart';
+import 'ui/shell/rail_sync.dart';
 import 'voice/channels.dart';
 
 /// The app's own network, started where it runs here rather than on a paired phone: on the Android phone, on an
-/// iPhone of its own, and on a computer with no phone linked (Matt, 2026-11-18: "a user can use the app without linking
-/// the phone since some people may be joining just to enter circles or use telegram and signal but not SMS").
+/// iPhone of its own, and on a computer with no phone linked.
 ///
 /// The routes to other phones (lib/net/net.dart), friends reached by them, groups, voice and the circles that ride
 /// it, in that order; the accounts linked and the handles watched for (Settings › Me); and friends by username, heard
@@ -47,8 +47,10 @@ Future<void> startOwnFriends(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
+  // The rail's order and folders, the same on every device too (lib/ui/shell/rail_sync.dart).
   RailSync.startApp(app);
+  // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
+  TelegramApproval.startApp(app);
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
@@ -60,14 +62,13 @@ Future<void> startOwnFriends(AppState app) {
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
   CircleFallback.instance.start(app, busy: () => Voice.instance.session != null);
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
-  // An Uplink account of this computer's own, under the identity it took on (Matt, 2026-11-18: "there doesn't seem to be
-  // a way to login on desktop just to claim a username, i would like to be able to link a session to a new account").
+  // An Uplink account of this computer's own, under the identity it took on.
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
-  // Messages scheduled from Send (lib/scheduled.dart): sent as their times come, and any that came while closed.
+  // Messages scheduled from Send (lib/chat/scheduled.dart): sent as their times come, and any that came while closed.
   Scheduled.instance.start(app);
-  // Conversations snoozed from Messages (lib/snooze.dart): back at the top as their times come, with a notification.
+  // Conversations snoozed from Messages (lib/chat/snooze.dart): back at the top as their times come, with a notification.
   startSnoozed(app);
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
@@ -137,8 +138,10 @@ Future<void> startPeople(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
+  // The rail's order and folders, the same on every device too (lib/ui/shell/rail_sync.dart).
   RailSync.startApp(app);
+  // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
+  TelegramApproval.startApp(app);
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // What checks the relay is started quietly: nothing it does can stop groups, voice and the circles starting after it.
@@ -154,18 +157,17 @@ Future<void> startPeople(AppState app) {
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
-  // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"): where this
+  // An Uplink account (lib/account): where this
   // device is signed in to one, the relay is asked whether it still is.
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
   unawaited(Recovery.instance.start());
-  // Messages scheduled from Send (lib/scheduled.dart): sent as their times come, and any that came while closed.
+  // Messages scheduled from Send (lib/chat/scheduled.dart): sent as their times come, and any that came while closed.
   Scheduled.instance.start(app);
-  // Conversations snoozed from Messages (lib/snooze.dart): back at the top as their times come, with a notification.
+  // Conversations snoozed from Messages (lib/chat/snooze.dart): back at the top as their times come, with a notification.
   startSnoozed(app);
   // Friends by username (lib/friends/buddies.dart): heard over the hub, so it is dialled while any are kept, and from
-  // the moment there is a username of your own, so a first friend request reaches you (Matt, 2026-11-16: "We need a
-  // way to add friends on the network by username on the contacts page and see friend requests").
+  // the moment there is a username of your own, so a first friend request reaches you.
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
 
@@ -263,7 +265,7 @@ void _checkRelay(AppState app) {
   follow();
 }
 
-/// Snoozes (lib/snooze.dart), each said when it ends: a notification on the phone that opens the app; on a computer,
+/// Snoozes (lib/chat/snooze.dart), each said when it ends: a notification on the phone that opens the app; on a computer,
 /// which has none of its own, in the app while it is open (GMFB-36).
 void startSnoozed(AppState app) {
   // Sms.notifyInbox puts one up on an Android phone's own app, and nowhere else.

@@ -2,7 +2,7 @@
 /// video call, the way you would a phone, without making a space first").
 ///
 /// A call between two friends by username is a channel of its own that only the two of them can work out: its seed is
-/// made from their two names ([channelWith]), so the call is the existing WebRTC call of a space (lib/voice/rtc.dart,
+/// made from their two names ([channelWith]), so the call is the existing WebRTC call of a space (packages/uplink_voice/lib/rtc.dart,
 /// with the relay's TURN server where the two can't reach each other), with no space made and nothing listed.
 ///
 /// Ringing is said in sealed `voice` envelopes, as a group's ringing is (lib/voice/channels.dart):
@@ -25,10 +25,10 @@ import 'package:flutter/foundation.dart';
 
 import '../friends/buddies.dart';
 import '../me/me.dart';
-import '../net/carrier.dart' show Peer;
-import '../net/crypto.dart';
+import 'package:uplink_routes/carrier.dart' show Peer;
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';
@@ -96,6 +96,10 @@ class _Outgoing {
   Timer? gives;
 }
 
+/// The friend a call is with before they are in it: [ringing] while this device rings them, not where they rang it and
+/// were answered. The call's page draws them from it (lib/ui/calls/call_layouts.dart).
+typedef FriendRung = ({Buddy buddy, VoiceChannel channel, bool video, bool ringing});
+
 /// Rings a friend and is rung by one: makes the call's channel, says and hears the ringing envelopes, and keeps the
 /// call lines in the conversation.
 class FriendCalls {
@@ -117,6 +121,13 @@ class FriendCalls {
 
   /// The call this device is ringing out, while it is.
   String? get ringingOut => _out?.id;
+
+  /// Who the call this device is in is with, until they are in it; null in any other call, and in none.
+  final ValueNotifier<FriendRung?> rung = ValueNotifier(null);
+
+  void _notRung(VoiceChannel c) {
+    if (rung.value?.channel.room == c.room) rung.value = null;
+  }
 
   /// Told when a call this device made ends unanswered, with why ("declined", "no answer"): the screen says so.
   final ValueNotifier<String?> ended = ValueNotifier(null);
@@ -149,9 +160,13 @@ class FriendCalls {
     if (Buddies.instance.apart(buddy)) return failed('different_relay');
     final c = channelWith(me, buddy.id, buddy.shown);
     await (join ?? (c, v) => Voice.instance.join(c, video: v))(c, video);
+    rung.value = (buddy: buddy, channel: c, video: video, ringing: true);
     final id = NetCrypto.hex(NetCrypto.randomBytes(8));
     final sent = await _port.send(peer, Envelope(kind: 'voice', body: {'t': 'call', 'i': id, 'v': video, 'n': _myName}), urgent: true);
-    if (!sent) return failed('not_sent');
+    if (!sent) {
+      _notRung(c);
+      return failed('not_sent');
+    }
     Analytics.instance.capture(UsageEvent.callStarted, {'kind': 'friend', 'video': video});
     final out = _out = _Outgoing(id, buddy, video, c);
     Sounds.instance.loop(UiSound.ringOut);
@@ -161,6 +176,7 @@ class FriendCalls {
 
   /// Someone came into the call this device is ringing out: answered.
   void joined(VoiceChannel c) {
+    _notRung(c);
     final out = _out;
     if (out == null || out.channel.room != c.room) return;
     Analytics.instance.capture(UsageEvent.callAnswered, {'kind': 'friend', 'video': out.video});
@@ -171,6 +187,7 @@ class FriendCalls {
 
   /// This device left [c]: a call it was still ringing out is called off, and the friend's devices stop ringing.
   void left(VoiceChannel c) {
+    _notRung(c);
     final out = _out;
     if (out == null || out.channel.room != c.room) return;
     _cancel(out, 'cancelled');
@@ -226,7 +243,7 @@ class FriendCalls {
         return true;
       case 'cancel':
         final ring = v.ringing;
-        if (ring == null || ring.call != id) return true;
+        if (ring == null || ring.callId != id) return true;
         final buddy = Buddies.instance.byId(r.peer.id);
         v.clearRing(ring);
         if (buddy != null) _missed(buddy, ring);
@@ -246,7 +263,7 @@ class FriendCalls {
         // Another device of this account answered or declined: this one stops ringing, with no missed call kept.
         if (!mine) return true;
         final ring = v.ringing;
-        if (ring != null && ring.call == id) v.clearRing(ring);
+        if (ring != null && ring.callId == id) v.clearRing(ring);
         return true;
     }
     return false;
@@ -256,17 +273,21 @@ class FriendCalls {
 
   /// The friend's ring answered here: the other devices of this account stop ringing.
   void answered(VoiceRing ring) {
-    final id = ring.call;
+    final id = ring.callId;
     if (id == null) return;
-    unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'answered', 'i': id})).catchError((_) {}));
+    final buddy = Buddies.instance.byId(ring.caller ?? '');
+    if (buddy != null) rung.value = (buddy: buddy, channel: ring.channel, video: ring.video, ringing: false);
+    _tellMine(id);
   }
+
+  void _tellMine(String id) => unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'answered', 'i': id})).catchError((_) {}));
 
   /// The friend's ring declined here: the caller is told, and this account's other devices stop ringing.
   void decline(VoiceRing ring) {
-    final id = ring.call, caller = ring.caller;
+    final id = ring.callId, caller = ring.caller;
     if (id == null || caller == null) return;
     final peer = _port.peerOf(caller);
     if (peer != null) unawaited(_port.send(peer, Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})).catchError((_) => false));
-    answered(ring);
+    _tellMine(id);
   }
 }

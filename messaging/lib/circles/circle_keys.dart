@@ -1,14 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
-import '../net/fast_gcm.dart';
-import '../net/forward_secrecy.dart' show FsStore, MemoryFsStore;
-import '../net/ml_kem.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
+import 'package:uplink_crypto/ml_kem.dart';
 import '../net/hub_carrier.dart' show NetSigner;
+import '../voice/seal_check.dart' show SealJob, checkSeals;
 import 'circle.dart';
 
 /// A circle's key, changed when someone is put out of it (GMFB-26, from the Uplink gap review: "rotate the circle's
@@ -62,15 +63,15 @@ class CircleKeys {
 
   /// Whether this device makes a circle a new key when someone is put out of it ([Circles.rotateKey]). Off: while
   /// builds from before [enabled] are about, a new key would lock them out of the circle at its first removal, and
-  /// that can't be undone for a circle. On since 0.13.13 (GMFB-26 step 3; Matt, 2026-12-04: "switch on next
-  /// release"): a build from before [enabled] came on (2026-11-26) is locked out of a circle at its first removal.
+  /// that can't be undone for a circle. On since 0.13.13 (GMFB-26 step 3): a build from before [enabled] came on
+  /// (2026-11-26) is locked out of a circle at its first removal.
   static bool makes = true;
 
   /// Whether this device, as a circle's owner or an admin, makes the circle a new key when its newest is
   /// [renewEveryFor] old and something has been said under it since ([renewDue], [Circles.lookRenewKeys]; Matt,
   /// 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"). With it, a copy of a member's device
   /// reads what is said in the circle only until the next new key after its inbox was made anew ([renewInbox]), at
-  /// most a week or so, where until now it read until someone was put out. On since 2026-12-06 (Matt: "Turn on B5");
+  /// most a week or so, where until now it read until someone was put out. On since 2026-12-06;
   /// built off and staged as [makes] was, since the first new key a circle has locks out of it every build from before
   /// [enabled] (2026-11-26), and with this every circle where anything is said gets one within a week.
   static bool renews = true;
@@ -82,7 +83,7 @@ class CircleKeys {
   /// with this opens entries either way, under any key of the circle it holds, old ones too, so files from before
   /// stay readable. Built off and staged as [makes] was, since builds from before this (before 0.13.23) can't open an
   /// entry under an epoch's key and so don't see files added to a circle's Files space after its first key. On since
-  /// 2026-12-06 (Matt: "Turn them on").
+  /// 2026-12-06.
   static bool files = true;
 
   final FsStore _secrets;
@@ -117,8 +118,7 @@ class CircleKeys {
   /// [inboxKeepFor].
   final List<({NetKeys keys, Uint8List? kem, int retired})> _oldInboxes = [];
 
-  /// How often a device makes a new inbox (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B4
-  /// next"). Someone who copied a device holds its inbox, so every key a circle makes afterwards is boxed to them too,
+  /// How often a device makes a new inbox. Someone who copied a device holds its inbox, so every key a circle makes afterwards is boxed to them too,
   /// for as long as the device keeps it: until now, until it signed out. Once its members have heard the new one, keys
   /// made after are boxed to that, which the copy doesn't hold.
   static const inboxRenewEvery = Duration(days: 7);
@@ -253,9 +253,14 @@ class CircleKeys {
     if (kemMade || _dropOldInboxes()) await _save();
   }
 
-  /// Keeps everything, as [load] reads it; writes go one after another.
+  /// The save asked for that hasn't begun, one at most: whoever asks meanwhile shares it.
+  Future<void>? _waiting;
+
+  /// Keeps everything, as [load] reads it; writes go one after another. Each writes what is held as it begins, so
+  /// changes made in one turn, or while the write before is on its way, are one write, and each is kept by the time
+  /// its own save is done.
   Future<void> _save() {
-    final text = jsonEncode({
+    String text() => jsonEncode({
       'd': device,
       'i': NetCrypto.hex(_inbox.scalar),
       'iq': NetCrypto.hex(_inboxKem),
@@ -274,7 +279,10 @@ class CircleKeys {
       'kh': _hinted,
       'ss': _said,
     });
-    return _writing = _writing.catchError((_) {}).then((_) => _secrets.write(secretsName, text));
+    return _waiting ??= _writing = _writing.catchError((_) {}).then((_) {
+      _waiting = null;
+      return _secrets.write(secretsName, text());
+    });
   }
 
   /// Everything written, for a test.
@@ -496,11 +504,11 @@ class CircleKeys {
   // --- inboxes ----------------------------------------------------------------------------------------------------------
 
   /// What a device's identity signs to say an inbox is its own: the circle, the device and the inbox's key.
-  static List<int> inboxMessage(String seed, String device, List<int> inbox) => utf8.encode('ghost-circle inbox v1|$seed|$device|${NetCrypto.hex(inbox)}');
+  static Uint8List inboxMessage(String seed, String device, List<int> inbox) => utf8.encode('ghost-circle inbox v1|$seed|$device|${NetCrypto.hex(inbox)}');
 
   /// What a device's identity signs to say an inbox's ML-KEM key is its own too: the inbox's message and the
   /// key's SHA-256, so it can't be said beside someone else's inbox.
-  static List<int> inboxPqMessage(String seed, String device, List<int> inbox, List<int> kem) =>
+  static Uint8List inboxPqMessage(String seed, String device, List<int> inbox, List<int> kem) =>
       utf8.encode('ghost-circle inbox pq1|$seed|$device|${NetCrypto.hex(inbox)}|${NetCrypto.hex(NetCrypto.sha256(kem))}');
 
   /// What this device says in [seed]'s circle's room so that a new key can be sealed to it: its inbox, signed by
@@ -523,22 +531,54 @@ class CircleKeys {
   /// Its ML-KEM key where one is said, signed with it and fit to seal to (FIPS 203's check); without, an inbox all the
   /// same, boxed on P-256 alone.
   static CircleInbox? inboxOf(String seed, String from, Object? said) {
+    final i = inboxHeard(from, said);
+    return i == null ? null : inboxChecked(seed, i);
+  }
+
+  /// [i], heard in [seed]'s circle's room, as [inboxOf] would have answered for it: null where its signature doesn't
+  /// hold.
+  static CircleInbox? inboxChecked(String seed, SaidInbox i) {
+    if (!NetCrypto.verifyOnce(i._by, inboxMessage(seed, i.device, i._key), i._sig)) return null;
+    final kem = i._kem;
+    return i._checked(kem: kem != null && NetCrypto.verifyOnce(i._by, inboxPqMessage(seed, i.device, i._key, kem), i._kemSig!));
+  }
+
+  /// Each of [said] in [seed]'s circle's room as [inboxChecked] answers for one: a circle's many at once, off the
+  /// screens' isolate, as a space's seals are ([checkSeals]).
+  static Future<List<CircleInbox?>> checkInboxes(String seed, List<SaidInbox> said) async {
+    final holds = await checkSeals(<SealJob>[
+      for (final i in said) ...[
+        (key: i._by, bytes: inboxMessage(seed, i.device, i._key), sig: i._sig),
+        if (i._kem case final kem?) (key: i._by, bytes: inboxPqMessage(seed, i.device, i._key, kem), sig: i._kemSig!),
+      ],
+    ]);
+    final out = <CircleInbox?>[];
+    var n = 0;
+    for (final i in said) {
+      final inbox = holds[n++], kem = i._kem != null && holds[n++];
+      out.add(inbox ? i._checked(kem: kem) : null);
+    }
+    return out;
+  }
+
+  /// [said] read as an inbox of [from]'s, by all that can be seen of it but its signatures: its parts and their lengths,
+  /// that its key is [from]'s, and that its ML-KEM key is fit to seal to (left out where not). Null where it is none.
+  static SaidInbox? inboxHeard(String from, Object? said) {
     if (said is! Map) return null;
     final k = said['k'], d = said['d'], b = said['b'], sig = said['sig'];
     if (k is! String || d is! String || b is! String || sig is! String) return null;
     if (!RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || !RegExp(r'^[0-9a-f]{32}$').hasMatch(d) || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(b) || sig.length != 128) return null;
     final key = NetCrypto.unhex(k), inbox = NetCrypto.unhex(b);
     if (NetCrypto.idOf(key) != from) return null;
-    if (!NetCrypto.verifyOnce(key, inboxMessage(seed, d, inbox), NetCrypto.unhex(sig))) return null;
-    Uint8List? kem;
+    Uint8List? kem, kemSig;
     final q = said['q'], sq = said['sq'];
     if (q is String && sq is String && sq.length == 128 && RegExp(r'^[0-9a-f]+$').hasMatch(sq)) {
       try {
         final ek = base64Decode(q);
-        if (kemFits(ek) && NetCrypto.verifyOnce(key, inboxPqMessage(seed, d, inbox, ek), NetCrypto.unhex(sq))) kem = ek;
+        if (kemFits(ek)) (kem, kemSig) = (ek, NetCrypto.unhex(sq));
       } catch (_) {}
     }
-    return CircleInbox(id: from, device: d, key: inbox, kem: kem);
+    return SaidInbox._(from, d, key, inbox, NetCrypto.unhex(sig), kem, kemSig);
   }
 
   /// Whether [ek] is an ML-KEM-768 encapsulation key FIPS 203 (section 7.2) lets a sender use: 1,184 bytes, and each of
@@ -771,6 +811,19 @@ class CircleKeys {
     final clear = NetCrypto.open(base, b);
     return (clear: clear, unknown: clear == null && unknown, stale: clear != null && stale(seed, 0));
   }
+
+  /// [b] in its parts, for a browser to open as [open] would (SealAsync.openEach): under the epoch's key it says, where
+  /// this device holds that one, else the old way. Of one that doesn't open so, only [open] can say why.
+  GcmBox? boxOf(String seed, Uint8List base, String purpose, Uint8List b) {
+    if (b.length > _head + 28 && b[0] == _magic[0] && b[1] == _magic[1] && b[2] == _magic[2]) {
+      final epoch = ByteData.sublistView(b, 3, 7).getUint32(0);
+      final epochKey = _keys[seed]?['$epoch:${NetCrypto.hex(b.sublist(7, 11))}'];
+      if (epochKey != null) {
+        return (key: _keyFor(epochKey, base, purpose, epoch), nonce: Uint8List.sublistView(b, _head, _head + 12), aad: _aad(b.sublist(0, _head), purpose), sealed: Uint8List.sublistView(b, _head + 12));
+      }
+    }
+    return NetCrypto.boxOf(base, b);
+  }
 }
 
 /// A member's device's inbox in a circle: who (their id), which device, its public key.
@@ -782,6 +835,30 @@ class CircleInbox {
 
   /// Its ML-KEM-768 encapsulation key, where it said one: what is handed to it is sealed post-quantum.
   final Uint8List? kem;
+}
+
+/// An inbox as a device said it, its signatures not checked: what a device that can't change its circle's key keeps of
+/// those it hears, since it seals to none ([CircleRoom.unchecked]). Nothing can be sealed to one of these: a box is made for
+/// a [CircleInbox], and one is made of this only by [CircleKeys.inboxChecked] and [CircleKeys.checkInboxes], once its
+/// signature holds.
+class SaidInbox {
+  const SaidInbox._(this.id, this.device, this._by, this._key, this._sig, this._kem, this._kemSig);
+  final String id;
+  final String device;
+
+  /// Whose it is said to be (their identity's public key, whose id is [id]), the inbox's own key, and their signature
+  /// ([CircleKeys.inboxMessage]).
+  final Uint8List _by, _key, _sig;
+
+  /// Its ML-KEM key and their signature on that ([CircleKeys.inboxPqMessage]); both or neither.
+  final Uint8List? _kem, _kemSig;
+
+  /// Whether [other] is this one said again, to the letter.
+  bool sameAs(SaidInbox other) => id == other.id && device == other.device && _words == other._words;
+  String get _words => [for (final b in [_by, _key, _sig, ?_kem, ?_kemSig]) NetCrypto.hex(b)].join(' ');
+
+  /// This inbox, whose signature was found to hold; with its ML-KEM key where that one's did too ([kem]).
+  CircleInbox _checked({required bool kem}) => CircleInbox(id: id, device: device, key: _key, kem: kem ? _kem : null);
 }
 
 /// A circle's key epoch, as its owner or an admin signed it: which circle, its number, a commitment to its key, who

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import '../net/home_record.dart' show canonicalHub;
 import '../relay_host/address.dart';
 import '../relay_host/hosting.dart';
@@ -11,8 +11,7 @@ import '../relay_host/relay_stats.dart' show HostCircleState;
 import '../relay_host/remote_relay.dart';
 import 'circles.dart';
 
-/// The host's choice of circles in Settings › Host Relay, put into the circles themselves (Matt, 2026-12-06: "I'm
-/// running a test relay and I'd like to open it up to a few circles but I can't see how to link them in the app"; the
+/// The host's choice of circles in Settings › Host Relay, put into the circles themselves (the
 /// choice was kept on this device and nothing was ever posted). For a relay hosted here and one on another device
 /// alike:
 ///
@@ -137,9 +136,9 @@ class RelayOffers {
   ManagedRelay? _observed;
   List<Circle> _known = const [];
 
-  /// Keeps the relays this device hosts or manages in step with their circles without Settings › Host Relay open (Matt,
-  /// 2026-12-06: "The circle briefly showed the 50gb from the relay but it doesnt stick"; the grants reached a relay
-  /// only while its page was drawn): [here], the relay on this device, and each of [remotes]' relays on other devices,
+  /// Keeps the relays this device hosts or manages in step with their circles without Settings › Host Relay open (the
+  /// grants reached a relay only while its page was drawn): [here], the relay on this device, and each of [remotes]'
+  /// relays on other devices,
   /// synced as the app starts, whenever a circle's relays change, and every ten minutes.
   void watch({required ManagedRelay? Function() here, RemoteRelays? remotes}) {
     _here = here;
@@ -310,7 +309,7 @@ class RelayOffers {
   /// A card is made again when this old; the official relay takes one up to 90 days old.
   static const keeperRenewDays = 30;
 
-  /// This device's word that [relay] is its keeper's, to be paid for the storage it gives (relay/lib/storage_pay.dart's
+  /// This device's word that [relay] is its keeper's, to be paid for the storage it gives (services/relay/lib/storage_pay.dart's
   /// KeeperCard): `{"t":"relay-keeper","v":1,"relay":…,"at":…,"by","key","sig"}`, signed by the hub key as an offer is.
   /// Null signed out.
   Future<Map<String, Object?>?> keeperCard(String relay) async {

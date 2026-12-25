@@ -1,7 +1,7 @@
 part of 'circles.dart';
 
 /// Circle relays offered to circles and granted by them (docs/CIRCLE_RELAYS.md, section 3, and its "Contracts between
-/// the stages"; Matt, 2026-12-06: "people within circles they're a part of can use to bolster the network").
+/// the stages").
 ///
 /// **The API, for the other stages.** One of these hangs off [Circles] ([Circles.relays]).
 ///
@@ -14,7 +14,7 @@ part of 'circles.dart';
 ///   host lets its circles reach it directly while Uplink's relays are down (never shown; stage 5 uses it only after
 ///   the member says yes to the warning that the host will see their IP address). Listen to [Circles] (or to this) for changes: a grant comes, is withdrawn or runs out.
 /// - Stage 3 (the link): the grant a relay shows the official relays is [CircleRelay.grant], exactly as signed; the
-///   relay checks it with relay/lib/circle_grants.dart.
+///   relay checks it with services/relay/lib/circle_grants.dart.
 ///
 /// **The three messages** go in the circle's own room, sealed with the circle's seed key and kept by the hub for whoever
 /// is away (CircleRoom.sayRelay), each signed by its author's identity ([NetSigner], the hub key): `relay-offer` from
@@ -245,8 +245,8 @@ class CircleRelays extends ChangeNotifier {
   }
 
   /// A line in [c]'s system space where [relay] now stands otherwise than it did ([was]): offered, accepted, withdrawn
-  /// or declined, named by its host (Matt, 2026-12-06: "the offer isn't making it to the circle chat", then "And then
-  /// release"). A grant renewed, or an offer made again with new terms while it waits, says nothing new.
+  /// or declined, named by its host. A grant renewed, or an offer made again with new terms while it waits, says
+  /// nothing new.
   void _noteChange(Circle c, String relay, _RelayRecord r, CircleRelayStatus? was) {
     final o = r.offer;
     if (o == null) return;
@@ -358,7 +358,10 @@ class CircleRelays extends ChangeNotifier {
 
   // --- kept with the device's choices (`circle_relays`) -------------------------------------------------------------
 
-  void _keep() => _c._app?.set('circle_relays', jsonEncode({
+  /// Kept without telling the whole app: every screen that draws a circle's relays hears this or [Circles], told by
+  /// [_changed]. Each offer and grant heard, and each one read back as the app starts ([_load]), told the whole app too
+  /// (the sixth performance audit, lens-state4).
+  void _keep() => _c._app?.keep('circle_relays', jsonEncode({
         for (final e in _heard.entries) e.key: [for (final r in e.value.values) ...[?r.offer?.raw, ?r.grant?.raw, ?r.withdraw?.raw]],
       }));
 
@@ -530,7 +533,7 @@ abstract final class RelayCanon {
   }
 
   /// Whether [roster] is an admin list the owner whose hub id is [owner] signed, naming [by] an admin with the owner's
-  /// grant: what relay/lib/circle_grants.dart checks on the relay.
+  /// grant: what services/relay/lib/circle_grants.dart checks on the relay.
   static bool rosterNames(String roster, {required String owner, required String by}) {
     try {
       final j = jsonDecode(utf8.decode(base64.decode(roster)));

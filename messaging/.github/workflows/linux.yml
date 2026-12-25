@@ -1,17 +1,4 @@
-# Uplink for Linux: the desktop app built on an Ubuntu runner (Matt, 2026-11-20: "add support on the website
-# for linux based systems and downloads"). A Mac cannot build a Linux Flutter app, so this does: by hand (Run workflow,
-# or `gh workflow run linux.yml -f version=0.10.5 -f build=116`), or by pushing a tag linux-*
-# (which runs the workflow as that commit has it, before it is on the default branch). What it makes, as one artifact:
-#   ghost-messaging_<version>_amd64.deb   for Ubuntu, Debian, Mint, Pop!_OS and the rest of the Debian family
-#   ghost-messaging-linux-x64.tar.gz      the app's folder, for any other distribution (run ./ghost-messaging)
-# tool/release-linux.mjs fetches it and puts both on gogho.st with linux.json describing them.
-#
-# Where this runs. This file is messaging/.github/workflows/linux.yml in the repository the app is developed in, where it
-# does nothing: a repository runs only the workflows at its own root. Each release publishes messaging/ as the whole
-# of github.com/Satellite-im/Uplink (tool/publish-source.mjs), and there it is .github/workflows/linux.yml and runs,
-# building what was published beside it (Matt, 2026-11-27, asked "Move the Windows, Linux and relay builds onto
-# Satellite-im/Uplink?": "Yes, move them"). tool/release-linux.mjs starts it there, at main, once the source
-# is published, and holds the build to that commit (tool/lib/runners.mjs).
+# Build the Flutter desktop client, native libraries and Linux packages.
 name: Uplink for Linux
 
 on:
@@ -57,6 +44,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+
       - name: The version
         run: |
           if [ -z "$VERSION" ]; then
@@ -70,7 +60,7 @@ jobs:
       - name: Build tools and libraries
         run: |
           sudo apt-get update
-          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf)
+          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf zstd)
           # Bound only downloads. Never interrupt dpkg or change the runner's system sources.
           options=()
           if ! sudo timeout -k 15s 180s apt-get -y --download-only install "${packages[@]}"; then
@@ -86,7 +76,7 @@ jobs:
           fi
           sudo apt-get "${options[@]}" install -y "${packages[@]}"
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.47.6
@@ -104,6 +94,19 @@ jobs:
           GHOST_GCHAT_CLIENT_ID: ${{ secrets.GHOST_GCHAT_CLIENT_ID }}
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
         run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
+
+      - name: Verify bundled message search
+        run: test -s build/linux/x64/release/bundle/lib/libuplink_compute.so
+
+      - name: Build the update engine
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink-update
+          library: libuplink_update.so
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the update engine
+        run: cp native/uplink-update/target/release/libuplink_update.so build/linux/x64/release/bundle/lib/libuplink_update.so
 
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names: in the app's lib folder as
@@ -163,9 +166,9 @@ jobs:
               ln -f "$lib" "$alias"
             fi
           done
-          # The folder, for any distribution.
+          # The folder, for any distribution: deterministic entry order and timestamps with rsyncable gzip so incremental updates reuse unchanged spans.
           cp linux/packaging/ghost-messaging.desktop linux/packaging/ghost-messaging.png "$BUNDLE/"
-          tar -C build/linux/x64/release -czf "$OUT/ghost-messaging-linux-x64.tar.gz" --transform 's,^bundle,ghost-messaging,' bundle
+          tar -C build/linux/x64/release --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --transform 's,^bundle,ghost-messaging,' -cf - bundle | gzip -n --rsyncable > "$OUT/ghost-messaging-linux-x64.tar.gz"
           # Check that hard links still resolve after tar renames the bundle.
           unpacked=$(mktemp -d)
           tar -xzf "$OUT/ghost-messaging-linux-x64.tar.gz" -C "$unpacked"
@@ -203,7 +206,24 @@ jobs:
           printf '#!/bin/sh\nset -e\nif command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi\n' > "$PKG/DEBIAN/postinst"
           cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
           chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
-          dpkg-deb --build --root-owner-group "$PKG" "$OUT/ghost-messaging_${VERSION}_amd64.deb"
+          find "$PKG" -exec touch -h -d @0 {} +
+          DEB="$OUT/ghost-messaging_${VERSION}_amd64.deb"
+          dpkg-deb --build --root-owner-group "$PKG" "$DEB"
+          # Repack data.tar.zst with rsyncable zstd so incremental updates reuse unchanged spans across releases.
+          deb_abs=$(realpath "$DEB")
+          deb_work=$(mktemp -d)
+          (
+            cd "$deb_work"
+            ar x "$deb_abs"
+            dpkg-deb --fsys-tarfile "$deb_abs" | zstd --rsyncable -T2 -15 -B4M -o data.tar.zst.new
+            mv -f data.tar.zst.new data.tar.zst
+            rm -f "$deb_abs"
+            control_member=$(ls control.tar.*)
+            ar rcD "$deb_abs" debian-binary "$control_member" data.tar.zst
+          )
+          rm -rf "$deb_work"
+          dpkg-deb --info "$DEB" >/dev/null
+          dpkg-deb --contents "$DEB" >/dev/null
           ls -la "$OUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

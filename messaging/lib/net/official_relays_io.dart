@@ -1,6 +1,5 @@
 /// Asking the official relays how they stand, off the web (official_relays.dart). On an isolate of its own, so the
-/// time is the network's and not the app's busy main isolate's (Matt, 2026-12-06, of a phone showing Seattle at 2,432
-/// ms where the way there and back is under 100: "The relays have insane latency"): one connection to each, `/mesh`
+/// time is the network's and not the app's busy main isolate's: one connection to each, `/mesh`
 /// asked once on each. Keep the current route and two finalists open for three more samples.
 ///
 /// One isolate for a round, all the relays asked in it at once (they were an isolate each: sixty a minute), and each
@@ -24,7 +23,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'official_relays.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 

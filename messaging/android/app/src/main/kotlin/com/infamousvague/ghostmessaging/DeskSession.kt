@@ -291,7 +291,8 @@ interface DeskPhone {
     fun contact(address: String): Map<String, Any?>
     fun photo(uri: String): ByteArray?
     fun part(id: Long): ByteArray?
-    fun send(addresses: List<String>, body: String): Long
+    fun send(addresses: List<String>, body: String, thread: Long?): Long
+    fun sendGmGroup(thread: Long, conv: String, body: String): Long
     fun markRead(thread: Long)
     fun setFlag(name: String, thread: Long, on: Boolean)
 
@@ -306,8 +307,7 @@ interface DeskPhone {
     fun sent(key: String): Long?
     fun remember(key: String, thread: Long)
 
-    // What a computer may also do since the phone's screens became the computer's (Matt, 2026-11-14: "the desktop
-    // app should get all featues its missing from mobile"): what those screens do on the phone.
+    // What a computer may also do since the phone's screens became the computer's: what those screens do on the phone.
     fun deleteMessage(kind: String, id: Long)
     fun voice(what: Map<String, Any?>): Any?
     fun rcs(what: Map<String, Any?>): Any?
@@ -411,7 +411,11 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
         "contact" -> phone.contact(a.getString("address"))
         "photo" -> phone.photo(a.getString("uri"))?.takeIf { it.size <= PIECE }
         "part" -> piece(a.getLong("id"), a.optInt("offset", 0), a.optInt("max", PIECE), jpeg = a.optBoolean("jpeg", false))
-        "send" -> send(a.getString("key"), strings(a.getJSONArray("addresses")), a.optString("body"))
+        "sendGmGroup" -> once(a.getString("key")) {
+            phone.sendGmGroup(a.getLong("thread"), a.getString("conv"), a.getString("body"))
+        }
+        "send" -> send(a.getString("key"), strings(a.getJSONArray("addresses")), a.optString("body"),
+            if (a.has("thread")) a.getLong("thread") else null)
         "markRead" -> { phone.markRead(a.getLong("thread")); null }
         "threadFlag" -> {
             val name = a.getString("name")
@@ -483,9 +487,9 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
      * Sends [body] once. The computer names each text it asks for; asked again for one already sent (its answer was
      * lost with the connection, and it tried again), the phone says where it went and sends nothing.
      */
-    private fun send(key: String, addresses: List<String>, body: String): Map<String, Any?> {
+    private fun send(key: String, addresses: List<String>, body: String, thread: Long?): Map<String, Any?> {
         require(body.isNotBlank()) { "Nothing to send" }
-        return once(key) { phone.send(addresses, body) }
+        return once(key) { phone.send(addresses, body, thread) }
     }
 
     /** Whatever is sent is sent once: [send] under [key], or where that already went if it did. */

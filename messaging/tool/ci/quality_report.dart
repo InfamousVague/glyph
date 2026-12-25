@@ -1,4 +1,4 @@
-// Uplink's code quality report (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more"): reads what
+// Uplink's code quality report: reads what
 // each language's own tools said, adds what can be read straight from the source, and says how it all stands beside
 // the last run. Run by CI, tool/ci/messaging-quality.yml; docs/QUALITY.md says what each measure is and why.
 //
@@ -72,8 +72,8 @@ final _notOurs = RegExp(
   r'(^|/)(third_party|vendor|node_modules|build|\.dart_tool)/'
   r'|^native/voicefx/(rnnoise|signalsmith)/'
   r'|^native/wireguardkit/'
-  // The site's built bundles, and the libraries it serves as they come (tool/build-hero3d.mjs, tool/map-tiles.mjs, …).
-  r'|^site/(calls3d|hero3d)\.js$|^site/map/(maplibre|pmtiles)|^site/(pair|sdk|docs)/'
+  // The site's built bundles, and the libraries it serves as they come (website/tool/build-hero3d.mjs, tool/map-tiles.mjs, …).
+  r'|^website/public/(calls3d|hero3d)\.js$|^website/public/map/(maplibre|pmtiles)|^website/public/(pair|sdk|docs)/'
   r'|(^|/)web/(argon2id|flutter_bootstrap)\.js$'
   r'|\.(g|freezed)\.dart$|\.d\.ts$'
   r'|(^|/)generated_plugin_registrant\.|GeneratedPluginRegistrant\.',
@@ -85,8 +85,8 @@ final _flutterRunner = RegExp(r'(^|/)(windows|linux|macos|ios)/(runner|Runner|fl
 
 final _test = RegExp(r'(^|/)(test|tests|integration_test|test_driver)/|_test\.(dart|go)$|\.test\.tsx?$|(^|/)tests\.rs$');
 
-/// Documentation's examples and one-off artwork: read by people, or run once.
-final _aside = RegExp(r'^(docs-src/(sdk|api|book-tech)|email|dataroom)/');
+/// Samples and reference material for the documentation.
+final _aside = RegExp(r'^website/docs/(sdk|api|book-tech)/');
 
 bool isOurs(String path) => !_notOurs.hasMatch(path);
 bool isTest(String path) => _test.hasMatch(path);
@@ -96,8 +96,8 @@ bool isMeasured(String path) => isOurs(path) && !isTest(path) && !_aside.hasMatc
 
 /// Files that are meant to be the same, and what holds them so: not counted as copied.
 final keptTheSame = {
-  RegExp(r'^sidecar/[a-z]+/(guard|seal)\.go$'): 'sidecar/tool/same.sh',
-  RegExp(r'^(lib|relay/lib)/automod/automod(_lexicon)?\.dart$'): 'test/automod_test.dart',
+  RegExp(r'^native/bridges/[a-z]+/(guard|seal)\.go$'): 'native/bridges/tool/same.sh',
+  RegExp(r'^(lib|services/relay/lib)/automod/automod(_lexicon)?\.dart$'): 'test/automod/automod_test.dart',
 };
 
 /// Kits made for other apps as well: a name of theirs nothing here uses is not a name nothing uses.

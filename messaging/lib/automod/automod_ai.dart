@@ -1,6 +1,4 @@
-// A local model's second look at what the automod held (Matt, 2026-12-11: "it should be able to use non LLM models
-// for quick flagging then review them with a local AI running on the admin panel (or on a relay later) but the base
-// moderation should be able to be good enough without the AI review").
+// A local model's second look at what the automod held.
 //
 // The automod stands on its own; this only advises. Its answer is one of [AutomodAiCall]'s, with a reason, shown beside
 // a held message in the review list. Where a space's rules say `act`, a moderator's device that has a model lets
@@ -33,8 +31,8 @@ enum AutomodAiCall {
 
 /// A model's answer, and why, in a sentence.
 class AutomodAiReview {
-  const AutomodAiReview(this.call, this.why);
-  final AutomodAiCall call;
+  const AutomodAiReview(this.answer, this.why);
+  final AutomodAiCall answer;
   final String why;
 }
 
@@ -105,10 +103,26 @@ class QwenReviewer implements AutomodReviewer {
 /// A server on this computer that speaks OpenAI's chat completions: `http://127.0.0.1:11434/v1` for Ollama,
 /// `http://127.0.0.1:8080/v1` for llama-server.
 class LocalServerReviewer implements AutomodReviewer {
-  LocalServerReviewer(this.base, this.model, {HttpClient? client}) : _client = client ?? HttpClient();
+  LocalServerReviewer(this.base, this.model, {HttpClient? client})
+      : _client = client,
+        _ownsClient = client == null;
   final Uri base;
   final String model;
-  final HttpClient _client;
+  HttpClient? _client;
+  final bool _ownsClient;
+  bool _closed = false;
+
+  HttpClient _http() => _client ??= HttpClient();
+
+  /// Closes the underlying [HttpClient] when owned by this reviewer.
+  void close({bool force = false}) {
+    if (_closed) return;
+    _closed = true;
+    if (_ownsClient) {
+      _client?.close(force: force);
+      _client = null;
+    }
+  }
 
   /// Whether [u] is on this computer: nothing a moderator reviews is sent anywhere else.
   static bool local(Uri u) => (u.scheme == 'http' || u.scheme == 'https') && const {'localhost', '127.0.0.1', '::1', '[::1]'}.contains(u.host);
@@ -121,9 +135,9 @@ class LocalServerReviewer implements AutomodReviewer {
 
   @override
   Future<AutomodAiReview?> review(String text, AutomodVerdict v) async {
-    if (!local(base)) return null;
+    if (_closed || !local(base)) return null;
     try {
-      final req = await _client.postUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/chat/completions')).timeout(const Duration(seconds: 5));
+      final req = await _http().postUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/chat/completions')).timeout(const Duration(seconds: 5));
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode({
         'model': model,
@@ -135,7 +149,10 @@ class LocalServerReviewer implements AutomodReviewer {
         ],
       }));
       final res = await req.close().timeout(const Duration(seconds: 60));
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        return null;
+      }
       final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
       final said = ((body['choices'] as List).first as Map)['message']['content'];
       return automodAiRead(said is String ? said : null);
@@ -146,15 +163,25 @@ class LocalServerReviewer implements AutomodReviewer {
 
   /// The models the server has, by name; empty where it can't be reached.
   Future<List<String>> models() async {
-    if (!local(base)) return const [];
+    if (_closed || !local(base)) return const [];
+    final transient = _ownsClient && _client == null;
+    final client = transient ? HttpClient() : _http();
+    var ok = false;
     try {
-      final req = await _client.getUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/models')).timeout(const Duration(seconds: 3));
+      final req = await client.getUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/models')).timeout(const Duration(seconds: 3));
       final res = await req.close().timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return const [];
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        ok = true;
+        return const [];
+      }
       final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
+      ok = true;
       return [for (final m in body['data'] as List) if (m is Map && m['id'] is String) m['id'] as String];
     } catch (_) {
       return const [];
+    } finally {
+      if (transient) client.close(force: !ok);
     }
   }
 }
@@ -163,8 +190,11 @@ class LocalServerReviewer implements AutomodReviewer {
 /// answer once asked. Where a space's rules say `act`, it asks of what is held there as it comes, and lets through
 /// what the model calls fine ([watch]).
 class AutomodAssistant extends ChangeNotifier {
-  AutomodAssistant._();
-  static final AutomodAssistant instance = AutomodAssistant._();
+  AutomodAssistant({bool? appleDevice}) : appleDevice = appleDevice ?? LocalAi.appleDevice;
+  static final AutomodAssistant instance = AutomodAssistant();
+
+  /// Which local model providers the device offers.
+  final bool appleDevice;
 
   /// Where the choice is kept: `automod_ai` (off, qwen, server), `automod_ai_url`, `automod_ai_model`.
   String Function(String key, String fallback)? _choice;
@@ -173,7 +203,7 @@ class AutomodAssistant extends ChangeNotifier {
   void start({required String Function(String key, String fallback) choice, required void Function(String key, String value) set}) {
     _choice = choice;
     _set = set;
-    notifyListeners();
+    _changedReviewer();
   }
 
   String get kind => _choice?.call('automod_ai', 'off') ?? 'off';
@@ -184,24 +214,63 @@ class AutomodAssistant extends ChangeNotifier {
   bool choose(String kind, {Uri? url, String? model}) {
     final set = _set;
     if (set == null || !const {'off', 'apple', 'qwen', 'server'}.contains(kind)) return false;
-    if (kind != 'off' && (kind == 'apple') != LocalAi.appleDevice) return false;
+    if (kind != 'off' && (kind == 'apple') != appleDevice) return false;
     if (kind == 'server' && (url == null || !LocalServerReviewer.local(url) || (model ?? '').isEmpty)) return false;
     set('automod_ai', kind);
     if (url != null) set('automod_ai_url', '$url');
     if (model != null) set('automod_ai_model', model);
-    _opinions.clear();
-    notifyListeners();
+    _changedReviewer();
     return true;
   }
 
+  // An answer from a former reviewer must not be displayed or automatically
+  // release a message after changing providers or switching reviews off.
+  int _generation = 0;
+  LocalServerReviewer? _serverReviewer;
+
+  void _closeServerReviewer() {
+    _serverReviewer?.close();
+    _serverReviewer = null;
+  }
+
+  LocalServerReviewer _serverReviewerFor(Uri base, String model) {
+    final cur = _serverReviewer;
+    if (cur != null && cur.base == base && cur.model == model) return cur;
+    _closeServerReviewer();
+    return _serverReviewer = LocalServerReviewer(base, model);
+  }
+
+  void _changedReviewer() {
+    _generation++;
+    _closeServerReviewer();
+    _asking.clear();
+    _opinions = Expando();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _closeServerReviewer();
+    super.dispose();
+  }
+
   /// The model asked; null where none is chosen, or the one chosen isn't on this device.
-  AutomodReviewer? get reviewer => switch (kind) {
-        // Preserve opt-in across upgrades without starting a legacy local server.
-        'apple' || 'qwen' || 'server' when LocalAi.appleDevice => const AppleReviewer(),
-        'qwen' when Qwen.deviceRunsIt => const QwenReviewer(),
-        'server' when model.isNotEmpty && LocalServerReviewer.local(server) => LocalServerReviewer(server, model),
-        _ => null,
-      };
+  AutomodReviewer? get reviewer {
+    switch (kind) {
+      // Preserve opt-in across upgrades without starting a legacy local server.
+      case 'apple' || 'qwen' || 'server' when appleDevice:
+        _closeServerReviewer();
+        return const AppleReviewer();
+      case 'qwen' when Qwen.deviceRunsIt:
+        _closeServerReviewer();
+        return const QwenReviewer();
+      case 'server' when model.isNotEmpty && LocalServerReviewer.local(server):
+        return _serverReviewerFor(server, model);
+      default:
+        _closeServerReviewer();
+        return null;
+    }
+  }
 
   /// For a test: the model asked, whatever is chosen.
   @visibleForTesting
@@ -209,30 +278,37 @@ class AutomodAssistant extends ChangeNotifier {
 
   AutomodReviewer? get _asks => debugReviewer ?? reviewer;
 
-  final Map<String, AutomodAiReview?> _opinions = {};
-  final Map<String, Future<AutomodAiReview?>> _asking = {};
-  static String _key(HeldMessage h) => '${h.message.id}@${h.message.edited ?? 0}';
+  // IDs are local to a room. Scope the answer to the actual message version,
+  // and let its answer go when the room lets the message go.
+  var _opinions = Expando<({AutomodAiReview? answer})>();
+  final Map<HangoutMessage, Future<AutomodAiReview?>> _asking = {};
 
   /// What the model made of [h]; null where it hasn't been asked, or couldn't answer.
-  AutomodAiReview? opinionOf(HeldMessage h) => _opinions[_key(h)];
+  AutomodAiReview? opinionOf(HeldMessage h) => _opinions[h.message]?.answer;
 
   /// Whether [h] is being asked of now.
-  bool asking(HeldMessage h) => _asking.containsKey(_key(h));
+  bool asking(HeldMessage h) => _asking.containsKey(h.message);
 
   /// Asks the model of [h], once for each version of it.
   Future<AutomodAiReview?> ask(HeldMessage h) {
-    final k = _key(h), r = _asks;
-    if (_opinions.containsKey(k)) return Future.value(_opinions[k]);
+    final k = h.message, r = _asks;
+    final known = opinionOf(h);
+    if (known != null) return Future.value(known);
     if (r == null) return Future.value();
-    return _asking[k] ??= r.review(automodTextOf(h.message), h.verdict).then((a) {
+    final pending = _asking[k];
+    if (pending != null) return pending;
+    final generation = _generation;
+    final answer = _asking[k] = r.review(automodTextOf(h.message), h.verdict).then((a) {
+      if (generation != _generation) return null;
       _asking.remove(k);
-      _opinions[k] = a;
-      while (_opinions.length > 1000) {
-        _opinions.remove(_opinions.keys.first);
-      }
+      // An unavailable model can be retried by hand. Automatic review should
+      // not ask it again on every unrelated change to the room.
+      _opinions[k] = (answer: a);
       notifyListeners();
       return a;
     });
+    notifyListeners();
+    return answer;
   }
 
   /// Where [room]'s rules say `act` and this device may review there: asks of each held message as it comes, and lets
@@ -240,12 +316,12 @@ class AutomodAssistant extends ChangeNotifier {
   void watch(HangoutRoom room) => room.addListener(() => _act(room));
 
   void _act(HangoutRoom room) {
-    if (room.automod.ai != AutomodAi.act || _asks == null || !room.mayReview) return;
+    if (!room.hasHeld || _asks == null || room.automod.ai != AutomodAi.act || !room.mayReview) return;
     for (final h in room.reviewable) {
-      if (_opinions.containsKey(_key(h)) || asking(h)) continue;
+      if (_opinions[h.message] != null || asking(h)) continue;
       unawaited(ask(h).then((a) {
-        if (a?.call != AutomodAiCall.fine) return;
-        final still = room.reviewable.where((x) => x.message.id == h.message.id && x.message.edited == h.message.edited).firstOrNull;
+        if (a?.answer != AutomodAiCall.fine || room.automod.ai != AutomodAi.act || opinionOf(h) != a || !room.mayReview) return;
+        final still = room.reviewable.where((x) => identical(x.message, h.message)).firstOrNull;
         if (still != null) unawaited(room.approve(still));
       }));
     }

@@ -4,14 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sounds.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/rtc.dart';
+import 'package:uplink_voice/voice_settings.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'core_audio_fixture.dart';
 
-/// The microphone and the speaker chosen, on a real Mac (Matt, 2026-11-23: "switching input and output devices
-/// doesn't work ... it seems to only use the default device"). Until WebRTC's sound had started (a first connection
+/// The microphone and the speaker chosen, on a real Mac. Until WebRTC's sound had started (a first connection
 /// made), the Mac's WebRTC listed only "default" for each and answered "deviceId not found!" to any other, so the
 /// device chosen in Settings was dropped at the start of every call. Run on a Mac whose microphone may be used:
 /// `flutter test integration_test/audio_devices_test.dart -d macos`. Against the code before the fix the first check

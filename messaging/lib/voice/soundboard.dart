@@ -1,10 +1,10 @@
-/// A call's soundboard (Matt, 2026-11-20: "build a soundboards plugin for circles"): pads that play a short sound on
+/// A call's soundboard: pads that play a short sound on
 /// every device in the call. The plugin (lib/plugins/soundboard.dart) puts it in a call's menu and a space's header;
-/// the pads are lib/ui/soundboard_screen.dart.
+/// the pads are lib/ui/calls/soundboard_screen.dart.
 ///
 /// - No sound is sent. Whoever presses a pad says which sound in the call ('sb' in its room, sealed as everything said
 ///   there is), and each device plays its own copy: one of the app's own ([builtInSounds], assets/soundboard, made by
-///   tool/soundboard_sounds.py), or one of the circle's.
+///   generators/soundboard_sounds.py in UplinkMessenger/design), or one of the circle's.
 /// - A circle's own sounds are clips its owner or admins added. Each is sealed and kept where the circle's banner is
 ///   (Circle.bannerChannel), and named with its key in the circle's signed manifest, among the plugin's choices for the
 ///   circle (`pl.soundboard.snd`). So only what whoever may change the circle put there can be played at anyone: a
@@ -23,11 +23,10 @@ import 'package:uplink_plugin_kit/media.dart';
 
 import '../app_state.dart';
 import '../circles/circles.dart';
-import '../files/files_store.dart';
+import '../files/files_model.dart' show SpaceFile;
 import '../plugins/soundboard.dart' show SoundboardPlugin;
-import '../ui/video_engine.dart';
+import '../ui/calls/video_engine.dart';
 import 'channels.dart';
-import 'hangout.dart' show OutgoingFile;
 import 'voice.dart';
 
 /// The largest clip a circle keeps, the longest a sound plays, and how many sounds of its own a circle has: each is
@@ -121,9 +120,7 @@ class Soundboard extends ChangeNotifier {
   static final Soundboard instance = Soundboard._();
 
   @visibleForTesting
-  Soundboard.forTest({required this.isOn, required this.player, required this.locate, this.app, Future<SpaceFile> Function(Circle c, File file, String name)? upload}) {
-    if (upload != null) this.upload = upload;
-  }
+  Soundboard.forTest({required this.isOn, required this.player, required this.locate, this.app, this.upload});
 
   VoiceSession? _session;
 
@@ -134,7 +131,7 @@ class Soundboard extends ChangeNotifier {
   Future<void> Function(String path, double volume) player = playClip;
 
   /// A sound's file on this device, brought down first where it is a circle's and not here yet.
-  Future<String> Function(BoardSound sound, VoiceChannel? space) locate = fileOf;
+  late Future<String> Function(BoardSound sound, VoiceChannel? space) locate = fileOf;
 
   /// Where the choices are kept; the app's own where none is given.
   @visibleForTesting
@@ -143,6 +140,9 @@ class Soundboard extends ChangeNotifier {
 
   /// The newest sound played in the call, shown over it for a moment ([shownFor]); null for none.
   BoardPlayed? last;
+
+  /// How many have been shown there, so one after another is told from one.
+  int shown = 0;
   static const shownFor = Duration(seconds: 4);
   Timer? _gone;
 
@@ -261,6 +261,7 @@ class Soundboard extends ChangeNotifier {
     _gone?.cancel();
     last = p;
     if (p != null) {
+      shown++;
       _gone = Timer(shownFor, () {
         last = null;
         notifyListeners();
@@ -331,7 +332,9 @@ class Soundboard extends ChangeNotifier {
     if (!clipEndings.contains(ending)) return 'A sound is an audio file: ${clipEndings.map((e) => e.substring(1)).join(', ')}.';
     final SpaceFile up;
     try {
-      up = await upload(c, file, 'sound$ending');
+      final put = upload;
+      if (put == null) throw StateError('soundboard upload unavailable');
+      up = await put(c, file, 'sound$ending');
     } catch (e) {
       return 'Couldn\'t upload it: $e';
     }
@@ -340,13 +343,25 @@ class Soundboard extends ChangeNotifier {
   }
 
   /// Takes [s] from [c]'s sounds. Its sealed file stays on the relay until the relay clears it, as a replaced banner's does.
-  Future<bool> remove(Circle c, BoardSound s) => _keep(c, [for (final x in circleSounds(c)) if (x.id != s.id) x]);
+  Future<bool> remove(Circle c, BoardSound s) {
+    final current = Circles.instance.bySeed(c.seed) ?? c;
+    final sounds = circleSounds(current);
+    if (!sounds.any((x) => x.id == s.id)) return Future.value(false);
+    return _keep(current, [for (final x in sounds) if (x.id != s.id) x]);
+  }
 
   /// Names [s] again in [c].
-  Future<bool> rename(Circle c, BoardSound s, {String? name, String? emoji}) => _keep(c, [
-        for (final x in circleSounds(c))
-          if (x.id == s.id) BoardSound(id: x.id, name: (name ?? x.name).trim().isEmpty ? x.name : (name ?? x.name).trim(), emoji: emoji ?? x.emoji, file: x.file) else x,
-      ]);
+  Future<bool> rename(Circle c, BoardSound s, {String? name, String? emoji}) {
+    // The editor can outlive a change to another pad, or the removal of this one.
+    final current = Circles.instance.bySeed(c.seed) ?? c;
+    final sounds = circleSounds(current);
+    if (!sounds.any((x) => x.id == s.id)) return Future.value(false);
+    final nextName = name?.trim() ?? '';
+    return _keep(current, [
+      for (final x in sounds)
+        if (x.id == s.id) BoardSound(id: x.id, name: nextName.isEmpty ? x.name : nextName, emoji: emoji ?? x.emoji, file: x.file) else x,
+    ]);
+  }
 
   /// Writes [sounds] as the circle's own, in its manifest's choices for the plugin; false where the circle refused.
   Future<bool> _keep(Circle c, List<BoardSound> sounds) async {
@@ -356,18 +371,17 @@ class Soundboard extends ChangeNotifier {
     return ok;
   }
 
-  /// Seals a clip and puts it where the circle keeps its own files: what names it afterwards.
-  Future<SpaceFile> Function(Circle c, File file, String name) upload = uploadClip;
-
-  static Future<SpaceFile> uploadClip(Circle c, File file, String name) =>
-      FilesStore.instance.uploadForChat(c.bannerChannel, OutgoingFile(path: file.path, name: name, size: file.lengthSync(), mime: FileKind.mimeOf(name), owned: false), byName: c.name, thumbMost: 0, moved: () {});
+  /// Wired at startup so the board can use the active profile without
+  /// depending on its storage implementation. Built-in pads need neither.
+  Future<SpaceFile> Function(Circle c, File file, String name)? upload;
+  Future<String> Function(VoiceChannel channel, SpaceFile file)? fetch;
 
   /// What a clip may be: what every device's player reads.
   static const clipEndings = ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.opus', '.flac'];
 
   /// Where a sound's file is on this device: one of the app's own written out of the app once, a circle's brought down
   /// from where the circle keeps it.
-  static Future<String> fileOf(BoardSound s, VoiceChannel? space) async {
+  Future<String> fileOf(BoardSound s, VoiceChannel? space) async {
     final f = s.file;
     if (f == null) {
       final out = File('${Directory.systemTemp.path}/ghost-soundboard/${s.id}.wav');
@@ -380,10 +394,12 @@ class Soundboard extends ChangeNotifier {
     }
     final c = space == null ? null : Circles.instance.circleOf(space);
     if (c == null) throw StateError('no circle');
-    return FilesStore.instance.fetch(c.bannerChannel, f);
+    final getClip = fetch;
+    if (getClip == null) throw StateError('soundboard download unavailable');
+    return getClip(c.bannerChannel, f);
   }
 
-  /// The player for this device (lib/ui/video_engine.dart: libmpv on the computers and Android, AVFoundation on an
+  /// The player for this device (lib/ui/calls/video_engine.dart: libmpv on the computers and Android, AVFoundation on an
   /// iPhone), opened for one clip and let go when it has played, or at [boardPlayMost].
   static Future<void> playClip(String path, double volume) async {
     final e = VideoEngine.make();

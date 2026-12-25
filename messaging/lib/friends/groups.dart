@@ -3,14 +3,14 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/carrier.dart';
-import '../net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';
-import '../typing.dart';
+import '../chat/typing.dart';
 import 'friends.dart';
 
 /// One member of a group: who they are to the routes ([id], the name of their [key]), the number the group lists them
@@ -143,7 +143,7 @@ abstract class GroupsPort {
   Future<void> note(String id, String words);
 }
 
-/// Groups of friends (Matt, 2026-11-14: "expand on the ability to create, name and manage groups like telegram").
+/// Groups of friends.
 ///
 /// **What one is.** A name, members, and admins, held on each member's phone and changed only by an admin. It is
 /// made out of friends by one person, who is its first admin. It is not a group text: what is written in it goes to
@@ -164,7 +164,7 @@ abstract class GroupsPort {
 /// With no route that costs nothing up, nothing is sent ([sendText] says so): a group has no text to fall back to.
 ///
 /// **What a member was not handed.** A route that is up need not reach everyone: with no relay and the local network
-/// route linked to two of five members (lib/net/lan), what is written goes to those two and no route takes it for the
+/// route linked to two of five members (packages/uplink_routes/lib/lan), what is written goes to those two and no route takes it for the
 /// other three, and with nothing more done they never had it, though the conversation said "sent" (found in the
 /// review of the local network route, 2026-11-26). So what a member was not handed is owed to them: kept with the
 /// app's choices, and sent, in the order it was written and under the name it first had (so one that did arrive after
@@ -444,7 +444,7 @@ class Groups extends ChangeNotifier {
   // --- what goes ------------------------------------------------------------------------------------------------------
 
   /// Tells the members of group [id] who are using the app now that this device is typing there ([on]) or stopped
-  /// (lib/typing.dart): no answer asked, nothing kept, nobody away sent it (Friends.hereNow says why).
+  /// (lib/chat/typing.dart): no answer asked, nothing kept, nobody away sent it (Friends.hereNow says why).
   Future<void> sendTyping(String id, bool on) async {
     final g = _by[id];
     if (!_started || g == null || g.gone || !_port.internet) return;
@@ -506,7 +506,7 @@ class Groups extends ChangeNotifier {
         case 'leave':
           await _left(id, r.peer.id);
         case 'typing':
-          // A member typing (lib/typing.dart): shown in the group's chat.
+          // A member typing (lib/chat/typing.dart): shown in the group's chat.
           final g = _by[id];
           if (g != null && !g.gone && g.member(r.peer.id) != null) Typing.instance.heard(Typing.groupChat(id), r.peer.id, on: r.envelope.body['on'] == true, at: r.envelope.at);
       }

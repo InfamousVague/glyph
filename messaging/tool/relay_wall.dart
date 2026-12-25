@@ -1,5 +1,4 @@
-// One circle on every one of Uplink's relays, drawn (Matt, 2026-12-06: "can you load a physical version of the app for
-// all tests with the circle open so I can see it working"). The live check (test/live_relays_test.dart) as a window: an
+// One circle on every one of Uplink's relays, drawn. The live check (test/live_relays_test.dart) as a window: an
 // app's connection on each official relay, each a new identity, a circle made on the box and joined by all, and each
 // one's chat in the circle drawn with the app's own HangoutChat, composer and all. Type in any of them, or press "Send
 // from every relay" (or leave Rounds on) and watch each message reach the other sixteen.
@@ -17,13 +16,13 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desktop/window_size.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/kit/settings_type.dart';
-import 'package:ghost_messaging/looks.dart' show ghostAttrs;
+import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';

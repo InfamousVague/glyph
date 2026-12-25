@@ -13,17 +13,17 @@ import 'own_links.dart';
 import 'picture_make.dart';
 import 'pictures.dart';
 
-import '../account/account_crypto.dart' show AccountCrypto;
+import 'package:uplink_crypto/account_crypto.dart' show AccountCrypto;
 import '../account/apple_seed.dart';
 import '../app_state.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../invites/invite_seal.dart' show WaitingInvite;
 import '../invites/text_invites.dart';
 import '../inbox/curl_sync.dart';
 import '../kept_lists.dart';
-import '../net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import '../net/moves.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../wallet/rpc.dart' show ChainRpc;
 import 'name_chain.dart';
 import '../net/hub_carrier.dart';
@@ -37,9 +37,9 @@ import '../stardust/stardust_bridge_api.dart';
 import 'chain_stardust.dart';
 import 'locked_souls.dart';
 
-/// A network an account can be linked on (Matt, 2026-11-14: "allow linking popular social like telegram, discord, x,
-/// etc"). Discord, Telegram and X are proved by signing in there; Bluesky, Mastodon and GitHub by a code put in the
-/// account's public profile, and those three say who an account follows, which the others do not let an app read.
+/// A network an account can be linked on. Discord, Telegram and X are proved by signing in there; Bluesky, Mastodon
+/// and GitHub by a code put in the account's public profile, and those three say who an account follows, which the
+/// others do not let an app read.
 class Network {
   const Network(this.id, this.name, this.hue, this.mark, {required this.signIn, this.example = 'username', this.where = '', this.soon = false});
   final String id;
@@ -57,8 +57,7 @@ class Network {
   /// Where in the account the code goes, for a network proved by code.
   final String where;
 
-  /// Shown as "Coming soon", and neither linked nor watched for yet (Matt, 2026-11-14: "remove mastadon and the
-  /// other options to link or mark them as 'coming soon'", once Discord, X and Telegram had their keys).
+  /// Shown as "Coming soon", and neither linked nor watched for yet.
   final bool soon;
 
   /// Who you follow there can be read, and so brought into the watch list.
@@ -120,7 +119,7 @@ bool handleFits(String network, String handle) {
 
 /// A phone number as it is compared and texted: "+", the country's code, the digits. Ten digits, or eleven that
 /// start with 1, are read as a North American number. Empty where what was typed holds anything a number does not
-/// (the server's `Handles.tidyNumber`; test/me_test.dart holds the two to the same answer).
+/// (the server's `Handles.tidyNumber`; test/me/me_test.dart holds the two to the same answer).
 String tidyNumber(String typed) {
   final t = typed.trim();
   if (!RegExp(r'^\+?[0-9 ().\-]+$').hasMatch(t)) return '';
@@ -145,7 +144,7 @@ String showNumber(String number) =>
 /// The code in a text, where the text is the one asked for with [Me.textCode]: a sign-in code in a text that names
 /// the app. Another company's code that arrives meanwhile is not read as ours, so it never leaves the phone.
 ///
-/// The text is the texting service's, which names the app as its own settings there say (relay/lib/texts.dart): Uplink
+/// The text is the texting service's, which names the app as its own settings there say (services/relay/lib/texts.dart): Uplink
 /// once that is changed, Ghost Messaging until then and from a relay someone else runs. Either is ours.
 String? ownCodeIn(String text) {
   final words = text.toLowerCase();
@@ -153,7 +152,7 @@ String? ownCodeIn(String text) {
 }
 
 /// What a handle is kept and watched by on the server: a hash, so its lists name nobody (the server's
-/// `Handles.keyOf`; relay/test/handles_test.dart holds the two to the same answer).
+/// `Handles.keyOf`; services/relay/test/handles_test.dart holds the two to the same answer).
 String handleKey(String network, String handle) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-handle v1|$network|${tidyHandle(handle)}')));
 
 /// Someone being watched for.
@@ -206,6 +205,15 @@ class AppMeStore implements MeStore {
   void setFlag(String key, bool on) => app.setFlag(key, on);
 }
 
+/// A store's own bookkeeping, kept without telling the whole app where the store is the app's own preferences
+/// ([AppState.keep]): for what no screen draws from the choices, whose owner tells its own listeners.
+extension MeStoreKeep on MeStore {
+  void keep(String key, String value) {
+    final store = this;
+    store is AppMeStore ? store.app.keep(key, value) : store.set(key, value);
+  }
+}
+
 /// A [MeStore] in a map, for a test: nothing is written anywhere.
 class MemoryMeStore implements MeStore {
   final Map<String, String> kept = {};
@@ -233,7 +241,7 @@ class MeError implements Exception {
 /// You, to the people who know you somewhere else: the accounts you proved are yours, whether friends are told you
 /// are here, the handles you asked to be told about, and who of them has joined.
 ///
-/// Everything is kept on the phone. What the relay server keeps of it is hashes (relay/lib/handles.dart), and only
+/// Everything is kept on the phone. What the relay server keeps of it is hashes (services/relay/lib/handles.dart), and only
 /// once an account is linked or a handle watched for: until then nothing about this is said to it at all.
 class Me extends ChangeNotifier {
   Me._();
@@ -331,9 +339,8 @@ class Me extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The verified number is this phone's own (Matt, 2026-11-19: "remove the duplicate "your number" setting it's
-  /// already handled under me"): told to Android's side, which leaves it out of a group picture message's people
-  /// where Android itself doesn't know the phone's number. Only on the phone; once for each number.
+  /// The verified number is this phone's own: told to Android's side, which leaves it out of a group picture
+  /// message's people where Android itself doesn't know the phone's number. Only on the phone; once for each number.
   String? _toldNumber;
   void _tellPhoneItsNumber() {
     final n = number;
@@ -390,7 +397,7 @@ class Me extends ChangeNotifier {
     changed();
   }
 
-  /// Says hello, with this install's own username, so the relay can name it (relay/lib/handles.dart `_shown`: taken
+  /// Says hello, with this install's own username, so the relay can name it (services/relay/lib/handles.dart `_shown`: taken
   /// only where it is the one this install holds).
   void _hello() => _hub?.sayHandles({'dir': 'hello', 'sync': 2, if (username != null) 'name': username});
 
@@ -521,7 +528,7 @@ class Me extends ChangeNotifier {
         if (badge is String && badge.isNotEmpty) _gave([SoulsGift(0, '', badge: badge, id: id)]);
         _waiting.remove('souls:')?.complete(m);
       case 'souls-gifts':
-        // Given while this app was away (or shown nowhere yet): said at every hello until shown (relay/lib/handles.dart).
+        // Given while this app was away (or shown nowhere yet): said at every hello until shown (services/relay/lib/handles.dart).
         _takeSouls(m);
         _gave([
           for (final g in (m['list'] as List? ?? const []))
@@ -580,8 +587,7 @@ class Me extends ChangeNotifier {
           links[network] = m['handle'] as String;
           _app?.setFlag('me_used', true);
           _write();
-          // An account linked or the number verified turns "Tell friends I'm here" on (Matt, 2026-11-14: "once an
-          // account is linked or the phone number verified, automatically tick tell friends I'm here"), unless the
+          // An account linked or the number verified turns "Tell friends I'm here" on, unless the
           // person has switched it off themselves, which stands.
           if (fresh && !listed && !(_app?.flag('me_listed_chosen', fallback: false) ?? false)) _list(true);
         }
@@ -618,15 +624,14 @@ class Me extends ChangeNotifier {
   }
 
   /// Who is asked in place of the relay server: the phone, on a paired computer ([followPhone]); or a stand-in where a
-  /// page is drawn with no server (test/number_screen_test.dart). Its answer, or its [MeError].
+  /// page is drawn with no server (test/me/number_screen_test.dart). Its answer, or its [MeError].
   Future<Map<String, dynamic>> Function(Map<String, Object?> what)? asking;
 
   /// Why the phone could not be asked, on a computer ([followPhone]); null once it answered.
   String? phoneSaid;
 
   /// On a paired computer: makes [phone] who is asked ([asking]; Sms.me) and reads how things stand there, so
-  /// Settings › Me is as the phone has it and the number is verified through the phone (Matt, 2026-11-14: "on desktop
-  /// the phone number reads as unknown and is not proxying the verification process"). The computer has no
+  /// Settings › Me is as the phone has it and the number is verified through the phone. The computer has no
   /// conversation with the relay server of its own; the phone's install is the one a number belongs to, so the code
   /// is texted to it and checked as its.
   Future<void> followPhone(Future<Map<String, dynamic>> Function(Map<String, Object?> what) phone) async {
@@ -660,9 +665,8 @@ class Me extends ChangeNotifier {
   }
 
   /// On the phone: what a paired computer asks of Settings › Me ([followPhone] there). How things stand, and the
-  /// number's verification, and "Tell friends I'm here" (Matt, 2026-11-15: "tell friends i'm here toggle isn't
-  /// working on mac and windows only on mobile"); nothing else (a computer does not link accounts or change the watch
-  /// list).
+  /// number's verification, and "Tell friends I'm here"; nothing else (a computer does not link accounts or change
+  /// the watch list).
   Future<Object?> forComputer(Map<String, Object?> args) async {
     final what = (args['what'] as Map?)?.cast<String, Object?>() ?? args;
     switch (what['dir']) {
@@ -778,10 +782,17 @@ class Me extends ChangeNotifier {
       }
     }
     final profile = home?['profile'] as Map?;
-    final words = (edge['profile'] as Map?)?['words'] as Map?;
-    final at = words?['t'];
-    if (words != null && at is int && at > ((profile?['words'] as Map?)?['t'] as int? ?? 0) && at > ownAt('words')) {
-      next['profile'] = {...?profile, 'words': words};
+    final restored = <String, Object>{};
+    for (final part in sealedParts) {
+      final value = (edge['profile'] as Map?)?[part] as Map?;
+      final at = value?['t'];
+      if (part == 'callsign' && !_validVariation(value?['key'])) continue;
+      if (value != null && at is int && at > ((profile?[part] as Map?)?['t'] as int? ?? 0) && at > ownAt(part)) {
+        restored[part] = value;
+      }
+    }
+    if (restored.isNotEmpty) {
+      next['profile'] = {...?profile, ...restored};
       changed = true;
     }
     if (changed) await curlKeep(next, fromRead: true);
@@ -815,9 +826,9 @@ class Me extends ChangeNotifier {
     if (result['durable'] != true) throw MeError('This relay only has temporary storage.', code: 'volatile');
   }
 
-  // --- what this install keeps on the relay for itself (Matt, 2026-11-15: "add them to a ignore or archive list on my
-  // ghost account specifically"), sealed with a key made from its own private key, so the relay holds what it can't
-  // read ------------------------------------------------------------------------------------------------------------
+  // --- what this install keeps on the relay for itself, sealed with a key made from its own private key, so the
+  // relay holds what it can't
+  // read
 
   /// The key the kept lists are sealed with: made once on this install and kept in its preferences (the install's
   /// own private key is in Android's keystore, which never hands it out). The relay knows the install by its key, so
@@ -901,14 +912,15 @@ class Me extends ChangeNotifier {
     if (!AccountCrypto.validWords(words)) return null;
     // Forgotten while the words were being read ([forgetCurlKey]): they are of before, and nothing is made of them.
     if (reads != _curlKeyReads) return null;
-    if (!PlatformInfo.isMacOS) return _curlKeyCache = curlKeyOf(words);
     final seed = await _accountSeed(words);
+    // Or while they were stretched.
     if (reads != _curlKeyReads) return null;
-    return _curlKeyCache = _curlFromSeed(seed);
+    // Made meanwhile by another who asked: one is kept, and every asker given it.
+    return _curlKeyCache ??= _curlFromSeed(seed);
   }
 
   /// The account blob's key for the account words [words] (tidied and valid): the one [_curlKey] keeps, on its own for
-  /// a test of what is sealed with it (test/plugin_sync_test.dart).
+  /// a test of what is sealed with it (test/plugins/plugin_sync_test.dart).
   static Uint8List curlKeyOf(List<String> words) => _curlFromSeed(AccountCrypto.seedOf(words));
   static Uint8List _curlFromSeed(Uint8List seed) => AccountCrypto.hkdf(seed, 'ghost-account v1', 'ghost curl v1');
 
@@ -932,7 +944,6 @@ class Me extends ChangeNotifier {
       final words = AccountCrypto.tidyWords(typed);
       if (!AccountCrypto.validWords(words)) return null;
       if (reads != _curlKeyReads) return null;
-      if (!PlatformInfo.isMacOS) return mineKeyOf(words);
       final seed = await _accountSeed(words);
       return reads == _curlKeyReads ? _mineFromSeed(seed) : null;
     } catch (_) {
@@ -985,10 +996,12 @@ class Me extends ChangeNotifier {
   /// server) nothing is kept yet, and that is true.
   static String curlSeenAtName(List<int> key) => '${curlSeenName(key)}_at';
 
+  /// Kept without telling the whole app ([MeStoreKeep.keep]): the number goes up at every write of the account's record,
+  /// this device's or another's, and only this file reads it (the sixth performance audit, lens-state4).
   void _curlSaw(List<int> key, int n) {
-    if (n > _curlSeen(key)) _app?.set(curlSeenName(key), '$n');
+    if (n > _curlSeen(key)) _app?.keep(curlSeenName(key), '$n');
     final at = _hub?.roomsAt ?? _hub?.url ?? '';
-    if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.set(curlSeenAtName(key), at);
+    if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.keep(curlSeenAtName(key), at);
   }
 
   /// The relay in use answers that nothing is kept for the account, where this device has seen a numbered copy: no
@@ -1096,8 +1109,7 @@ class Me extends ChangeNotifier {
     return opened;
   }
 
-  // --- a username (Matt, 2026-11-14: "create a profile and username under "me" to register a username and add
-  // friends on the platform") ---------------------------------------------------------------------------------------
+  // --- a username
 
   /// This install's username on the relay server, as the person typed it; null where none is claimed.
   /// Whether this install's own record is loaded ([start]): nothing is known of its username before.
@@ -1106,6 +1118,42 @@ class Me extends ChangeNotifier {
   String? get username {
     final u = _app?.choice('me_username', '') ?? '';
     return u.isEmpty ? null : u;
+  }
+
+  /// The introduction is per local account, independent of renaming or
+  /// regenerating a callsign. Merely building a profile tile does not count.
+  bool hasSeenCallsign(String owner) => _app?.flag('me_callsign_seen_$owner', fallback: false) ?? false;
+
+  void markCallsignSeen(String owner) {
+    if (owner.isNotEmpty && !hasSeenCallsign(owner)) _app?.keep('me_callsign_seen_$owner', 'on');
+  }
+
+  /// A signed-in account keeps its original melody across handle changes.
+  String get callsignOwner {
+    final account = _app?.choice('acct_address', '') ?? '';
+    return account.isEmpty ? username ?? '' : account.toLowerCase();
+  }
+
+  static final _variation = RegExp(r'^orbit-[0-9]{1,10}$');
+  static bool _validVariation(Object? key) => key is String && (key.isEmpty || _variation.hasMatch(key));
+
+  String _savedSign(String owner) {
+    final saved = _app?.choice('me_callsign_$owner', '') ?? '';
+    return _validVariation(saved) ? saved : '';
+  }
+
+  String callsignKey(String owner) {
+    final saved = _savedSign(owner);
+    return saved.isEmpty ? owner : saved;
+  }
+
+  void setCallsignKey(String owner, String key) {
+    if (owner.isEmpty || owner != callsignOwner || key.isEmpty || _app == null || callsignKey(owner) == key) return;
+    final variation = key == owner ? '' : key;
+    if (!_validVariation(variation)) return;
+    _app!.keep('me_callsign_$owner', variation);
+    _changedHere('callsign');
+    notifyListeners();
   }
 
   /// What friends see: a name to show and a line about you, kept on the phone and sent to friends, never to the
@@ -1120,8 +1168,7 @@ class Me extends ChangeNotifier {
   String get bio => _app?.choice('me_bio', '') ?? '';
 
   /// This person's picture: a square base64 PNG (lib/me/pictures.dart), sent to friends with the name and line, and
-  /// to those in a space who look at their profile; '' for none (Matt, 2026-11-19: "build a profile section in the app
-  /// that allows us to set profile pictures and status messages").
+  /// to those in a space who look at their profile; '' for none.
   ///
   /// This is the small one (at most [ProfilePictures.oldMost]), which builds from before 0.10.4 are sent and a space's
   /// greeting names; [pictureSharp] is the one shown.
@@ -1155,9 +1202,9 @@ class Me extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The pictures this person had before, the newest first, [pastMost] at most (Matt, 2026-11-25: "store previous
-  /// profile pictures so you can roll back easily"): each as it was kept for their own screens, square base64. Kept on
-  /// this device alone. One is gone back to by making it a picture again ([profilePictureOf]) and [setPicture].
+  /// The pictures this person had before, the newest first, [pastMost] at most: each as it was kept for their own
+  /// screens, square base64. Kept on this device alone. One is gone back to by making it a picture again
+  /// ([profilePictureOf]) and [setPicture].
   List<String> get picturesPast {
     final kept = _app?.choice('me_picture_past', '') ?? '';
     if (kept.isEmpty) return const [];
@@ -1183,8 +1230,8 @@ class Me extends ChangeNotifier {
   String get status => _app?.choice('me_status', '') ?? '';
   static const statusMost = 80;
 
-  /// Whether friends are told this person's number and the accounts they linked, with their profile (Matt, 2026-11-19:
-  /// "show the users profile popup with linked numbers"). Off until switched on: nobody is told the number otherwise.
+  /// Whether friends are told this person's number and the accounts they linked, with their profile. Off until
+  /// switched on: nobody is told the number otherwise.
   bool get shareLinks => _app?.flag('me_share_links', fallback: false) ?? false;
   void setShareLinks(bool on) {
     if (on != shareLinks) _changedHere('words');
@@ -1320,17 +1367,19 @@ class Me extends ChangeNotifier {
 
   // --- this person's profile kept the same on each of the account's devices ------------------------------------------
 
-  // Matt, 2026-11-25: "on my mac i updated my profile picture and the banner but it didn't sync to my phone". The
+  // The
   // profile was put in place on a device once, as it signed in (Account.apply), and each kept its own after: friends
   // were told a change, the account's other devices never. Now each change made here is stamped by its part and told
   // to them (Buddies.profileKind), and a newer part one of them tells is taken in ([takeOwn]).
 
-  /// The parts of a profile told on their own: the words (name, line, status, links, what it wears), the picture,
-  /// and the banner picture; each with its own time, so a picture changed here and a status changed there both stay.
-  static const ownParts = ['words', 'picture', 'banner'];
+  /// A callsign changed on one device and a bio edited on another both survive.
+  static const ownParts = ['words', 'picture', 'banner', 'callsign'];
+  static const sealedParts = ['words', 'callsign'];
+
+  String _clockKey(String part) => part == 'callsign' ? 'me_at_callsign_$callsignOwner' : 'me_at_$part';
 
   /// When [part] was last changed on any of this account's devices, as far as this one knows (ms); 0 for never.
-  int ownAt(String part) => int.tryParse(_app?.choice('me_at_$part', '') ?? '') ?? 0;
+  int ownAt(String part) => int.tryParse(_app?.choice(_clockKey(part), '') ?? '') ?? 0;
 
   /// The parts changed here, as they change: what the account's other devices are to be told.
   Stream<String> get ownChanged => _ownChanged.stream;
@@ -1338,7 +1387,7 @@ class Me extends ChangeNotifier {
 
   void _changedHere(String part) {
     final now = DateTime.now().millisecondsSinceEpoch, at = ownAt(part);
-    _app?.set('me_at_$part', '${now > at ? now : at + 1}');
+    _app?.set(_clockKey(part), '${now > at ? now : at + 1}');
     _ownChanged.add(part);
   }
 
@@ -1356,18 +1405,28 @@ class Me extends ChangeNotifier {
   /// ones go apart (together they are more than the relay takes at once).
   List<Map<String, Object>> ownPieces(String part) => switch (part) {
         'words' => [_ownWords()],
+        // An explicit empty variation restores the original on every device.
+        'callsign' => [{'key': _savedSign(callsignOwner)}],
         'picture' => picture.isEmpty ? [{'p': ''}] : [{'p': picture}, {'pp': _app?.choice('me_picture_sharp', '') ?? ''}],
         'banner' => [{'bp': banner}],
         _ => const [],
       };
 
+  bool _winsTie(Object? key) => key is String && key.compareTo(_savedSign(callsignOwner)) > 0;
+
   /// [part] as another device of this account said it at [at]: taken where it is newer than the one here, and the
   /// time kept; true where it was. What can't be one is passed over, as a friend's profile's is.
   bool takeOwn(String part, int at, Map said) {
-    if (!ownParts.contains(part) || at <= ownAt(part)) return false;
+    if (!ownParts.contains(part) || at <= 0 || at < ownAt(part)) return false;
+    // Resolve simultaneous regenerations the same way on both devices.
+    if (at == ownAt(part) && (part != 'callsign' || !_winsTie(said['key']))) return false;
     final app = _app;
     if (app == null) return false;
     switch (part) {
+      case 'callsign':
+        final key = said['key'], owner = callsignOwner;
+        if (owner.isEmpty || !_validVariation(key)) return false;
+        app.keep('me_callsign_$owner', key as String);
       case 'words':
         final n = said['n'], b = said['b'], st = said['st'];
         if (n is String) app.set('me_display', n.trim());
@@ -1406,14 +1465,13 @@ class Me extends ChangeNotifier {
         if (bp is! String || (bp.isNotEmpty && !ProfilePictures.goodBanner(bp))) return false;
         app.set('me_banner', bp);
     }
-    app.set('me_at_$part', '$at');
+    app.set(_clockKey(part), '$at');
     notifyListeners();
     return true;
   }
 
-  /// The profile's words (its name, line, status, links, what it wears and what was chosen about it) kept on the relay
-  /// too, in the account's sealed slot beside the synced sign-ins and plugins (Matt, 2026-12-03: "when switching devices
-  /// I have to re apply cosmetics to the profile it should save to the relay"). The account's devices tell each other a
+  /// The profile's words and callsign are kept on the relay
+  /// too, in the account's sealed slot beside the synced sign-ins and plugins. The account's devices tell each other a
   /// change (Buddies.profileKind), but only one that is on at that moment hears it; this is what a device that was
   /// away, or signed in later, finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
   /// no account is signed in to here or the relay can't be reached; a slot that can't be opened is never written over.
@@ -1424,19 +1482,29 @@ class Me extends ChangeNotifier {
         final kept = await curlKept(strict: true);
         if (generation != _generation || (kept != null && kept['v'] != 1)) return;
         final profile = kept?['profile'] as Map?;
-        final words = profile?['words'] as Map?;
-        final thereAt = words?['t'] as int? ?? 0;
-        final at = ownAt('words');
-        if (thereAt > at) takeOwn('words', thereAt, words!);
-        if (at <= thereAt) return;
+        final updates = <String, Object>{};
+        for (final part in sealedParts) {
+          final there = profile?[part] as Map?;
+          final thereAt = there?['t'] as int? ?? 0;
+          final at = ownAt(part);
+          if (thereAt > at) {
+            takeOwn(part, thereAt, there!);
+          } else if (at > thereAt) {
+            updates[part] = {...?there, 't': at, ...ownPieces(part).single};
+          } else if (part == 'callsign' && at > 0 && _validVariation(there?['key'])) {
+            if (_winsTie(there!['key'])) {
+              takeOwn(part, at, there);
+            } else if (there['key'] != _savedSign(callsignOwner)) {
+              updates[part] = {...there, ...ownPieces(part).single};
+            }
+          }
+        }
+        if (updates.isEmpty || generation != _generation) return;
         await curlKeep({
           ...?kept,
           'v': 1,
           'entries': kept?['entries'] ?? const <String, Object?>{},
-          'profile': {
-            ...?profile,
-            'words': {...?words, 't': at, ..._ownWords()},
-          },
+          'profile': {...?profile, ...updates},
         }, fromRead: true);
         return;
       } on MeError catch (e) {
@@ -1510,7 +1578,7 @@ class Me extends ChangeNotifier {
   /// people in spaces and circles (lib/me/verified_numbers.dart). Yes or no only, never the number.
   Future<({Set<String> ids, Set<String> names})> badges(List<String> ids, List<String> usernames) async {
     final got = await _ask({'dir': 'badges', 'ids': ids, 'names': usernames}, 'badges');
-    // The special badges come with it (lib/ui/special_badges.dart).
+    // The special badges come with it (lib/ui/people/special_badges.dart).
     Map<String, List<String>> lists(Object? m) => {
           if (m is Map)
             for (final e in m.entries)
@@ -1558,7 +1626,7 @@ class Me extends ChangeNotifier {
   Future<({String id, String key})?> _lookUp(String want) async {
     final got = await _ask({'dir': 'whois', 'name': want}, 'whois', key: _lookingFor(want));
     if (got['name'] != want || got.containsKey('at')) throw MeError('The relay server can\'t be asked about @$want right now.');
-    // A name that came with a move to new keys, and one frozen while two new keys claim it (relay/lib/handles.dart,
+    // A name that came with a move to new keys, and one frozen while two new keys claim it (services/relay/lib/handles.dart,
     // stage 2 of docs/COMPROMISE_RECOVERY.md): the moves are taken where they check (lib/net/moves.dart); a frozen name
     // finds nobody until one claimant gives it up.
     if (got['move'] != null) Moves.instance.take(got['move']);
@@ -1586,7 +1654,7 @@ class Me extends ChangeNotifier {
   NameOnChain? chainSaid(String name) => _namesSaid[tidyHandle(name)]?.said;
 
   /// The relay's answer for [name] held to Monad's record, read straight from Monad. Where they disagree, the
-  /// chain wins (Matt, 2026-12-10): its holder is the one written to, unless that holder is an identity known to have
+  /// chain wins: its holder is the one written to, unless that holder is an identity known to have
   /// moved to new keys (it is no one now).
   Future<({String id, String key})?> _chainWins(String name, ({String id, String key})? found, Object? move) async {
     if (NameChain.contract == null) return found;
@@ -1779,7 +1847,7 @@ class Me extends ChangeNotifier {
   }
 
   /// Whether usernames on the relays at [a] and [b] are one directory: the same relay, or two of Uplink's own, whose
-  /// usernames are all kept by the box (relay/lib/federation.dart `passDir`). A relay of someone's own is its own.
+  /// usernames are all kept by the box (services/relay/lib/federation.dart `passDir`). A relay of someone's own is its own.
   static bool oneDirectory(String a, String b) => a == b || (officialRelayAt(a) != null && officialRelayAt(b) != null);
 
   /// Whether this person gave their username up on the relay at [url], or on one sharing its directory: a note kept
@@ -1876,8 +1944,8 @@ class Me extends ChangeNotifier {
 
   /// Signs in with [network] ("discord", "telegram", "x") in the browser [open] opens, and waits for it: what the relay
   /// heard of the account as it signed in (`handle`, and `about`: its `name` and `picture` address where the network
-  /// said them), for a profile to be filled in from (Matt, 2026-11-19: "sign up with discord ... loads your picture and
-  /// username"). The account is linked as it is from Settings › Me. Null where no browser could be opened.
+  /// said them), for a profile to be filled in from. The account is linked as it is from Settings › Me. Null where no
+  /// browser could be opened.
   Future<({String handle, Map<String, String> about})?> signInWith(String network, Future<bool> Function(String url) open, {Duration wait = const Duration(minutes: 10)}) async {
     final url = await signInAddress(network);
     final key = 'linked:$network';
@@ -2014,8 +2082,7 @@ class Me extends ChangeNotifier {
     _write();
   }
 
-  // --- souls (Matt, 2026-11-19: "Build a new points system into the app called souls, right now they will not have
-  // any use but I want to be able to give them out as rewards to people who submit bugs") ---------------------------
+  // --- souls
 
   /// This person's souls, and the special badges given them, as the relay last said (kept, so they show at once).
   int get souls => _soulsHeard ?? int.tryParse(_app?.choice('me_souls', '0') ?? '0') ?? 0;
@@ -2028,7 +2095,7 @@ class Me extends ChangeNotifier {
   List<String> get _gifted => _giftedHeard ?? [for (final p in (_app?.choice('me_packs', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _giftedHeard;
 
-  /// What this person has bought in the shop (lib/ui/shop_page.dart): `<kind>:<id>` each, as the relay last said.
+  /// What this person has bought in the shop (lib/ui/shop/shop_page.dart): `<kind>:<id>` each, as the relay last said.
   List<String> get owned => _ownedHeard ?? [for (final p in (_app?.choice('me_owned', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _ownedHeard;
 
@@ -2069,15 +2136,14 @@ class Me extends ChangeNotifier {
   List<String>? _specialHeard;
 
   /// Told the special badges that came with a verified-number answer: who was asked of, and who has which by id and by
-  /// username (set by lib/ui/special_badges.dart's store, which this file can't name).
+  /// username (set by lib/ui/people/special_badges.dart's store, which this file can't name).
   static void Function(List<String> ids, List<String> names, Map<String, List<String>> byId, Map<String, List<String>> byName, Map<String, String> showById, Map<String, String> showByName)? onSpecial;
 
   /// The badge this person shows beside their name, as the relay last said; null for none (their highest is shown).
   String? get showcase => _showcaseHeard ?? (_app?.choice('me_showcase', '') ?? '').ifEmptyNull;
   String? _showcaseHeard;
 
-  /// Shows [badge] beside this person's name everywhere (one of [special]; '' for their highest), told to the relay
-  /// (Matt, 2026-11-20: "allow the user to choose one badge to showcase next to their names").
+  /// Shows [badge] beside this person's name everywhere (one of [special]; '' for their highest), told to the relay.
   Future<void> setShowcase(String badge) async {
     _showcaseHeard = badge;
     _app?.set('me_showcase', badge);
@@ -2085,7 +2151,7 @@ class Me extends ChangeNotifier {
     await _ask({'dir': 'showcase', 'badge': badge}, 'souls');
   }
 
-  /// Souls or badges given and not yet shown, oldest first, for the app to say so (lib/ui/souls.dart), which takes them
+  /// Souls or badges given and not yet shown, oldest first, for the app to say so (lib/ui/people/souls.dart), which takes them
   /// ([takeGifts]) and so tells the relay they were shown.
   final gifts = ValueNotifier<List<SoulsGift>>(const []);
 
@@ -2097,9 +2163,7 @@ class Me extends ChangeNotifier {
     gifts.value = [...gifts.value, ...fresh];
   }
 
-  /// The gifts not yet shown, taken to be shown: the relay keeps them no longer (Matt, 2026-11-21: "notify a user when
-  /// they have recieved souls wiht a description for why ... next time they connect to the app (or immediatly if
-  /// they're connected in real time)").
+  /// The gifts not yet shown, taken to be shown: the relay keeps them no longer.
   List<SoulsGift> takeGifts() {
     final all = gifts.value;
     if (all.isEmpty) return const [];
@@ -2227,14 +2291,22 @@ class Me extends ChangeNotifier {
   /// Spends and sends by signature as the relay says they ended (`{"dir":"stardust-spent", "ask", "state", …}`).
   final stardustSpent = StreamController<Map<String, dynamic>>.broadcast();
 
-  /// Referring a friend (relay/lib/referrals.dart): this person's code, the friends it brought and what they brought.
+  /// Referring a friend (services/relay/lib/referrals.dart): this person's code, the friends it brought and what they brought.
   // A drawer can open over Friends. Both need the same reply and the
   // directory has just one 'referral:' slot for it.
   Future<Map<String, dynamic>>? _readingReferral;
   Future<Map<String, dynamic>> referral() => _readingReferral ??= () async {
     final generation = _generation;
     try {
-      return await _ask({'dir': 'referral?'}, 'referral', key: 'referral:');
+      // Verification can change while the first read is in flight. Its
+      // listeners share this future, so refresh the answer before any of
+      // them cache a pass for the previous verification state.
+      while (generation == _generation) {
+        final verified = number != null;
+        final answer = await _ask({'dir': 'referral?'}, 'referral', key: 'referral:');
+        if (generation == _generation && verified == (number != null)) return answer;
+      }
+      throw MeError('The relay connection changed.');
     } finally {
       if (generation == _generation) _readingReferral = null;
     }
@@ -2296,7 +2368,7 @@ class Me extends ChangeNotifier {
   void seedSouls(int n, [List<String> special = const []]) => _takeSouls({'n': n, 'special': special});
 
   /// The admin sign-in (lib/ui/market/admin_sign_in.dart): [what] said to the relay, its answer. Only Matt's account
-  /// with the admin password is answered (relay/lib/handles.dart); the Marketplace's review then takes it.
+  /// with the admin password is answered (services/relay/lib/handles.dart); the Marketplace's review then takes it.
   Future<Map<String, dynamic>> admin(Map<String, Object?> what) => _ask(what, 'admin', wait: const Duration(seconds: 20));
 
   /// For a test: [m] heard from the relay server.

@@ -5,10 +5,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'reactions.dart' show isEmojiRun;
+import 'chat/reactions.dart' show bareEmoji, isEmojiRun;
+import 'kit/gradient_fill.dart';
 
-/// The effects a message can set off over the conversation (Matt, 2026-11-13: "special effects on keywords and key
-/// emoji's", then "make sure we support all the same ones as imessage, samsung messenger, google messenger").
+/// The effects a message can set off over the conversation.
 ///
 /// The set is the union of the iPhone's screen effects (echo, spotlight, balloons, confetti, love, lasers, fireworks,
 /// celebration), the ones Google Messages plays on a phrase (snow, hearts, kisses, wow, thanks, good night, good
@@ -84,11 +84,10 @@ const _emoji = <ScreenEffect, List<String>>{
   ScreenEffect.party: ['🪩', '🕺', '💃'],
 };
 
-/// The emoji that is a screen effect when it is a REACTION to a message (Matt, 2026-11-13: "I'd like to be able to
-/// react with full screen effects by pressing and holding on a message as well"). It goes as any reaction does,
+/// The emoji that is a screen effect when it is a REACTION to a message. It goes as any reaction does,
 /// `Reacted 🎈 to “See you at 7”`, which every phone can read and Google's and Samsung's apps show as a reaction;
 /// this app hangs it on the message as a chip and plays the effect over the conversation, here and on the other
-/// phone. None of them is among the reactions offered on a long press (lib/reactions.dart), so a plain heart or
+/// phone. None of them is among the reactions offered on a long press (lib/chat/reactions.dart), so a plain heart or
 /// 🎉 stays a plain reaction.
 const effectReactionEmoji = <ScreenEffect, String>{
   ScreenEffect.balloons: '🎈',
@@ -116,10 +115,9 @@ const effectReactionEmoji = <ScreenEffect, String>{
 /// The screen effect a reaction's [emoji] is, or null for a plain reaction. The same emoji with or without its
 /// "draw me in colour" mark (U+FE0F) is the same reaction.
 ScreenEffect? effectForReaction(String emoji) {
-  String bare(String s) => s.replaceAll('\uFE0F', '');
-  final wanted = bare(emoji);
+  final wanted = bareEmoji(emoji);
   for (final e in effectReactionEmoji.entries) {
-    if (bare(e.value) == wanted) return e.key;
+    if (bareEmoji(e.value) == wanted) return e.key;
   }
   return null;
 }
@@ -159,8 +157,15 @@ class SentWith {
   final BubbleEffect? bubble;
 }
 
+/// How many times [sentWith]'s pattern has been run over a message's words (a test counts them).
+@visibleForTesting
+int debugSentWithScans = 0;
+
 /// Takes an iPhone's "(sent with …)" off the end of [body]. A name that is no effect known here is left as written.
 SentWith sentWith(String body) {
+  // The pattern needs a bracket, which most messages have none of: it was tried from every letter of every one.
+  if (!body.contains('(')) return SentWith(body);
+  debugSentWithScans++;
   final m = _sentWith.firstMatch(body);
   if (m == null) return SentWith(body);
   final name = m.group(1)!.trim().toLowerCase();
@@ -244,11 +249,10 @@ const _durations = <ScreenEffect, int>{
 /// How long [effect] runs.
 Duration effectDuration(ScreenEffect effect) => Duration(milliseconds: _durations[effect]!);
 
-/// An effect's own pictures (Matt, 2026-11-13: "the ghost messages assets are on the desktop, please wire them all
-/// and slice them up"): the ghost characters and the small props cut from its sheet by tool/effect_sprites.py into
-/// `assets/effects/<effect>-h1.webp…` and `<effect>-p1.webp…`. Where an effect has them, the app moves them in place
-/// of the emoji and plain shapes it drew; the light and the message's own words (fireworks, lasers, the spotlight,
-/// echo) are still drawn, under them.
+/// An effect's own pictures: the ghost characters and the small props cut from its sheet by generators/effect_sprites.py in UplinkMessenger/design into
+/// `assets/effects/<effect>-h1.webp…` and `<effect>-p1.webp…`, a character that moves in `<effect>-a1.webp…` instead.
+/// Where an effect has them, the app moves them in place of the emoji and plain shapes it drew; the light and the
+/// message's own words (fireworks, lasers, the spotlight, echo) are still drawn, under them.
 class EffectSprites {
   const EffectSprites(this.heroes, this.props);
 
@@ -261,62 +265,111 @@ class EffectSprites {
   /// The props: many, small.
   final List<EffectSprite> props;
 
-  /// The pictures decoded, or being decoded, in the order they were last asked for: the first is the first to go.
-  static final _held = <ScreenEffect, Future<EffectSprites?>>{};
-
-  /// How many effects' pictures are kept decoded: the one playing and the ones just played.
-  static const _kept = 3;
-
-  /// [effect]'s pictures, decoded the first time they are asked for; null where it has none.
-  static Future<EffectSprites?> of(ScreenEffect effect) {
-    final had = _held.remove(effect);
-    final sprites = had ?? _load(effect);
-    _held[effect] = sprites;
-    while (_held.length > _kept) {
-      _held.remove(_held.keys.first);
+  /// Gives their memory back: nothing draws them any more.
+  void dispose() {
+    for (final sprite in [...heroes, ...props]) {
+      sprite.image.dispose();
     }
-    return sprites;
+  }
+
+  /// The pictures decoded, or being decoded, in the order they were last asked for.
+  static final _held = <ScreenEffect, _HeldSprites>{};
+
+  /// How many layers there are for an effect to play on (a conversation's, Settings' page of them).
+  static int _layers = 0;
+
+  /// How many effects' pictures are kept now, for a test to count (test/perf/perf_audit6_memory2_test.dart).
+  @visibleForTesting
+  static int get held => _held.length;
+
+  /// [effect]'s pictures, decoded the first time they are asked for; null where it has none. Held until another's are
+  /// asked for, and then left to whoever has them: a layer [_take]s its pictures instead, and says when it is done.
+  static Future<EffectSprites?> of(ScreenEffect effect) {
+    final held = _ask(effect)..given = true;
+    _tidy();
+    return held.sprites;
+  }
+
+  static _HeldSprites _ask(ScreenEffect effect) => _held[effect] = _held.remove(effect) ?? _HeldSprites(_load(effect));
+
+  /// [effect]'s pictures for a layer to play, which it gives back once it draws them no more ([_giveBack]).
+  static _HeldSprites _take(ScreenEffect effect) {
+    final held = _ask(effect)..plays += 1;
+    _tidy();
+    return held;
+  }
+
+  static void _giveBack(_HeldSprites? held) {
+    held?.plays -= 1;
+    _tidy();
+  }
+
+  /// Lets go of every effect's pictures that no layer plays, but for the last asked for, which the same effect again
+  /// finds decoded; and of those too once there is no layer. Some 8 MB an effect, outside Flutter's own image cache.
+  static void _tidy() {
+    for (final MapEntry(key: effect, value: held) in [..._held.entries]) {
+      if (held.plays > 0 || effect == _held.keys.last && (_layers > 0 || held.given)) continue;
+      _held.remove(effect);
+      if (!held.given) held.sprites.then((sprites) => sprites?.dispose());
+    }
   }
 
   /// Finds [effect]'s pictures among the app's assets by their names and decodes them, in the order of their
   /// numbers. Null where there are none, or where one cannot be read.
   static Future<EffectSprites?> _load(ScreenEffect effect) async {
+    final decoded = <ui.Image>[];
     try {
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      // -h1… the characters, -p1… the props, and -a1… a character's six drawings in a row (tool/effect_anims.py),
-      // played where there is one in place of its still.
+      // -h1… the characters, -p1… the props, and -a1… a character's six drawings in a row (generators/effect_anims.py in UplinkMessenger/design),
+      // played where there is one in place of its still. The characters are in the order of their numbers, moving or not.
       final mine = RegExp('^assets/effects/${effect.name}-([hpa])(\\d+)\\.webp\$');
       final found = [for (final a in manifest.listAssets()) (a, mine.firstMatch(a))].where((f) => f.$2 != null).toList()
         ..sort((a, b) => int.parse(a.$2!.group(2)!).compareTo(int.parse(b.$2!.group(2)!)));
       Future<ui.Image> picture(String asset) async {
         final data = await rootBundle.load(asset);
         final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-        return (await codec.getNextFrame()).image;
+        try {
+          final image = (await codec.getNextFrame()).image;
+          decoded.add(image);
+          return image;
+        } finally {
+          codec.dispose();
+        }
       }
 
-      final moving = {for (final f in found) if (f.$2!.group(1) == 'a') f.$2!.group(2)!: f.$1};
+      final moving = {for (final f in found) if (f.$2!.group(1) == 'a') f.$2!.group(2)!};
       final heroes = <EffectSprite>[];
       for (final f in found) {
         final kind = f.$2!.group(1), number = f.$2!.group(2)!;
-        if (kind == 'h') {
-          heroes.add(moving.containsKey(number) ? EffectSprite(await picture(moving[number]!), EffectSprite.drawings) : EffectSprite(await picture(f.$1)));
-        }
-      }
-      // A character with drawings and no still is a character too.
-      final stills = {for (final f in found) if (f.$2!.group(1) == 'h') f.$2!.group(2)!};
-      for (final e in moving.entries) {
-        if (!stills.contains(e.key)) heroes.add(EffectSprite(await picture(e.value), EffectSprite.drawings));
+        if (kind == 'a') heroes.add(EffectSprite(await picture(f.$1), EffectSprite.drawings));
+        if (kind == 'h' && !moving.contains(number)) heroes.add(EffectSprite(await picture(f.$1)));
       }
       final props = [for (final f in found) if (f.$2!.group(1) == 'p') EffectSprite(await picture(f.$1))];
       return heroes.isEmpty && props.isEmpty ? null : EffectSprites(heroes, props);
     } catch (_) {
+      for (final image in decoded) {
+        image.dispose();
+      }
       return null;
     }
   }
 }
 
+/// One effect's pictures as [EffectSprites] holds them.
+class _HeldSprites {
+  _HeldSprites(this.sprites);
+  final Future<EffectSprites?> sprites;
+
+  /// How many plays have them, playing now or waiting for them to be decoded.
+  int plays = 0;
+
+  /// Given to one that is no layer ([EffectSprites.of]): when that is done with them nobody says, so they are never
+  /// disposed of here.
+  bool given = false;
+}
+
 /// One picture of an effect: a prop or a character as a still, or a character drawn [frames] times side by side in
-/// one picture (Matt, 2026-11-13: "6 frame animations for each asset in a sprite sheet"), played in turn as it flies.
+/// one picture, played in turn as it flies.
 class EffectSprite {
   const EffectSprite(this.image, [this.frames = 1]);
   final ui.Image image;
@@ -402,6 +455,9 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
   EffectSprites? _sprites;
   int _plays = 0;
 
+  /// What this layer has taken: the pictures it draws, and those of an effect to start once they are decoded.
+  _HeldSprites? _drawn, _coming;
+
   /// The overlays added as files (`assets/effects/NAME.webp`, an animated WebP with transparency): one of these
   /// plays in place of the effect drawn here. See docs/effects.md.
   static Set<String>? _overlays;
@@ -409,6 +465,7 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
   @override
   void initState() {
     super.initState();
+    EffectSprites._layers++;
     if (_overlays == null) {
       AssetManifest.loadFromAssetBundle(rootBundle).then((m) {
         _overlays = m.listAssets().where((a) => a.startsWith('assets/effects/') && a.endsWith('.webp')).toSet();
@@ -424,12 +481,25 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
     // Nothing plays for someone who has asked the system for less motion.
     if (MediaQuery.disableAnimationsOf(context)) return;
     final play = ++_plays;
-    EffectSprites.of(effect).then((sprites) {
+    final overtaken = _coming;
+    final held = _coming = EffectSprites._take(effect);
+    EffectSprites._giveBack(overtaken);
+    held.sprites.then((sprites) {
       if (mounted && play == _plays) _start(effect, text, sprites);
     });
   }
 
+  /// Gives back what this layer drew, after the frame that draws without it.
+  void _drawnNoMore() {
+    final held = _drawn;
+    _drawn = null;
+    if (held != null) WidgetsBinding.instance.addPostFrameCallback((_) => EffectSprites._giveBack(held));
+  }
+
   void _start(ScreenEffect effect, String text, EffectSprites? sprites) {
+    _drawnNoMore();
+    _drawn = _coming;
+    _coming = null;
     setState(() {
       _effect = effect;
       _text = text;
@@ -439,13 +509,21 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
     _run
       ..duration = effectDuration(effect)
       ..forward(from: 0).whenCompleteOrCancel(() {
-        if (mounted && _run.status == AnimationStatus.completed) setState(() => _effect = null);
+        if (!mounted || _run.status != AnimationStatus.completed) return;
+        setState(() {
+          _effect = null;
+          _sprites = null;
+        });
+        _drawnNoMore();
       });
   }
 
   @override
   void dispose() {
     _run.dispose();
+    EffectSprites._layers--;
+    EffectSprites._giveBack(_drawn);
+    EffectSprites._giveBack(_coming);
     super.dispose();
   }
 
@@ -882,7 +960,7 @@ class EffectPainter extends CustomPainter {
     // The dark is drawn in a layer of its own and the light cut out of it, soft at its edge.
     canvas.saveLayer(Offset.zero & size, Paint());
     canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF000000).withValues(alpha: 0.78 * env));
-    canvas.drawCircle(
+    canvas.pourCircle(
       centre,
       radius,
       Paint()
@@ -893,15 +971,19 @@ class EffectPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(EffectPainter old) => old.effect != effect || old.seed != seed;
+  bool shouldRepaint(EffectPainter old) =>
+      old.effect != effect || old.seed != seed || old.text != text || old.style != style || old.sprites != sprites || old.t.value != t.value;
 }
 
 /// A bubble arriving the way the iPhone sent it: slammed down, loud, or gentle. Plays once when [play] is true as it
 /// is first built; otherwise the bubble simply stands.
 class BubbleEntrance extends StatefulWidget {
-  const BubbleEntrance({super.key, required this.effect, required this.play, required this.child});
+  const BubbleEntrance({super.key, required this.effect, required this.play, this.large = false, required this.child});
   final BubbleEffect effect;
   final bool play;
+
+  /// Its words are drawn large as it is (lib/ui/calls/loud.dart): it comes to its size, and neither shakes nor swells past it.
+  final bool large;
   final Widget child;
 
   @override
@@ -924,6 +1006,13 @@ class _BubbleEntranceState extends State<BubbleEntrance> with SingleTickerProvid
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Skipping an entrance should leave the bubble at its resting size.
+    if (MediaQuery.disableAnimationsOf(context) && _c.value < 1) _c.value = 1;
+  }
+
+  @override
   void dispose() {
     _c.dispose();
     super.dispose();
@@ -937,6 +1026,11 @@ class _BubbleEntranceState extends State<BubbleEntrance> with SingleTickerProvid
       builder: (context, child) {
         final t = _c.value;
         double scale = 1, turn = 0;
+        if (widget.large) {
+          final slam = widget.effect == BubbleEffect.slam;
+          final v = (t / (slam ? .3 : .55)).clamp(0.0, 1.0);
+          return Transform.scale(scale: slam ? 1.22 - .22 * Curves.easeInCubic.transform(v) : .74 + .26 * const Cubic(.16, 1, .3, 1).transform(v), child: child);
+        }
         switch (widget.effect) {
           case BubbleEffect.slam:
             // From large, down hard, with a shudder as it lands.

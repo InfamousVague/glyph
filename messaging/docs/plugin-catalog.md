@@ -1,6 +1,6 @@
 # Feature catalog
 
-Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after intentional catalog changes.
+Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugins/plugin_release_test.dart` after intentional catalog changes.
 
 | ID | Name | Destination | Default | Scope | App Store filter allows |
 | --- | --- | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLU
 | gameactivity | Game activity | Presence | Off | device | Yes |
 | musicactivity | Music activity | Presence | Off | device | Yes |
 | performance | Performance | Developer | Off | device | No |
+| github | GitHub | Plugins | Off | device | Yes |
 | notion | Notion | Plugins | Off | circle | No |
 | claude | Claude | Plugins | Off | device, circle | No |
 | codex | Codex | Plugins | Off | device, circle | No |

@@ -7,24 +7,39 @@ import 'dart:io';
 import 'live_e2e.dart' show readLog;
 
 const optionalSuites = [
-  'test/adapter_delivery_test.dart',
-  'test/files_stream_ffmpeg_test.dart',
-  'test/gm_web_test.dart',
-  'test/helper_release_test.dart',
-  'test/inbox_telegram_test.dart',
+  'test/inbox/adapter_delivery_test.dart',
+  'test/files/files_stream_ffmpeg_test.dart',
+  'test/gm/gm_web_test.dart',
+  'test/inbox/helper_release_test.dart',
+  'test/inbox/inbox_telegram_test.dart',
   'test/ml_kem_native_test.dart',
-  'test/p2p_node_ffi_test.dart',
-  'test/performance_real_test.dart',
-  'test/qwen_real_test.dart',
+  'test/net/p2p_node_ffi_test.dart',
+  'test/plugins/performance_real_test.dart',
+  'test/ai/qwen_real_test.dart',
 ];
 
 const macSuites = [
-  'test/file_platform_test.dart',
-  'test/desk_voice_test.dart',
-  'test/inbox_telegram_test.dart',
-  'test/td_shutdown_test.dart',
-  'test/web_no_ffi_test.dart',
-  'test/media_player_test.dart',
+  'test/ui/chat/chat_media_actions_test.dart',
+  'test/ui/look/custom_theme_actions_test.dart',
+  'test/drop/drop_interactions_test.dart',
+  'test/files/file_platform_test.dart',
+  'test/files/files_space_actions_test.dart',
+  'test/files/files_space_share_in_test.dart',
+  'test/desktop/desk_voice_test.dart',
+  'test/desktop/desktop_services_test.dart',
+  'test/ui/network/host_relay_screens_test.dart',
+  'test/voice/recording_actions_test.dart',
+  'test/ui/calls/recording_timeline_actions_test.dart',
+  // Rewind playback executes on Mac. Linux covers the unsupported layout.
+  'test/ui/tldr/tldr_visuals_test.dart',
+  'test/tldr/perf_audit6_tldr2_test.dart',
+  'test/inbox/inbox_telegram_test.dart',
+  'test/inbox/td_shutdown_test.dart',
+  'test/web/web_no_ffi_test.dart',
+  'test/files/media_player_test.dart',
+  'test/plugins/messaging_tool_actions_test.dart',
+  'test/ui/chat/paste_images_test.dart',
+  'test/ai/settings_summary_actions_test.dart',
 ];
 
 List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {
@@ -51,28 +66,47 @@ List<String> checkOptional(List<String> lines, {required String root, List<Strin
   ];
 }
 
+const launchSuites = [
+  'test/ui/shell/phone_launch_test.dart',
+  'test/desktop/desktop_launch_test.dart',
+  'test/ui/inbox/discord_profile_check_test.dart',
+];
+
+// Keep the ordinary Mac build as well as both opt-in launch paths in the
+// combined coverage report. A failure or skip in either run fails this job.
+Future<void> _runMac(String name, List<String> suites, {List<String> flags = const []}) async {
+  final folder = Directory('build/qa/reports')..createSync(recursive: true);
+  final log = File('${folder.path}/$name.jsonl');
+  final proc = await Process.start(
+    'flutter',
+    ['test', '--no-pub', '--machine', '--coverage', ...flags, '--coverage-path=${folder.path}/$name.info', ...suites],
+    environment: {'UPLINK_LIVE': '0'},
+  );
+  final errors = stderr.addStream(proc.stderr);
+  await proc.stdout.pipe(log.openWrite());
+  await errors;
+  final lines = log.readAsLinesSync();
+  final problems = checkOptional(lines, root: Directory.current.path, expected: suites);
+  for (final problem in problems) {
+    stderr.writeln(problem);
+  }
+  stdout.writeln('${readLog(lines, root: Directory.current.path).length} $name cases, ${problems.length} issues');
+  if (await proc.exitCode != 0 || problems.isNotEmpty) exitCode = 1;
+}
+
 Future<void> main(List<String> args) async {
   if (args.length == 1 && args.first == '--mac-ci') {
     if (!Platform.isMacOS || !File('build/tdlib/mac/libtdjson.dylib').existsSync()) {
       throw StateError('Run tool/ci/prepare_tdlib_test.dart on macOS first.');
     }
-    final folder = Directory('build/qa/reports')..createSync(recursive: true);
-    final log = File('${folder.path}/mac.jsonl');
-    final proc = await Process.start(
-      'flutter',
-      ['test', '--no-pub', '--machine', '--coverage', '--coverage-path=${folder.path}/mac.info', ...macSuites],
-      environment: {'UPLINK_LIVE': '0'},
-    );
-    final errors = stderr.addStream(proc.stderr);
-    await proc.stdout.pipe(log.openWrite());
-    await errors;
-    final lines = log.readAsLinesSync();
-    final problems = checkOptional(lines, root: Directory.current.path, expected: macSuites);
-    for (final problem in problems) {
-      stderr.writeln(problem);
-    }
-    stdout.writeln('${readLog(lines, root: Directory.current.path).length} Mac cases, ${problems.length} issues');
-    if (await proc.exitCode != 0 || problems.isNotEmpty) exitCode = 1;
+    await _runMac('mac', macSuites);
+    await _runMac('mac-launch', launchSuites, flags: const [
+      '--dart-define=GHOST_FRAME_LOG=true',
+      '--dart-define=UPLINK_REVIEW=true',
+      // Only the build-time availability check uses this dummy ID. The
+      // profile test supplies its own approval UI and platform channel.
+      '--dart-define=UPLINK_DISCORD_CLIENT_ID=mock-profile',
+    ]);
     return;
   }
   if (args.length != 1 || args.first != '--with-published-helpers') {

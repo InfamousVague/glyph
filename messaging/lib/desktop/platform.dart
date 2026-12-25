@@ -43,11 +43,11 @@ class MacPlatform {
   @visibleForTesting
   static bool? useSystemVaultForTest;
 
-  /// Opens a web address in this device's own browser, and says whether it could (Matt, 2026-11-20: "when clicking sign
-  /// up with discord it says "no browser could be opened""): `open` on a Mac, `explorer` on Windows, the iPhone's own
-  /// browser through iOS (DeskChannels.swift). Only http and https addresses with a host, handed over alone.
+  /// Opens a web address in this device's own browser, and says whether it could: `open` on a Mac, `explorer` on
+  /// Windows, the iPhone's own browser through iOS (DeskChannels.swift). Only http and https addresses with a host,
+  /// handed over alone.
   static Future<bool> openLink(String url) async {
-    // Exactly as given: an address with a space before it is refused rather than tidied (test/desk_link_test.dart).
+    // Exactly as given: an address with a space before it is refused rather than tidied (test/desktop/desk_link_test.dart).
     final uri = Uri.tryParse(url);
     if (uri == null || url != url.trim() || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) return false;
     if (PlatformInfo.isIOS) {
@@ -203,16 +203,18 @@ class MacPlatform {
   }
 
   /// The Keychain: what is kept under [account], or null; and [value] kept there, true where the Keychain took it.
-  static Future<String?> keyRead(String account) async {
+  static Future<String?> keyRead(String account, {bool strict = false}) async {
     // Windows and Linux: the computer's own vault (system_vault.dart), where the Keychain's calls have nothing to answer.
     if (_vaulted) {
       try {
+        if (strict && !await SystemVault.usable()) throw const KeychainUnavailable();
         return await SystemVault.read(account);
       } catch (_) {
+        if (strict) rethrow;
         return null;
       }
     }
-    return _keychain<String>('keyRead', account);
+    return _keychain<String>('keyRead', account, strict: strict);
   }
 
   static Future<bool> keyWrite(String account, String value) async {
@@ -401,8 +403,8 @@ class MacPlatform {
     });
   }
 
-  /// An iPhone asks once whether it may show notifications, then for Apple's token for this install (Matt,
-  /// 2026-11-16: "Yes, wake-ups"; ios/Runner/DeskChannels.swift `pushRegister`). The token comes later, to
+  /// An iPhone asks once whether it may show notifications, then for Apple's token for this install
+  /// (ios/Runner/DeskChannels.swift `pushRegister`). The token comes later, to
   /// [onToken], whenever iOS gives it (each start, and when it changes); null when Apple would not give one.
   static Future<bool> pushRegister(void Function(String? token, bool sandbox) onToken) async {
     _pushToken = onToken;

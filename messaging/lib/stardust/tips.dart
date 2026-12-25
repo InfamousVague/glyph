@@ -1,5 +1,5 @@
 /// Stardust tips on messages (GMFB-161; docs/tips_and_pay_to_dm.md). A tip is signed to the relay's hold wallet, which
-/// pays it on to the message's author less Uplink's 5% (relay/lib/stardust_hold.dart). Once it is final the chat is
+/// pays it on to the message's author less Uplink's 5% (services/relay/lib/stardust_hold.dart). Once it is final the chat is
 /// told, as a reaction is:
 ///
 /// - **in a chat by username**, a tip line ([tipText]), "Tipped ✦25 to “…” · tip `id`", folded onto the message it
@@ -16,8 +16,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
-import '../reactions.dart' show quoteMatches;
+import 'package:uplink_crypto/crypto.dart';
+import '../chat/reactions.dart' show quoteMatches;
 import '../sms.dart';
 import 'stardust_bridge_api.dart';
 

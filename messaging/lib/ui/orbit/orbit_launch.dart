@@ -1,0 +1,295 @@
+part of 'orbit_scene.dart';
+
+/// The same island transforms as sign-in, scaled for the 300 x 340 launch panel.
+class OrbitLaunch extends StatefulWidget {
+  const OrbitLaunch({super.key, required this.inset, required this.world});
+  final double inset;
+  final Size world;
+
+  @override
+  State<OrbitLaunch> createState() => _OrbitLaunchState();
+}
+
+class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStateMixin {
+  late final _clock = AnimationController(vsync: this, duration: const Duration(seconds: 24));
+  bool _reduced = false;
+  late ImageConfiguration _config;
+  final _sky = _LaunchAtlas('sky'), _bank = _LaunchAtlas('cloudbank');
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _config = createLocalImageConfiguration(context);
+    _sky.resolve(_config);
+    _bank.resolve(_config);
+    _reduced = MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion;
+    if (_reduced) {
+      _clock.reset();
+    } else if (!_clock.isAnimating) {
+      _clock.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    // Only the splash uses these two. Leave shared island art and all
+    // inbox images in the cache.
+    for (final name in ['sky', 'cloudbank']) {
+      unawaited(AssetImage('assets/art/orbit/launch-$name.webp').evict(configuration: _config));
+    }
+    _sky.dispose();
+    _bank.dispose();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final OrbitLaunch(:world, :inset) = widget;
+    final scale = math.min(world.height / 340, world.width / 300).clamp(1.0, 1.95);
+    final westWidth = 105 * scale, eastWidth = 117 * scale;
+    final west = _Layer('island', inset > 0 ? inset - 24 : -12, 156 / 340,
+        westWidth, westWidth * 695 / 760, _reduced ? 0 : .45, _west.phase, beacon: _west.beacon);
+    final east = _Layer('east', (inset > 0 ? 25 - inset : 18) - eastWidth, 167 / 340,
+        eastWidth, eastWidth * 700 / 840, _reduced ? 0 : .38, _east.phase, right: true, beacon: _east.beacon);
+    final layers = [
+      if (inset > 0) ...[
+        _Layer('debris', inset - 23, 71 / 340, 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
+        _Layer('debris', inset - 2, 49 / 340, 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
+      ],
+      west, east,
+    ];
+
+    Widget art(_Layer layer) {
+      if (layer.asteroid) {
+        return ClipRect(child: OverflowBox(
+          alignment: layer.cell!,
+          minWidth: layer.width * 3, maxWidth: layer.width * 3,
+          minHeight: layer.height * 2, maxHeight: layer.height * 2,
+          child: Image.asset('assets/art/orbit/debris.webp', cacheWidth: 240, excludeFromSemantics: true),
+        ));
+      }
+      final island = Image.asset('assets/art/orbit/${layer.asset}.webp',
+        fit: BoxFit.fill, cacheWidth: ((layer == west ? 105 : 117) * MediaQuery.devicePixelRatioOf(context)).ceil(),
+        excludeFromSemantics: true);
+      return layer == east && !_reduced
+          ? CustomPaint(foregroundPainter: _Landmarks(_clock, _east), child: island)
+          : island;
+    }
+
+    final w = world.width - 2 * inset, h = world.height;
+    // One texture for all six.
+    Widget sprite(int cell, double x, double y, double size) {
+      final side = size * math.min(h, w * 1.5);
+      return Positioned(
+        left: x * w - side / 2, top: y * h - side / 2, width: side, height: side,
+        child: CustomPaint(
+          key: ValueKey((_sky.name, cell)),
+          painter: _LaunchTile(_sky, cell),
+        ),
+      );
+    }
+
+    return Stack(children: [
+      Positioned.fill(left: inset, right: inset, child: ClipRRect(
+        key: const ValueKey('launch-sky'),
+        borderRadius: BorderRadius.circular(inset > 0 ? 16 : 0),
+        child: Stack(fit: StackFit.expand, children: [
+          const CustomPaint(painter: _NightSky()),
+          if (!_reduced) CustomPaint(painter: _LaunchStars(_clock)),
+          const CustomPaint(painter: _Stars()),
+          sprite(0, .2, .16, .15),
+          sprite(1, .99, .24, .27),
+          sprite(2, .025, .34, .28),
+          Positioned(left: -.08 * w, width: w * 1.16, height: h * .6, top: h * .54,
+            child: CustomPaint(key: ValueKey((_bank.name, 0)), painter: _LaunchTile(_bank, 0))),
+          sprite(3, .02, .81, .51),
+          sprite(4, .92, .87, .55),
+          sprite(5, .54, 1.05, .47),
+          const GradientFill(LinearGradient(
+            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
+            stops: [.61, .71, .82, 1],
+          )),
+        ]),
+      )),
+      Positioned.fill(child: Flow(
+        delegate: _Islands(_clock, world, layers),
+        children: [for (final layer in layers) art(layer)],
+      )),
+      Positioned.fill(child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced))),
+    ]);
+  }
+}
+
+// Resolve each sheet once. The tiles share the frame and only draw their
+// own source rectangle, so changing size doesn't require filtering a layer
+// around each clipped copy of the whole sheet.
+class _LaunchAtlas extends ChangeNotifier {
+  _LaunchAtlas(this.name);
+  final String name;
+  ImageStream? _stream;
+  ImageInfo? info;
+  late final _listener = ImageStreamListener((frame, sync) {
+    info?.dispose();
+    info = frame;
+    notifyListeners();
+  });
+
+  void resolve(ImageConfiguration config) {
+    final stream = AssetImage('assets/art/orbit/launch-$name.webp').resolve(config);
+    if (_stream?.key == stream.key) return;
+    _stream?.removeListener(_listener);
+    _stream = stream..addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    info?.dispose();
+    super.dispose();
+  }
+}
+
+class _LaunchTile extends CustomPainter {
+  _LaunchTile(this.atlas, this.cell) : super(repaint: atlas);
+  final _LaunchAtlas atlas;
+  final int cell;
+
+  /// Six to the sky's sheet; the cloud bank is a sheet by itself.
+  bool get _six => atlas.name == 'sky';
+
+  // Remove the sky atlas's low-alpha matte where adjacent cells meet.
+  static const _matte = ColorFilter.matrix([
+    1, 0, 0, 0, 0,
+    0, 1, 0, 0, 0,
+    0, 0, 1, 0, 0,
+    0, 0, 0, 1.125, -31.875,
+  ]);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sheet = atlas.info?.image;
+    if (sheet == null || size.isEmpty) return;
+    final width = sheet.width / (_six ? 3 : 1), height = sheet.height / (_six ? 2 : 1);
+    final source = Rect.fromLTWH((cell % 3) * width, (cell ~/ 3) * height, width, height);
+    final paint = Paint()..filterQuality = _six ? FilterQuality.low : FilterQuality.medium;
+    if (_six) paint.colorFilter = _matte;
+    canvas.drawImageRect(sheet, source, Offset.zero & size, paint);
+  }
+
+  @override
+  bool shouldRepaint(_LaunchTile old) => atlas != old.atlas || cell != old.cell;
+}
+
+class _NightSky extends CustomPainter {
+  const _NightSky();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    canvas.pourRect(rect, Paint()..shader = const LinearGradient(
+      begin: Alignment.topCenter, end: Alignment.bottomCenter,
+      colors: [Color(0xff090e45), Color(0xff142a87), Color(0xff546ffa), Color(0xffd48af3)],
+      stops: [0, .49, .72, 1],
+    ).createShader(rect));
+  }
+
+  @override
+  bool shouldRepaint(_NightSky old) => false;
+}
+
+/// The night's stars.
+class _Stars extends CustomPainter {
+  const _Stars();
+
+  static final _stars = () {
+    final random = math.Random(41);
+    return List.generate(450, (i) => (
+      x: random.nextDouble(),
+      y: random.nextDouble(),
+      color: const Color(0xffcbdfff).withValues(alpha: .2 + .8 * random.nextDouble()),
+      radius: i % 19 == 0 ? 1.15 : .55,
+    ), growable: false);
+  }();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final paint = Paint();
+    for (final star in _stars) {
+      canvas.drawCircle(Offset(star.x * size.width, star.y * size.height), star.radius, paint..color = star.color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Stars old) => false;
+}
+
+class _LaunchStars extends CustomPainter {
+  _LaunchStars(this.clock) : super(repaint: clock);
+  final Animation<double> clock;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / _lake.width;
+    canvas.save();
+    canvas.scale(scale);
+    _shootingStars(canvas, size / scale, clock.value);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LaunchStars old) => clock != old.clock;
+}
+
+/// The beam and the island transforms read the same frame of the clock.
+class _BeaconLink extends CustomPainter {
+  _BeaconLink(this.clock, this.west, this.east, this.reduced) : super(repaint: clock);
+  final Animation<double> clock;
+  final _Layer west, east;
+  final bool reduced;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final start = west.light(clock.value, size);
+    final end = east.light(clock.value, size);
+    final control = Offset(size.width / 2, end.dy + 52);
+    final path = Path()
+      ..moveTo(start.dx, start.dy)
+      ..quadraticBezierTo(control.dx, control.dy, end.dx, end.dy);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..shader = const LinearGradient(
+        colors: [Color(0xffffaeff), Color(0xff90faff), Color(0xffffcaff)],
+      ).createShader(Rect.fromPoints(start, end));
+    canvas.drawPath(path, paint
+      ..strokeWidth = 4
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+    canvas.drawPath(path, paint
+      ..strokeWidth = 1.2
+      ..maskFilter = null);
+    if (reduced) return;
+
+    // One light crosses every four seconds, brightening the receiving tower.
+    final t = (clock.value * 6) % 1;
+    final point = start * ((1 - t) * (1 - t)) + control * (2 * t * (1 - t)) + end * (t * t);
+    final glow = Paint()
+      ..color = const Color(0xcc89ecff)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+    canvas.drawCircle(point, 4, glow);
+    canvas.drawCircle(point, 1.6, Paint()..color = const Color(0xffffffff));
+    for (final tower in [start, end]) {
+      final phase = tower == start ? t : 1 - t;
+      canvas.drawCircle(tower, 3 + 3 * math.pow(1 - phase, 9).toDouble(),
+          glow..color = const Color(0xaaff66ef));
+      canvas.drawCircle(tower, 1.2, Paint()..color = const Color(0xffffefff));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BeaconLink old) =>
+      clock != old.clock || west != old.west || east != old.east || reduced != old.reduced;
+}

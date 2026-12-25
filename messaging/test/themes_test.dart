@@ -7,24 +7,23 @@ import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/custom_theme.dart';
-import 'package:ghost_messaging/ui/composer_box.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/appearance/custom_theme.dart';
+import 'package:ghost_messaging/ui/chat/composer_box.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
-import 'package:ghost_messaging/backgrounds.dart';
+import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/net/packet.dart' show Envelope;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/plugins/plugin.dart' show DeviceLanguage, DeviceTranslation, TextHost;
 import 'package:ghost_messaging/plugins/registry.dart' show PluginRegistry;
@@ -46,31 +45,30 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace;
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
-import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/jump_to_latest.dart';
-import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/video_screen.dart';
+import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/chat/jump_to_latest.dart';
+import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/calls/video_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
-import 'account_shots.dart';
-import 'circle_sample.dart';
-import 'files_shots.dart';
-import 'files_share_in_shots.dart';
+import 'ui/account/account_shots.dart';
+import 'support/circle_sample.dart';
+import 'files/files_shots.dart';
+import 'files/files_share_in_shots.dart';
 import 'support/fake_friends.dart';
 import 'support/market_fakes.dart';
 import 'support/fake_video.dart';
 
-/// The looks (lib/looks.dart; Matt, 2026-11-16: "spend some time making a few themes for ghost, base one of them
-/// heavily on the old AOL chatrooms").
+/// The looks (lib/appearance/looks.dart).
 ///
 /// Every run checks that each look, in each brightness it has, gives every colour the app's Dart reads (a look's
 /// rules that loop or leave a grey out make a colour come out empty, which would stop the app drawing at all), that
@@ -190,8 +188,6 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-27: "I think we should add texture packs to all themes, but remove the phosphor entirely and remove
-  // the dark dial uptheme, also remove lamplight and mist and make them texture packs for the Ghost theme".
   group('looks and their packs', () {
     test('the colour themes and Sharp are offered, with Mist and Lamplight under Uplink', () {
       _answerChannel();
@@ -203,7 +199,7 @@ void main() {
       }
       expect(Look.sharp.packs, isEmpty);
       expect([for (final l in Look.values) if (l.pictures) l], isEmpty, reason: 'no look draws with a resource pack\'s pictures');
-      // Nothing of Phosphor's, Dial-Up's or Runestone's is left to stamp (Matt, 2026-12-03: "Remove dial up and runestone").
+      // Nothing of Phosphor's, Dial-Up's or Runestone's is left to stamp.
       final css = File('assets/css/app.css').readAsStringSync();
       for (final gone in ['phosphor', 'dialup', 'runestone']) {
         expect(css, isNot(contains("data-theme-preset='$gone'")), reason: gone);
@@ -320,8 +316,7 @@ void main() {
   });
 
 
-  // The video player (lib/ui/video_screen.dart; Matt, 2026-11-18: "add support for playing mkv video files and mp4's
-  // within the app in a player themed by glacier UI"): playing with its controls up, paused, and a file that can't be
+  // The video player (lib/ui/calls/video_screen.dart): playing with its controls up, paused, and a file that can't be
   // played, on a computer's window and (paused) a phone, in Uplink light and dark.
   testWidgets('the video player in Uplink', (tester) async {
     _answerChannel();
@@ -336,7 +331,7 @@ void main() {
         ('video-paused', () => FakeVideoEngine(still: true, at: const Duration(minutes: 1, seconds: 7)), desk, true),
         ('video-paused-phone', () => FakeVideoEngine(still: true, at: const Duration(minutes: 1, seconds: 7)), ThemeScreen.phone, false),
         ('video-error', () => FakeVideoEngine(fails: true), desk, true),
-        // Streamed (Matt, 2026-11-18: "would it be possible to setup streaming and buffering of the file?"): what is
+        // Streamed: what is
         // ready ahead shown on the scrubber, and the small spinner while it waits for more.
         ('video-buffering', () => FakeVideoEngine(still: true, at: const Duration(minutes: 1, seconds: 7), buffered: const Duration(minutes: 1, seconds: 50), buffering: true), desk, true),
       ]) {
@@ -376,9 +371,6 @@ void main() {
       });
     }
 
-    // Matt, 2026-11-17: "unify the compose layout between sms / rcs chats, telegram and signal chats as well as spaces
-    // chats, they should all have the same layout so there is no shift when switching between them ... if it's not
-    // avilable on a given chat just disable the button but still show it".
     testWidgets('the composer and its buttons are in the same place in a text, a Telegram chat and a space', (tester) async {
       _answerChannel();
       Inbox.instance = Inbox.of([_telegram()]);
@@ -458,24 +450,21 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('group-narrow', () => ThreadScreen(thread: 2, people: [for (final p in _conversations[1]['people'] as List) Person.from(p as Map)]), size: const Size(360, 780)),
   ThemeScreen('group-wide', () => ThreadScreen(thread: 2, people: [for (final p in _conversations[1]['people'] as List) Person.from(p as Map)]), size: ThemeScreen.wide),
   ThemeScreen('space-room', () => HangoutScreen(channel: _busySpace('phone').channel), before: () => Voice.instance.putHangout(_busySpace('phone'))),
-  // A texting space with a description: its mark, name and description in the header, at a conversation's height
-  // (Matt, 2026-11-17: "make the text header for spaces show the icon and the name and an area for a description").
+  // A texting space with a description: its mark, name and description in the header, at a conversation's height.
   ThemeScreen('space-text-about', () => HangoutScreen(channel: _aboutSpace().channel), before: () => Voice.instance.putHangout(_aboutSpace())),
   ThemeScreen('space-room-wide', () => HangoutScreen(channel: _busySpace('wide').channel), size: ThemeScreen.wide, before: () => Voice.instance.putHangout(_busySpace('wide'))),
-  // The Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page with a
-  // marketplace like look how ghostmd has"): Settings' list with Plugins at its head, the page on a phone, a plugin's
+  // The Plugins page: Settings' list with Plugins at its head, the page on a phone, a plugin's
   // page over it, and on a computer's window with a plugin's page beside the shelves.
   ThemeScreen('settings', () => const SettingsScreen(), size: const Size(412, 2100)),
-  // Settings › Plugins' own page, the Marketplace's list of sections as it was from 2026-11-20 (Matt, 2026-12-04:
-  // "remove shop and rename it to plugins and place it under settings"): on a phone, with the band, and its Discover.
+  // Settings › Plugins' own page, the Marketplace's list of sections as it was from 2026-11-20: on a phone, with the
+  // band, and its Discover.
   ThemeScreen('marketplace', () => const MarketplaceScreen()),
   ThemeScreen('plugins', () => marketPluginsScreen()),
   // A plugin in development's page and a listing's: whether it was reviewed is said in every look, Dial-Up's lines and
   // bevelled label among them, so an unreviewed pack's page never looks like a reviewed one's.
   ThemeScreen('plugin-detail-dev', () => marketPluginsScreen(open: 'xbills'), ready: _devPack, after: _packsGone),
   ThemeScreen('plugin-detail-listing', () => marketPluginsScreen(open: 'xbills'), ready: _listing, after: _packsGone),
-  // Submit a plugin, a plugin loaded (Matt, 2026-11-20: "Add a submission area with a form to accept an icon,
-  // description, plugin tags, etc"), and a submission as the reviewer reads it ("I'd like to be able to verify them for
+  // Submit a plugin, a plugin loaded, and a submission as the reviewer reads it ("I'd like to be able to verify them for
   // the store through a review process"), each against a Marketplace in memory.
   ThemeScreen('plugin-submit', () => SubmitPluginScreen(api: _marketApi(), market: _submitMarket, start: _submitPack()), before: _submitting, after: _submitted),
   ThemeScreen('market-review-item', () => ReviewItemScreen(_reviewSid ?? '', api: _marketApi()), before: _reviewing, after: _submitted),
@@ -484,16 +473,13 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('plugin-detail', () => pluginsScreen(null, 'translate'), before: _translating, after: _translated),
   ThemeScreen('plugin-detail-spam', () => pluginsScreen(null, 'spam')),
   ThemeScreen('plugins-desktop', () => pluginsScreen(null, 'translate'), size: const Size(1180, 860), choices: _translateOn, before: _translating, after: _translated),
-  // Translate (Matt, 2026-11-17: "add a translate plugin which can automatically translate texts when detected from
-  // another language and show the original text dimmed in a card with the translated text for the actual message
-  // bubble"): a conversation with Spanish texts translated, one swapped back, and one whose language is being got
+  // Translate: a conversation with Spanish texts translated, one swapped back, and one whose language is being got
   // ready; a Telegram chat in French; and the plugin's own page.
   ThemeScreen('translated', () => const ThreadScreen(thread: 8, people: [Person(address: '+15551230009', name: 'Lucía Ortega')]), choices: _translateOn, before: _translating, after: _translated),
   ThemeScreen('translated-inbox', () => InboxChatScreen(network: _telegram(), chatId: '11', fallback: _camille), choices: _translateOn, before: _translating, after: _translated),
   ThemeScreen('translate-settings', () => const SettingsSectionScreen('plugin-translate'), choices: _translateOn, before: _translating, after: _translated),
-  // The down arrow back to the newest message (Matt, 2026-11-17: "add a down arrow that pops up when we enter a chat and
-  // we're not scrolled to the bottom or after we scroll up a certain amount, remember the scroll position when switching
-  // between chats"): a long conversation opened where it was left, two screens up, with two texts come since.
+  // The down arrow back to the newest message: a long conversation opened where it was left, two screens up, with two
+  // texts come since.
   ThemeScreen('thread-scrolled', () => const ThreadScreen(thread: 12, people: [Person(address: '+15551230012', name: 'Priya Natarajan')]), before: () => _leftUp(12), after: ScrollMemory.clear),
   // The same on a small phone and a wide window, where the pane's edge and the quick replies could crowd it; and the
   // arrow over a Telegram chat and over a space's chat. Each its own chat: the screen drawn before is let go only as the
@@ -505,28 +491,25 @@ final themeScreens = <ThemeScreen>[
     Voice.instance.putHangout(_longSpace());
     ScrollMemory.keep('space:${_longSpace().channel.room}', 1400, seen: '37');
   }, after: ScrollMemory.clear),
-  // Circles (Matt, 2026-11-17: "make a new design for [circles] ... with it's own sidebar full of spaces"): a circle's
+  // Circles: a circle's
   // list of spaces on a phone and as the sidebar of a wide window, the Circles tab, and making one.
   ThemeScreen('circle', () => CircleScreen(seed: _circle.seed), before: _joinCircle, after: _leaveCircle),
   ThemeScreen('circle-wide', () => const AppShell(), size: ThemeScreen.wide, before: _joinCircle, after: _leaveCircle, choices: (_) => _openCircleSoon()),
   // The other pages that take the list's place in a wide window, Settings and Archived: under Dial-Up each sits in
-  // the same white well as the Chat List (Matt, 2026-11-18: "the sidebar in circles on the dial up theme is missing
-  // the border bevel").
+  // the same white well as the Chat List.
   ThemeScreen('settings-side-wide', () => const AppShell(), size: ThemeScreen.wide, choices: (_) => _goSoon('settings')),
   ThemeScreen('archived-wide', () => const AppShell(), size: ThemeScreen.wide, choices: (_) => _goSoon('archive')),
   ThemeScreen('new-circle', () => const NewCircleScreen()),
   ThemeScreen('new-circle-wide', () => const NewCircleScreen(), size: ThemeScreen.wide),
-  // The Circles tab, where the Spaces tab was: each circle and nothing else (Matt, 2026-11-17: "it should only be
-  // circles"); on a phone and a wide window.
+  // The Circles tab, where the Spaces tab was: each circle and nothing else; on a phone and a wide window.
   ThemeScreen('circles-tab', () => const AppShell(), before: _joinBothCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
   ThemeScreen('circles-tab-wide', () => const AppShell(), size: ThemeScreen.wide, before: _joinBothCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
-  // A Files space (test/files_shots.dart): its list, grid, a wide window, files going up, an empty one, a picture opened.
+  // A Files space (test/files/files_shots.dart): its list, grid, a wide window, files going up, an empty one, a picture opened.
   ...filesThemeScreens,
-  // Files brought in from outside a Files space (test/files_share_in_shots.dart): the "Add … to" sheet, and the hint
+  // Files brought in from outside a Files space (test/files/files_share_in_shots.dart): the "Add … to" sheet, and the hint
   // over a Mac's window while files are dragged onto it.
   ...shareInThemeScreens,
-  // A circle's list, the one way a circle is drawn (Matt, 2026-11-17: "Lets remove the other views and focus on the list
-  // view / layout it's the most practical of them all so far"), with something going on: people talking, new messages,
+  // A circle's list, the one way a circle is drawn, with something going on: people talking, new messages,
   // files counted; on a phone and as a wide window's sidebar with a space open beside it.
   ThemeScreen('circle-list', () => CircleList(view: sampleCircleView())),
   ThemeScreen('circle-list-wide', () => CircleList(view: sampleCircleView(wide: true, selected: sampleCircle.spaces.first.seed)), size: const Size(380, 860)),
@@ -536,8 +519,7 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('circle-space-new-wide', () => NewCircleSpaceScreen(circle: _ownCircle), size: ThemeScreen.wide, before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('circle-settings', () => CircleSettingsScreen(seed: _ownCircle.seed, qr: true), size: const Size(412, 2300), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('circle-arrange', () => ArrangeCircleSpacesScreen(seed: _ownCircle.seed), before: _joinOwnCircle, after: _leaveOwnCircle),
-  // Inside a circle the dock is the circle's, Home first (Matt, 2026-11-17: "add a 'home' button on the dock while on
-  // the space and transform all the icons inside the dock to be related to the circle"), its settings beside Add people
+  // Inside a circle the dock is the circle's, Home first, its settings beside Add people
   // in its header ("move the server settings to the header next to the add friend"): a circle of one's own, so New
   // space is among the rings, on a phone and a wide window. Then a circle's and a space's members in the drawer, Add
   // people at its top ("the member list should show up as a drawer like the add user").
@@ -546,16 +528,16 @@ final themeScreens = <ThemeScreen>[
   ThemeScreen('circle-members', () => _overPage(MembersDrawer(title: 'Members', subtitle: _ownCircle.name, face: CircleFace.of(_ownCircle, size: 40), list: (_) => CircleMembersList(seed: _ownCircle.seed), onAddPeople: () {})), before: _joinOwnCircle, after: _leaveOwnCircle),
   ThemeScreen('space-members', () => _overPage(MembersDrawer(title: 'Members', subtitle: 'Saturday hike', list: (_) => SpaceMembers(room: _busySpace('members'), shrinkWrap: true), onAddPeople: () {})), before: () => Voice.instance.putHangout(_busySpace('members'))),
   ThemeScreen('circle-invite', () => CircleInviteSheet(circle: _ownCircle, send: (_, _) async => const [], compose: (_) {}, buddies: _inviteFriends, qr: true), before: _joinOwnCircle, after: _leaveOwnCircle),
-  // A circle offered and not yet joined (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"): its
+  // A circle offered and not yet joined: its
   // banner over the conversations as it comes, and in the Circles tab a card for a new one and a row under Invites for
   // one put off with Not now.
   ThemeScreen('circle-invite-banner', () => const AppShell(), before: _inviteToCircles, after: _leaveCircle),
   ThemeScreen('circle-invites-tab', () => const AppShell(), before: _inviteToCircles, after: _leaveCircle, choices: (_) => _tapCirclesTabSoon()),
-  // Contacts with two friends on Uplink (Matt, 2026-11-17: "add the ability to sort contacts by friends in
-  // ghost"): All with the friends first under their heading and the Friends chip among the filters, then that chip on.
+  // Contacts with two friends on Uplink: All with the friends first under their heading and the Friends chip among
+  // the filters, then that chip on.
   ThemeScreen('contacts', () => const ContactsScreen(), before: _twoFriends, after: _noFriends),
   ThemeScreen('contacts-friends', () => const ContactsScreen(), before: _twoFriends, after: _noFriends, choices: (_) => _tapFriendsChipSoon()),
-  // An Uplink account (test/account_shots.dart; Matt, 2026-11-17: "We need to have a way to login to existing accounts"):
+  // An Uplink account (test/ui/account/account_shots.dart):
   // making one, its recovery words, signing in each way, and the devices signed in.
   ...accountThemeScreens,
 ];
@@ -859,7 +841,7 @@ class _FakeTranslator implements TextHost {
   Future<bool> model(String tag, {bool delete = false, bool wifiOnly = true}) async => true;
 }
 
-/// Draws [screen] in [look] at [brightness] as the app would, from the person's choices alone (lib/looks.dart's
+/// Draws [screen] in [look] at [brightness] as the app would, from the person's choices alone (lib/appearance/looks.dart's
 /// ghostAttrs), and with [write] keeps its picture at `build/themes/<look>-<brightness>-<screen>.png`.
 Future<void> shootLook(WidgetTester tester, TokenSheet sheet, Look look, String brightness, ThemeScreen screen, {bool write = true}) async {
   addTearDown(tester.view.reset);
@@ -889,6 +871,8 @@ Future<void> shootLook(WidgetTester tester, TokenSheet sheet, Look look, String 
   });
 }
 
+final _partySticker = File('assets/stickers/party/03.webp').readAsBytesSync();
+
 Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, String brightness, ThemeScreen screen) async {
   tester.view.physicalSize = screen.size * 2.0;
   tester.view.devicePixelRatio = 2.0;
@@ -898,13 +882,13 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
   // Sms keeps a part's future, made in the test that first asked for it: in a later test its callbacks wait on that
   // test's fake zone, which has gone, so the group's sticker was blank in every look but the first. Each screen is
   // handed one made here, and the picture is decoded afresh.
-  Sms.instance.holdPart(902, Future.value(File('assets/stickers/party/03.webp').readAsBytesSync()));
+  Sms.instance.holdPart(902, Future.value(Uint8List.fromList(_partySticker)));
   PaintingBinding.instance.imageCache.clear();
   final state = AppState()
     ..setTheme(brightness)
     ..setLook(look)
     // The changing dock, which every picture here was first drawn with; THEME_NAV=rail draws the rail with circles,
-    // which a device that never chose has (lib/ui/nav_style.dart), for looking a look over in it.
+    // which a device that never chose has (lib/ui/shell/nav_style.dart), for looking a look over in it.
     ..set(NavStyle.pref, Platform.environment['THEME_NAV'] ?? NavStyle.classic.name);
   screen.choices?.call(state);
   final name = '${look.name}-$brightness-${screen.name}';
@@ -932,7 +916,14 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
 /// by release_ui_test.dart, on a single worker without coverage or goldens.
 void benchmarkThemeScreens(Map<String, List<int>> samples) {
   group('screen fixtures', () {
-    setUpAll(_fonts);
+    // Parse the same styles once, as in the theme tests above. Re-reading
+    // the CSS for every visit creates garbage just before the timed mounts.
+    // Give each visit its own rule list so it cannot change the next one.
+    late TokenSheet styles;
+    setUpAll(() async {
+      await _fonts();
+      styles = await _loadSheet();
+    });
     tearDown(() {
       Inbox.instance = null;
       Voice.instance.own = [];
@@ -955,7 +946,7 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
           Inbox.instance = Inbox.of([_telegram()]);
           Voice.instance.own = [_space().channel];
           Voice.instance.putHangout(_space());
-          final sheet = (await tester.runAsync(_loadSheet))!;
+          final sheet = TokenSheet.kept(styles.rules);
           final name = 'ghost-light/${screen.name}';
           final times = samples.putIfAbsent(name, () => <int>[]);
           expect(times, hasLength(block), reason: 'Incomplete benchmark $name');
@@ -965,6 +956,10 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
           for (var i = -warmups; i <= 0; i++) {
             try {
               final page = await _lookPage(tester, sheet, Look.ghost, 'light', screen);
+              // Finish fixture preference writes and queued setup work before
+              // the first frame. The screen itself is still unmounted.
+              await Sms.instance.prefsWritten();
+              await tester.idle();
               final watch = Stopwatch()..start();
               await tester.pumpWidget(page);
               await tester.pump(const Duration(milliseconds: 16));
@@ -972,6 +967,16 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
               watch.stop();
               if (i == 0) times.add(watch.elapsedMicroseconds);
               expect(find.byKey(ValueKey('ghost-light-${screen.name}'), skipOffstage: false), findsOneWidget);
+              // Confirm the expensive controls were present, not just the page key.
+              switch (screen.name) {
+                case 'account-signin-code':
+                  expect(find.byKey(const ValueKey('sign-in-number')), findsOneWidget);
+                case 'account-confirm-typed':
+                  expect(find.byType(EditableText), findsNWidgets(3));
+                case 'circle-arrange':
+                  expect(find.byKey(const ValueKey('arrange-new-space')), findsOneWidget);
+                  expect(find.byType(ReorderableList), findsOneWidget);
+              }
               expect(tester.takeException(), isNull, reason: name);
             } finally {
               await tester.pumpWidget(const SizedBox());
@@ -1124,7 +1129,7 @@ void _answerChannel() {
   });
 }
 
-/// A Telegram signed in, held in memory, with one chat (as test/inbox_screens_test.dart's).
+/// A Telegram signed in, held in memory, with one chat (as test/inbox/inbox_screens_test.dart's).
 InboxNetwork _telegram() => _tg ??= _FakeNetwork('telegram', 'Telegram', [
       InboxChat(network: 'telegram', id: '10', title: 'Jo Park', date: _now.subtract(const Duration(minutes: 2)), snippet: 'are you coming tonight?', unread: 2),
     ], {

@@ -1,9 +1,9 @@
-// A circle's space opened to websites (CircleSpace.web; Matt, 2026-12-12), on a relay: the app's people in it as the
+// A circle's space opened to websites (CircleSpace.web), on a relay: the app's people in it as the
 // circle's, and a page's visitor with the SDK, holding the space's link alone. Each shows what the other writes, the page
 // goes by the circle's bans, moderators and automod, and what is the circle's alone never reaches it. What else it keeps
-// to, test/circle_keys_test.dart has.
+// to, test/circles/circle_keys_test.dart has.
 //
-//     UPLINK_SDK=<a checkout of uplink-sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/web_space_sdk_live_test.dart
+//     UPLINK_SDK=<a checkout of sdk, npm ci run in js/> UPLINK_LIVE=1 flutter test test/live/web_space_sdk_live_test.dart
 //
 // UPLINK_TEST_HUB=ws://127.0.0.1:8811/hub runs it on a relay of your own instead of the box.
 import 'dart:async';
@@ -13,9 +13,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/circles/claude_voice.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';

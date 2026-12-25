@@ -7,6 +7,7 @@ import Security
 import LocalAuthentication
 import UniformTypeIdentifiers
 import UserNotifications
+import zlib
 
 /// What the Mac app asks of macOS itself (lib/desktop/platform.dart): the Mac's name, the Keychain for the pairing's
 /// key, and Bonjour to find the phone on the local network. Everything else, the sealing and the connections, is
@@ -45,9 +46,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         }
         result(nil)
       case "videoFrame":
-        // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos having a
-        // frame from the first minute of the video"): a tenth of the way in, at least a second, never past the first
-        // minute; at most 480 across. Nil where AVFoundation can't read it.
+        // A frame of the video at `path` as a PNG, for its preview in a Files space: a tenth of the way in, at least
+        // a second, never past the first minute; at most 480 across. Nil where AVFoundation can't read it.
         guard let path = args["path"] as? String else { return result(nil) }
         DispatchQueue.global(qos: .userInitiated).async {
           let png = videoFramePNG(path)
@@ -168,19 +168,16 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
 
   // MARK: Choosing pictures
 
-  /// A picture on the clipboard, for pasting into the message field (Matt, 2026-11-16: "add the ability to paste
-  /// images into the chatbar on desktop"): the path of an image file copied in the Finder, or a copied picture (a
-  /// screenshot, an image copied from a page) written as a PNG to this run's folder. Nil where there is none, and
+  /// A picture on the clipboard, for pasting into the message field: the path of an image file copied in the Finder,
+  /// or a copied picture (a screenshot, an image copied from a page) written as a PNG to this run's folder. Nil where
+  /// there is none, and
   /// the field pastes words as it always has.
-  static func pasteImage() -> String? {
-    let board = NSPasteboard.general
+  static func pasteImage(from board: NSPasteboard = .general) -> String? {
     if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
        let file = urls.first(where: { (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .image)) == true }) {
       return file.path
     }
-    guard let image = (board.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage])?.first,
-          let tiff = image.tiffRepresentation,
-          let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+    guard let png = copiedPng(on: board).flatMap(pictureAlone) ?? madePng(on: board),
           let url = try? DeskVideo.place(named: "pasted-\(UUID().uuidString).png") else { return nil }
     do {
       try png.write(to: url)
@@ -188,6 +185,54 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     } catch {
       return nil
     }
+  }
+
+  /// The first picture on [board], of whatever kind it is, made into a PNG. For a screenshot of a whole screen that is
+  /// about half a second, in which nothing on the screen moves.
+  private static func madePng(on board: NSPasteboard) -> Data? {
+    guard let image = (board.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage])?.first,
+          let tiff = image.tiffRepresentation else { return nil }
+    return NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+  }
+
+  /// The first picture on [board] as the PNG it was copied as; nil where it was copied as something else. Chosen as
+  /// NSImage chooses: the first thing copied that has a picture, and of its kinds the one NSImage would sooner have.
+  private static func copiedPng(on board: NSPasteboard) -> Data? {
+    let kinds = NSImage.readableTypes(for: board)
+    for item in board.pasteboardItems ?? [] {
+      if let kind = kinds.first(where: item.types.contains) { return kind == .png ? item.data(forType: .png) : nil }
+    }
+    return nil
+  }
+
+  /// [png] with the chunks alone that are its picture: what is said beside it (words, where and with what it was made)
+  /// stays here, as it does when one is made. Nil where one has to be made for it to be the same picture in the end: one
+  /// that isn't whole, isn't in full colour, says of its colours only how bright they are, is to be turned before it is
+  /// shown, or moves.
+  private static func pictureAlone(_ png: Data) -> Data? {
+    // Every PNG begins alike; then come its size, its depth and how its colours are kept: 2 is red, green and blue, 6
+    // those and how far it is seen through.
+    guard png.count > 25, png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13] + "IHDR".utf8),
+          png[25] == 2 || png[25] == 6, let source = CGImageSourceCreateWithData(png as CFData, nil),
+          let said = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          said[kCGImagePropertyOrientation] as? Int ?? 1 == 1 else { return nil }
+    let picture: Set = ["IHDR", "PLTE", "tRNS", "iCCP", "sRGB", "gAMA", "cHRM", "cICP", "sBIT", "pHYs", "IDAT", "IEND"]
+    func number(_ at: Int) -> Int { png[at..<(at + 4)].reduce(0) { $0 << 8 | Int($1) } }
+    var out = png.prefix(8), at = 8, seen = Set<String>()
+    // A chunk is how long it is, its name, what is in it, and the sum of its name and that.
+    while !seen.contains("IEND") {
+      guard at + 12 <= png.count, case let end = at + 12 + number(at), end <= png.count else { return nil }
+      let name = String(decoding: png[(at + 4)..<(at + 8)], as: UTF8.self)
+      let sum = png[(at + 4)..<(end - 4)].withUnsafeBytes { crc32_z(0, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+      // One that moves has frames beside its own picture; a name in capitals is what it can't be shown without knowing.
+      guard Int(sum) == number(end - 4), picture.contains(name) || (name != "acTL" && name.first?.isLowercase == true) else { return nil }
+      if picture.contains(name) { out += png[at..<end] }
+      seen.insert(name)
+      at = end
+    }
+    // Colours nothing is said of are taken for sRGB wherever it is shown.
+    let known = seen.contains("sRGB") || seen.contains("iCCP") || seen.isDisjoint(with: ["gAMA", "cHRM", "cICP"])
+    return seen.contains("IDAT") && known ? out : nil
   }
 
   /// The Mac's own panel for choosing files, for pictures alone: the paths chosen, [most] of them at most, none
@@ -258,7 +303,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
     defer { try? file.close() }
     var hash = SHA256()
-    while let block = try file.read(upToCount: 256 * 1024), !block.isEmpty {
+    while let block = try autoreleasepool(invoking: { try file.read(upToCount: 256 * 1024) }), !block.isEmpty {
       hash.update(data: block)
     }
     return hash.finalize().map { String(format: "%02x", $0) }.joined()
@@ -302,7 +347,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
       guard status == errSecSuccess else { return unavailable(status) }
       return true
     case "keyDelete":
-      let status = SecItemDelete(q as CFDictionary)
+      let status = KeychainItems.delete(q)
       guard status == errSecSuccess || status == errSecItemNotFound else { return unavailable(status) }
       return true
     default:
@@ -400,8 +445,7 @@ func videoFramePNG(_ path: String) -> Data? {
   return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
 }
 
-/// The Mac's own notifications for the app (lib/desktop/notices.dart; Matt, 2026-12-07: "I don't see stuff like "new
-/// message from tintin" with a message preview or anything I'd like to have better notifications in the app"). The Mac
+/// The Mac's own notifications for the app (lib/desktop/notices.dart). The Mac
 /// app told of a new message with its sound and the number on its dock icon alone: nothing said who wrote or what,
 /// and with the window out of sight nothing was seen at all.
 ///
@@ -510,7 +554,7 @@ final class DeskNotices: NSObject, UNUserNotificationCenterDelegate {
 /// Apple makes the client data itself (with the challenge in it), so the `clientDataHash` Dart passes is not used, and
 /// `clientData` goes back for Dart to hash. Apple lets the app ask for satellite.im's credentials only where its
 /// entitlements name `webcredentials:satellite.im` and satellite.im's apple-app-site-association names the app
-/// (site/.well-known). Cancelled, timed out, refused or failed: nil.
+/// (website/public/.well-known). Cancelled, timed out, refused or failed: nil.
 final class DeskSecurityKey: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
   /// The one asking, kept until the key has answered: the controller does not keep its delegate.
   private static var asking: DeskSecurityKey?

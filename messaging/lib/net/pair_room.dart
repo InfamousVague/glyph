@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'net.dart';
 import '../invites/link_relay.dart';
 import '../site.dart';
@@ -11,7 +11,7 @@ import '../site.dart';
 /// A QR code shown on another screen, for a phone that cannot scan its own (Google Messages' Device pairing, Signal's
 /// Link new device): a room on Uplink's relay whose name, token and key come from a secret in a link
 /// (`https://satellite.im/pair/#<secret>`). The page at that link joins the room and draws each code said in it, sealed
-/// with the key, so the relay carries what it cannot read. Made from lib/ui/gm_web_screen.dart's, for Signal too.
+/// with the key, so the relay carries what it cannot read. Made from lib/ui/inbox/gm_web_screen.dart's, for Signal too.
 class PairRoom {
   // The link's secret, with the room's name and key made from it; the code last said; and the listener for the
   // page joining.
@@ -33,7 +33,7 @@ class PairRoom {
   /// The room is on the relay this app uses, so where that is not Uplink's own the address names it after the
   /// secret (lib/invites/link_relay.dart; GMFB-25): the page dialled satellite.im's hub whatever relay the app was on, and
   /// waited in a room the app was never in.
-  String? get link => _secret == null ? null : LinkRelay.mark('$siteUrl/pair/#${NetCrypto.hex(_secret!)}');
+  String? get link => !_joined || _secret == null ? null : LinkRelay.mark('$siteUrl/pair/#${NetCrypto.hex(_secret!)}');
 
   /// Joined on the relay: only then does a page at [link] get anything.
   bool get open => _joined;
@@ -41,29 +41,39 @@ class PairRoom {
   /// Opens the room; [onCame] is told when the page joins, so it is given the code as it is now. False where the relay
   /// could not be reached in ten seconds: nothing would reach a page then, so the link is not worth sharing.
   Future<bool> openRoom({void Function()? onCame}) async {
+    if (_joined) return true;
+    if (_room != null) return false;
     final r = Random.secure();
     final secret = Uint8List.fromList(List.generate(32, (_) => r.nextInt(256)));
     _secret = secret;
     _room = NetCrypto.hex(NetCrypto.derive(secret, 'gmpair room').sublist(0, 16));
     _key = NetCrypto.derive(secret, 'gmpair key');
     final token = NetCrypto.hex(NetCrypto.derive(secret, 'gmpair token'));
-    await Net.instance.want('gmpair', true);
-    for (var i = 0; i < 20 && !_joined; i++) {
+    final room = _room!;
+    try {
+      await Net.instance.want('gmpair:$room', true);
+    } catch (_) {
+      if (_room == room) close();
+      return false;
+    }
+    final watch = Stopwatch()..start();
+    const limit = Duration(seconds: 10);
+    for (var i = 0; i < 20 && watch.elapsed < limit; i++) {
+      if (_room != room) return false;
       final hub = Net.instance.hub;
       if (hub != null) {
         try {
-          await hub.join(_room!, token);
+          await hub.join(room, token).timeout(limit - watch.elapsed);
+          if (_room != room) return false;
           _joined = true;
           break;
         } catch (_) {}
       }
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    if (_room != room) return false;
     if (!_joined) {
-      _secret = null;
-      _room = null;
-      _key = null;
-      unawaited(Net.instance.want('gmpair', false));
+      close();
       return false;
     }
     // Anyone arriving (the page's `came`, or the room's member list after this phone reconnects) is given the code
@@ -116,7 +126,8 @@ class PairRoom {
     if (room != null) Net.instance.hub?.leave(room);
     _room = null;
     _key = null;
+    _secret = null;
     _said = null;
-    unawaited(Net.instance.want('gmpair', false));
+    if (room != null) unawaited(Net.instance.want('gmpair:$room', false));
   }
 }

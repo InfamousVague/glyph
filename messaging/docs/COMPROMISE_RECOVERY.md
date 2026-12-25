@@ -1,7 +1,7 @@
 # Starting over with new keys: recovering from a copied device
 
 Matt, 2026-12-05, of the gap "Keys heal after a device is broken into" (the comparison table on the site,
-`site/index.html`): items A, B and D of the plan close what a copier who only records traffic can read, and make a
+`website/public/index.html`): items A, B and D of the plan close what a copier who only records traffic can read, and make a
 ghost device visible. Item C, the full recovery, "gets designed separately". This file is that design: what a person
 does when they think a device of theirs was copied, what changes for them, their friends, their circles, the relay and
 their files, how a thief who races them is handled, what older builds see, and how it ships. Stage 0 (safety numbers)
@@ -11,9 +11,9 @@ built; `Recovery.on` turned on for everyone 2026-12-07 (stage 4); see "What stag
 Code it touches: `lib/account/account.dart` (words, identity, the account's list), `lib/account/handover.dart` (a new
 device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (the paired computer),
 `lib/friends/buddies.dart` (friends by id and key), `lib/circles/circles.dart` and `lib/circles/circle_keys.dart`
-(`carryOver`, `sameAs`, epochs and inboxes), `lib/net/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
+(`carryOver`, `sameAs`, epochs and inboxes), `packages/uplink_crypto/lib/forward_secrecy.dart` (prekeys), `lib/files/drive.dart` and
 `lib/me/me.dart` (`mineKey`), `lib/account/strangers.dart` and `lib/friends/friend_devices.dart` (A1, A2),
-`relay/lib/hub.dart` (the hello), `relay/lib/accounts.dart` (accounts), `relay/lib/handles.dart` (usernames),
+`services/relay/lib/hub.dart` (the hello), `services/relay/lib/accounts.dart` (accounts), `services/relay/lib/handles.dart` (usernames),
 `lib/net/home_record.dart` and the relay's federation (where an account lives).
 
 ## Why only a new identity heals
@@ -61,7 +61,7 @@ friends' vouches). It is honest about the case where the thief moves first.
 
 On the device the person trusts, Settings › Security › "I think a device of mine was copied" (wording below):
 
-1. The app asks the device's own lock (as the QR sign-in's approve does, `lib/ui/handover_screens.dart`), then the
+1. The app asks the device's own lock (as the QR sign-in's approve does, `lib/ui/account/handover_screens.dart`), then the
    current password where one is set. Neither stops a thief, who has their own copy; they stop someone holding this
    phone unlocked for a moment.
 2. **New words** (`AccountCrypto.newWords`, `Account.draft`), shown and confirmed as at sign-up.
@@ -150,7 +150,7 @@ the old id (4), friends stop sealing to it (5), circles stop handing it keys (6)
 
 ## 4. The relay: retiring the old id, moving the username and the account
 
-All of this is new relay code (`relay/lib/hub.dart`, `accounts.dart`, `handles.dart`, federation), and **every
+All of this is new relay code (`services/relay/lib/hub.dart`, `accounts.dart`, `handles.dart`, federation), and **every
 official relay** (the box and every relay listed in `~/.config/uplink`, more than eight since 2026-12-06) must run it before step 3 of the rollout,
 since a thief could otherwise sign in through one that doesn't.
 
@@ -214,7 +214,7 @@ Choosing one after comparing makes it the friend, puts the other on `blocked` (`
 "two keys" line to an ordinary "started over" one.
 
 **Safety numbers for friends by username are a prerequisite.** Today only friends by number (`E2e.kt`, the SMS
-encryption) have one (`lib/ui/encryption.dart`); a friend by username has nothing to compare. This design needs one
+encryption) have one (`lib/ui/account/encryption.dart`); a friend by username has nothing to compare. This design needs one
 for every friend: 60 digits and a QR from both identity keys, as Signal's, shown in the friend's chat settings and
 from the line above. It is worth having on its own and should ship first (stage 0).
 
@@ -404,12 +404,12 @@ The read side costs nothing until someone moves, so it can ship early and wait.
 - `drive_move_test.dart`: files and folders copied, resumable, old drive emptied.
 - Own devices: a device seeing its identity moved keeps its history, stops, and signs in again by QR.
 
-**Relay** (`relay/test/`): `moves_test.dart`, the old id refused and its connections closed; packets to it not kept
+**Relay** (`services/relay/test/`): `moves_test.dart`, the old id refused and its connections closed; packets to it not kept
 and the sender told; username, claimed day, `_was`, handles, phone, souls, items moved; contested freezes the username;
 the window takes a listed device's "This wasn't me" and refuses an unlisted one; `acct-move` tombstones and deletes
 both blobs; sign-in to the old account says it moved; a move learnt by federation retires the id on a second relay.
 
-**The thief, end to end** (`test/` with two installs in memory, as `test/strangers_test.dart` sets up devices): copy
+**The thief, end to end** (`test/` with two installs in memory, as `test/account/strangers_test.dart` sets up devices): copy
 every secret of install A into install T; T signs in as a ghost device. A recovers. Check T: refused by the hub; can't
 open a new 1:1 message from a friend; gets no box for any circle's next epoch; can't read the new drive; its race (a
 move to its own key, made after A's) is contested at the relay and at every friend, and wins nowhere. Then the other
@@ -444,7 +444,7 @@ Matt answered the open questions the same day, each with the choice this design 
 Every build reads moves and nothing makes one; the relay doesn't say them until stage 2.
 
 - **The statement**: `lib/net/move_statement.dart` (`MoveStatement.make`, `check`), held to `test/vectors/move_v1.json`
-  (`test/move_statement_test.dart` writes it; the relay's tests are to read it in stage 2).
+  (`test/net/move_statement_test.dart` writes it; the relay's tests are to read it in stage 2).
 - **The rules**: `lib/net/moves.dart` (`Moves`): first seen wins, repeats, contested, final, chains of up to 8; kept in
   the app's choices (`net_moves`) and put back before any route starts (`lib/people.dart`).
 - **Friends**: `Buddies.foldMoves` (`lib/friends/buddies.dart`) moves a friend's record to the new id and key, the old
@@ -452,25 +452,25 @@ Every build reads moves and nothing makes one; the relay doesn't say them until 
   contested friend is `contested`, sent nothing, until `chooseMove` after comparing (the claimant not picked is
   blocked). A move comes in an envelope of kind `moved` (in the clear or sealed), in a home record's `m`, or from the
   relay (`lib/net/hub_carrier.dart`: the hello refused with `moved`, and `{"moved", "move"}` to a sender). The lines in
-  the conversation: `lib/ui/thread.dart` (`moved`, `contested`), pressed to compare (`lib/ui/safety_number_ui.dart`,
+  the conversation: `lib/ui/chat/thread.dart` (`moved`, `contested`), pressed to compare (`lib/ui/account/safety_number_ui.dart`,
   `showContestedFriend`).
 - **The routes**: `Switchboard` (`lib/net/switchboard.dart`) seals nothing to an id that moved and drops what comes from
   one (a `moved` envelope aside), and sends nothing once this device's own identity has moved.
 - **This device's own identity moved**: a notification once, and Settings › Me says to sign in again with the new
-  words (`lib/ui/account_screens.dart`). Signing in again, and "This wasn't me", come with stages 2 and 3.
-- **Circles**: see `lib/circles/` and `test/circles_move_test.dart`.
+  words (`lib/ui/account/account_screens.dart`). Signing in again, and "This wasn't me", come with stages 2 and 3.
+- **Circles**: see `lib/circles/` and `test/circles/circles_move_test.dart`.
 
-Tests: `test/move_statement_test.dart`, `test/friends_move_test.dart`, `test/own_move_test.dart`,
-`test/circles_move_test.dart`.
+Tests: `test/net/move_statement_test.dart`, `test/friends/friends_move_test.dart`, `test/net/own_move_test.dart`,
+`test/circles/circles_move_test.dart`.
 
 
 ## What stage 2 built (2026-12-06, deployed)
 
 Relay 490d1dc (stage 2 on top of a04e230), prepared at Matt's "go ahead and prep stage 2 as well, we'll deploy it
 after we fix the missing messages issue" and deployed the same day to uplink-main and every listed relay (Matt: "ship
-the relay part"). relay/lib/move.dart checks statements
-against the same vectors (relay/test/vectors/move_v1.json, a copy of test/vectors/move_v1.json: copy it again when the
-app's changes); relay/lib/moves.dart keeps them (`moves.json`).
+the relay part"). services/relay/lib/move.dart checks statements
+against the same vectors (services/relay/test/vectors/move_v1.json, a copy of test/vectors/move_v1.json: copy it again when the
+app's changes); services/relay/lib/moves.dart keeps them (`moves.json`).
 
 What the relay says, and the app reads:
 
@@ -528,7 +528,7 @@ Matt, 2026-12-07, relayed by Crypto Plugin: "start it now". Nothing is offered u
   folder.
 - **The person's other devices**: "This wasn't me" (`Account.wasntMe`, `acct-wasnt`), offered from Settings › Me's
   "Your account moved to new keys" row within the day.
-- **The pages** (`lib/ui/start_over_screens.dart`): Settings › Security's row while `Recovery.on`, then what it does, the
+- **The pages** (`lib/ui/account/start_over_screens.dart`): Settings › Security's row while `Recovery.on`, then what it does, the
   device's lock (fingerprint or face, or the app's PIN) and the password now, the new words and three of them typed, a
   new password; then a page that ticks off each step and the done page.
 
@@ -536,5 +536,5 @@ Left from the design, for a later pass: the hub device name is kept, not made an
 from a listed device (`listedMove` checks the connection's device against the old list); no friend request is sent for
 friends on builds before stage 1 (nothing tells the app which they are); Files spaces outside circles aren't offered a
 new space and copy; friends by number on Android aren't sent a new key; a friend isn't asked to vouch again. Tests:
-`test/recovery_flow_test.dart` (against the relay's own accounts and moves), `test/start_over_ui_test.dart`, and the
-write side's cases in `test/friends_move_test.dart` and `test/circles_move_test.dart`.
+`test/account/recovery_flow_test.dart` (against the relay's own accounts and moves), `test/ui/account/start_over_ui_test.dart`, and the
+write side's cases in `test/friends/friends_move_test.dart` and `test/circles/circles_move_test.dart`.

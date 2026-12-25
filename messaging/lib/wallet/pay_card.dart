@@ -1,6 +1,6 @@
-/// What the Wallet plugin says in a conversation with a friend, as words (Matt, 2026-11-28: "the ability to send
-/// crypto between friends within the app"). A message between friends is words and nothing else, kept and copied to
-/// one's other devices as words (lib/friends/file_card.dart, lib/souls/souls_send.dart), so each of these is words
+/// What the Wallet plugin says in a conversation with a friend, as words. A message between friends is words and
+/// nothing else, kept and copied to one's other devices as words (lib/friends/file_card.dart,
+/// lib/souls/souls_send.dart), so each of these is words
 /// too: a first line anyone can read, in a build with no Wallet plugin or from before it, and a last line for the app.
 ///
 /// - [WalletAsk]: "What's your wallet address?" A friend with the plugin answers it with a press.
@@ -99,7 +99,7 @@ class WalletAddress {
   /// What it receives, network by network: "MON and USDC on Monad".
   String get receiveWords => [
         for (final c in chains)
-          '${[for (final a in WalletAsset.on(WalletChain.of(c)!)) a.symbol].join(' and ')} on ${WalletChain.of(c)!.name}',
+          '${[for (final a in WalletAsset.known) if (a.chain.id == c) a.symbol].join(' and ')} on ${WalletChain.of(c)!.name}',
       ].join(' · ');
 
   bool goodOn(WalletChain chain) => chains.contains(chain.id);
@@ -155,7 +155,7 @@ class WalletPayment {
   final String note;
 
   static const _mark = 'Wallet payment: ';
-  static final _first = RegExp(r'^I sent you ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z]{2,20})\.$');
+  static final _first = RegExp(r'^I sent you ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z][A-Za-z ]{1,19})\.$');
   static final _digits = RegExp(r'^[1-9][0-9]{0,40}$');
 
   /// A note as it is sent: one line, its ends trimmed, [walletNoteMost] characters at most.
@@ -198,7 +198,7 @@ class WalletPayment {
   }
 }
 
-/// Asking a friend to send an amount (Matt, 2026-11-28: a wallet in the chat bar with "send request etc"): what, how
+/// Asking a friend to send an amount: what, how
 /// much, and where to send it, which is the asker's own address on that network, from their connected wallet. A press
 /// on it in the friend's app opens the send page with all of that filled in; the payment that comes back names the
 /// request ([WalletPayment.request]), and the request's card then says it was paid.
@@ -219,7 +219,7 @@ class WalletRequest {
 
   static const opening = 'I\'m asking for ';
   static const _mark = 'Wallet request: ';
-  static final _first = RegExp(r"^I'm asking for ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z]{2,20})\.$");
+  static final _first = RegExp(r"^I'm asking for ([0-9]+(?:\.[0-9]+)?) ([A-Z]{2,6}) on ([A-Za-z][A-Za-z ]{1,19})\.$");
   static final _id = RegExp(r'^[0-9a-f]{16}$');
   static final _digits = RegExp(r'^[1-9][0-9]{0,40}$');
 

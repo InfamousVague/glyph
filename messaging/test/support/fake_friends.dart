@@ -2,15 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier;
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
 
 // A stand-in for what Friends stands on (lib/friends/friends.dart, FriendsPort): the routes and the phone of one
-// install, with what it sends handed to another's. For test/friends_test.dart and the screens' pictures.
+// install, with what it sends handed to another's. For test/friends/friends_test.dart and the screens' pictures.
 
 /// What was sent: to the address the peer was held under ([to]) and to whom by name ([id]).
 typedef Sent = ({String to, String id, Envelope envelope, bool metered, bool sealed, Set<String>? only});
@@ -103,7 +103,7 @@ class FakePort implements FriendsPort {
   final hubOnly = <String>{};
 
   /// The account's other device is away (its app closed): the relay keeps what is sent to the account's own name
-  /// ([mineHeld]) and says so, as relay/lib/hub.dart does while no other connection of the name is there, until
+  /// ([mineHeld]) and says so, as services/relay/lib/hub.dart does while no other connection of the name is there, until
   /// [twinBack] hands it over, oldest first.
   bool twinAway = false;
   final mineHeld = <Envelope>[];
@@ -156,7 +156,7 @@ class FakePort implements FriendsPort {
     return Delivery(envelope.id, via: 'hub', handed: Handed.passed, acked: envelope.ack);
   }
 
-  // As the hub hands it: with the device that sent it (relay/lib/hub.dart toPeerFromDevice).
+  // As the hub hands it: with the device that sent it (services/relay/lib/hub.dart toPeerFromDevice).
   void _handToTwin(FakePort t, Envelope envelope, {String via = 'hub'}) =>
       t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, via, arrived: Arrived(via, Uint8List(0), device: hubDevice)));
 
@@ -382,15 +382,17 @@ class FakePort implements FriendsPort {
   final cameIds = <String>{};
 
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async {
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async {
     if (id != null && !cameIds.add(id)) return null;
     came.add((address: address, words: words));
     cameFresh.add(fresh);
+    cameScores.add(score);
     return at;
   }
 
   /// Whether each of [came] was said to be news (from the friend) or a copy passed on by a device of the account.
   final List<bool> cameFresh = [];
+  final List<String?> cameScores = [];
   @override
   Listenable get changed => _changed;
   @override

@@ -59,7 +59,7 @@ class RemoteRelays extends ChangeNotifier {
 
   static const key = 'relay_remote';
 
-  /// Its problems, in English: the screens say them in the person's language (lib/ui/remote_relay_ui.dart).
+  /// Its problems, in English: the screens say them in the person's language (lib/ui/network/remote_relay_ui.dart).
   static const noCode = 'Type the code your relay printed.', noLink = 'This build can\'t pair with a relay on another device yet.';
 
   final String Function(String key) _read;
@@ -311,8 +311,7 @@ class RemoteRelay extends ChangeNotifier implements ManagedRelay {
   @override
   void chooseCircle(String room, bool on, {required String name}) {
     // A copy: with none chosen yet, circlesChosen is a constant set, and adding to it threw, so the first circle
-    // chosen for a relay on another device was never kept nor offered (Matt, 2026-12-06: "when i try to offer the
-    // server to alpha testers nothing happens").
+    // chosen for a relay on another device was never kept nor offered.
     final now = {...circlesChosen};
     on ? now.add(room) : now.remove(room);
     _write('${circlesKey}_${paired.relay}', jsonEncode(now.toList()));

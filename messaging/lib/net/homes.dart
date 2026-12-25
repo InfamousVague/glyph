@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'home_record.dart';
 import 'hub_carrier.dart';
 import 'hub_link.dart';
@@ -41,8 +41,7 @@ class HomeError implements Exception {
   String toString() => message;
 }
 
-/// This account's home record and what the relay is told of where people live (docs/OPEN_NETWORK.md, section 4;
-/// Matt, 2026-11-22: "I'd like the relays to be able to talk to each other").
+/// This account's home record and what the relay is told of where people live (docs/OPEN_NETWORK.md, section 4).
 ///
 /// - **This account's own record** ([mine]): says it lives on the relay this app uses, as that relay names itself in
 ///   its hub's hello (the address the app dialled where it names none). Made the first time the relay is reached,
@@ -54,7 +53,7 @@ class HomeError implements Exception {
 ///   (asked back with `home?`, and held to this account's key) before it moves anything.
 /// - **The account's other devices** ([others]): each is on the relay nearest it (lib/net/auto_relay.dart), and a relay
 ///   takes what another relay passes it from someone only where their record names that relay
-///   (relay/lib/federation.dart, `_speaksFor`). A record naming one relay, the newest device's, left every other device
+///   (services/relay/lib/federation.dart, `_speaksFor`). A record naming one relay, the newest device's, left every other device
 ///   of the account unable to write to a friend on another relay (found on Uplink's own relays, 2026-12-11). So the
 ///   record names this device's relay first, where friends' relays pass what is for the account, then the relays the
 ///   account's other devices are on, as their own records name them first ([fromOwnDevice]), the latest heard, up to
@@ -252,9 +251,7 @@ class Homes extends ChangeNotifier {
   }
 
   /// Whether this app uses one of Uplink's official relays (lib/net/official_relays.dart): the box under any of its
-  /// names, or one of the others. All of them are one network (Matt, 2026-12-06: "All official relays should work
-  /// together in a mesh so usernames are not suffixed and all users can be on different relays and still part of the
-  /// same overall network").
+  /// names, or one of the others. All of them are one network.
   bool get onOfficial {
     final hub = _hub;
     return hub != null && officialRelayAt(hub.url) != null;
@@ -432,11 +429,11 @@ class Homes extends ChangeNotifier {
 
   /// Signs in at the relay at [url], where the account is moving, and gives it [rec] there, as the account's own,
   /// before any other relay or friend is given it ([moveTo]). A relay takes what another relay passes it for someone
-  /// only where they have signed in there or given it their own record there (relay/lib/federation.dart, `_knows`): a
+  /// only where they have signed in there or given it their own record there (services/relay/lib/federation.dart, `_knows`): a
   /// record given by another relay doesn't count. Given out first, the record sent friends' packets to the new relay
   /// in the moments before the app signed in there, which refused them twice, and the friend's app said "their relay
-  /// would not take it" until it sent them again (found with the live suite on Uplink's relays, 2026-12-11; Matt: "start
-  /// on … anything else you found"). Signed in there first, they are kept there for the account, as for anyone away.
+  /// would not take it" until it sent them again (found with the live suite on Uplink's relays, 2026-12-11). Signed
+  /// in there first, they are kept there for the account, as for anyone away.
   ///
   /// A connection of its own, invisible to anyone watching, let go of as soon as the relay has answered and handed over
   /// what it was keeping for the account (or after [arriveWithin], longer through Tor or the VPN: [dialGiven]); and at

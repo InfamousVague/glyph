@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/graphite.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxPicksRow;
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show InboxPicksRow;
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';
@@ -30,7 +30,7 @@ void main() {
       --glacier-font-size-xs: 12px; --glacier-font-size-sm: 14px;
       --glacier-font-weight-regular: 400; --glacier-font-weight-medium: 500;
       --glacier-font-sans: Ahem; --glacier-focus-ring: #666;
-      --app-ink: #111; --app-ink-2: #333; --app-ink-3: #555;
+      --glacier-text: #111; --app-ink: #111; --app-ink-2: #333; --app-ink-3: #555;
       --app-rule: #aaa; --app-paper-2: #fff; --app-paper-3: #ddd;
     }
   ''');

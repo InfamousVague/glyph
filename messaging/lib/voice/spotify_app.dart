@@ -17,17 +17,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../platform_info.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'spotify_deck.dart';
 import 'spotify_lossless.dart';
 import 'spotify_queue.dart';
 import 'voice.dart' show highestOpus;
-import 'voice_fx.dart';
-import 'voice_settings.dart';
+import 'package:uplink_voice/voice_fx.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 /// How the music is sent: Opus in stereo at the most it has, with no silence left out and none of its bits spent on
-/// saying things twice in case they are lost, which takes them from the music (Matt, 2026-11-25: "the audio doesn't sound
-/// high quality for the other user they said it sounds compressed").
+/// saying things twice in case they are lost, which takes them from the music.
 const musicKbps = 510;
 String musicOpus(String sdp) => highestOpus(sdp, kbps: musicKbps, fec: false);
 
@@ -285,7 +284,7 @@ class WindowsMusic implements MusicSource {
   WindowsMusic(this.settings);
 
   /// The call's own: WebRTC keeps one set of sound processing for every track a device sends, and the last track
-  /// added sets it. So the music's track asks for just what the microphone's does (lib/voice/rtc.dart, _audioAsked),
+  /// added sets it. So the music's track asks for just what the microphone's does (packages/uplink_voice/lib/rtc.dart, _audioAsked),
   /// and the microphone's echo cancelling is never switched off by it. A custom track's sound goes through none of it.
   final VoiceSettings settings;
 

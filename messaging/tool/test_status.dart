@@ -1,7 +1,5 @@
-// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart; Matt,
-// 2026-12-11: "as you're writing them I want to maintain a section in the app when developer is enabled that says "E2E &
-// Unit Tests" and it shows the status of every test in segmented progress bars"). A phone or a Mac can't run them, so
-// the app shows what this wrote last, bundled with the build:
+// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/settings/test_status_pane.dart). A phone
+// or a Mac can't run them, so the app shows what this wrote last, bundled with the build:
 //
 //     dart run tool/test_status.dart unit                 the unit tests: every *_test.dart in test/ but the live ones
 //     dart run tool/test_status.dart e2e                  the live suite: UPLINK_LIVE=1 flutter test test/live test/live_relays_test.dart -j 1
@@ -191,14 +189,14 @@ List<String> shareOf(List<String> paths, int index, int of) => [
       for (var i = index; i < paths.length; i += of) paths[i],
     ];
 
-/// The area a test file is counted under on the page: what it tests, read from its folder (test/plugins/…) or the
-/// first words of its name, as the files are named (circle_…, relay_host_…, wallet_…). The live suite's files are
-/// read the same way, so its areas line up with the unit tests' (circles_live_test.dart is circles). A name this
-/// does not know is "app".
+/// The area a test file is counted under on the page: what it tests, read from the first words of its name, as the
+/// files are named (circle_…, relay_host_…, wallet_…), or else from its folder (test/ui/people/…). The live suite's
+/// files are read the same way, so its areas line up with the unit tests' (circles_live_test.dart is circles). A file
+/// whose name and folder this does not know is "app".
 String areaOf(String path) {
   final parts = path.split('/');
-  // A folder of its own under test/ (not the live suite's, which is a suite): the folder.
-  if (parts.length > 2 && parts.first == 'test' && parts[1] != 'live') return _areaWords[parts[1]] ?? parts[1];
+  // Folders that are an area whatever is in them.
+  if (parts.length > 2 && _wholeFolders.contains(parts[1])) return _areaWords[parts[1]] ?? parts[1];
   final name = parts.last.replaceAll(RegExp(r'_test\.dart$'), '').replaceAll(RegExp(r'\.dart$'), '');
   final words = name.split('_');
   // live_relays_test.dart and the like: what follows "live".
@@ -207,8 +205,20 @@ String areaOf(String path) {
     final two = _areaWords['${words[0]}_${words[1]}'];
     if (two != null) return two;
   }
-  return _areaWords[words.first] ?? 'app';
+  final folder = parts.length > 2 && parts[1] != 'live' ? parts[parts.length - 2] : '';
+  return _areaWords[words.first] ?? _areaFolders[folder] ?? _areaWords[folder] ?? 'app';
 }
+
+const _wholeFolders = {'browser', 'native_compute', 'perf_audit', 'discord_clone', 'motion', 'studio'};
+
+/// The folders of test/ whose name is no file's first word.
+const _areaFolders = <String, String>{
+  'calls': 'calls', 'people': 'friends', 'spaces': 'circles', 'topics': 'messages', 'drop': 'files', 'desktop': 'desktop',
+  'ai': 'ai', 'assistant': 'ai', 'mcp_images': 'ai', 'agents': 'ai', 'packs': 'plugins', 'github': 'plugins',
+  'workspace': 'plugins', 'vault': 'security', 'automod': 'security', 'relay_host': 'net',
+  'shell': 'ui', 'common': 'ui', 'kit': 'ui', 'appearance': 'ui', 'art': 'ui', 'motion': 'ui', 'command_palette': 'ui',
+  'name_tags': 'ui', 'orbit': 'ui', 'dialup': 'ui', 'space_designs': 'ui',
+};
 
 /// A file name's first word (or first two, joined by `_`, which come first) and the area it is counted under.
 const _areaWords = <String, String>{
@@ -295,8 +305,8 @@ Map<String, Object> suiteJson(RunResult run, {required DateTime at, required Str
     };
 
 /// [last] (a suite as the file kept it) with [again]'s files in place of its own of the same path, and any new ones
-/// added: a few files run again (`-- paths`) without the rest of the suite (Matt, 2026-12-11: "as you're writing them I
-/// want to maintain a section"). When, the commit, the version and how long stay the last whole run's; the counts are
+/// added: a few files run again (`-- paths`) without the rest of the suite. When, the commit, the version and how
+/// long stay the last whole run's; the counts are
 /// the files' as they now stand.
 Map<String, Object> mergeFiles(Map<String, Object?> last, Map<String, Object> again) {
   final byPath = <String, Object?>{

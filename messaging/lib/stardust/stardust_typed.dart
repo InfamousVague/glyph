@@ -1,5 +1,5 @@
-/// What a holder of Stardust v2 signs to spend or send it (contracts/stardust/src/StardustV2.sol; Matt, 2026-12-09: "yes
-/// make it the only ledger", gas "Relay pays"): EIP-712 typed data under the token's own domain, `("Stardust", "2",
+/// What a holder of Stardust v2 signs to spend or send it (UplinkMessenger/contracts src/StardustV2.sol): EIP-712 typed data
+/// under the token's own domain, `("Stardust", "2",
 /// chainId, token)`, signed by the built-in wallet's key and handed to the relay, which alone submits it.
 ///
 /// - `Spend(address from,uint256 amount,bytes32 what,uint256 nonce,uint64 deadline)`: burns `amount` from `from` for
@@ -9,7 +9,7 @@
 /// The relay asks the app to sign one (`POST /stardust/spend`'s `typed`); nothing it says is signed before
 /// [StardustTyped.problemFor] holds: from this device's own wallet, for the token and chain the app knows, for exactly
 /// the amount shown, not past its time. The signature is 65 bytes, r‖s‖v with v 27 or 28 and s low, over the digest
-/// itself (no personal-sign prefix): test/stardust_typed_test.dart holds it to the vectors the contracts' and the
+/// itself (no personal-sign prefix): test/stardust/stardust_typed_test.dart holds it to the vectors the contracts' and the
 /// relay's tests share.
 library;
 
@@ -17,7 +17,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../wallet/chains.dart';
 import 'stardust_chain.dart';
 import 'stardust_voucher.dart' show Eip712;

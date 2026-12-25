@@ -1,5 +1,5 @@
-// MADE, not written: `node tool/phosphor.mjs` draws each icon with Phosphor's duotone (@phosphor-icons/core 2.1.1,
-// MIT, lib/art/PHOSPHOR_LICENSE) from tool/phosphor-map.json (Matt, 2026-11-20: "switch to using phosphor icons").
+// MADE, not written: `node tool/icons/phosphor.mjs` draws each icon with Phosphor's duotone (@phosphor-icons/core 2.1.1,
+// MIT, lib/art/PHOSPHOR_LICENSE) from tool/icons/phosphor-map.json (Matt, 2026-11-20: "switch to using phosphor icons").
 //
 // The names are still Lucide's, the set the app first drew with, so `Lucide.search` is Phosphor's magnifying-glass.
 // coverage:ignore-file

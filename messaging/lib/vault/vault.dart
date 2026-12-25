@@ -1,9 +1,11 @@
+// The Vault plugin's own model: logins, PINs and notes, whom each is shared with, and the password generator.
+// lib/vault/device_store.dart writes it to disk and lib/vault/exchange.dart shares from it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 typedef Json = Map<String, dynamic>;
 final _id = RegExp(r'^[a-f0-9]{32}$');
@@ -247,8 +249,12 @@ class Vault {
     _doc = next;
   }
 
-  Future<void> close() async {
-    if (closed) return;
+  // A failed write can initiate close before its caller learns of the error.
+  // Every caller must wait for the same store cleanup and file lock release.
+  Future<void>? _closing;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     closed = true;
     _doc = empty();
     await _tail;

@@ -5,24 +5,24 @@ the ways Stardust is earned worth farming. Written 8 December 2026. **On Monad's
 compiled and tested (Foundry, 43 tests) and reviewed in-house (section 6.1), not audited, and deployed on the testnet
 (chain 10143) on 8 December 2026, after that review: the token `0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB`, the bridge
 `0x930E25719b31b4FF3f3F6169518409bfd3Fe2693`, both verified on Sourcify
-([the record](../contracts/stardust/deployments/monad-testnet.json), with the two earlier deployments it replaced).
+([the record](https://github.com/UplinkMessenger/contracts/blob/main/deployments/monad-testnet.json), with the two earlier deployments it replaced).
 Every part of the relay's side is off until a setting turns it on.
 
 Code:
 
 | Where | What |
 | --- | --- |
-| `contracts/stardust/` (this repo) | `src/Stardust.sol` the token, `src/StardustBridge.sol` the bridge, with Foundry tests; [its README](../contracts/stardust/README.md) says how to run them, the roles and the order of deployment |
+| [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts) | `src/Stardust.sol` the token, `src/StardustBridge.sol` the bridge, with Foundry tests; [its README](https://github.com/UplinkMessenger/contracts/blob/main/README.md) says how to run them, the roles and the order of deployment |
 | `lib/stardust/stardust_chain.dart` | Where the token lives (Monad's testnet, then its main network), the two addresses once deployed, whole Stardust to the token's units and back |
 | `lib/stardust/stardust_voucher.dart` | A voucher as the relay sends it; its EIP-712 hashing; who signed it; the call data for `claim` and `sendToApp` |
-| `test/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
-| [uplink-relay](https://github.com/Satellite-im/uplink-relay) `lib/stardust_buckets.dart` | Bound, held and free Stardust, and debt |
-| uplink-relay `lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp`, `Claimed` and `statusOf`, the alarm |
-| uplink-relay `lib/eth_tx.dart` | The guardian: an EIP-1559 transaction that pauses the bridge, signed with the relay's guardian key |
-| uplink-relay `lib/eip712.dart` | The relay's EIP-712 hashing and signing, held to the same vectors as the app's |
-| uplink-relay `lib/invite_rewards.dart` | Who invited whom, the milestones, the caps and taking back |
-| uplink-relay `lib/rewards.dart` | The signed `/reward` challenge, the daily pool for relays, and the per-network and per-keeper weights |
-| uplink-relay `lib/relay_proofs.dart` | Relay proofs: many relays sign what they saw of each claimed relay, and each day's rewards go on Monad ([relay_proofs.md](relay_proofs.md)) |
+| `test/stardust/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
+| [relay](https://github.com/UplinkMessenger/relay) `services/relay/lib/stardust_buckets.dart` | Bound, held and free Stardust, and debt |
+| relay `services/relay/lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp`, `Claimed` and `statusOf`, the alarm |
+| relay `lib/eth_tx.dart` | The guardian: an EIP-1559 transaction that pauses the bridge, signed with the relay's guardian key |
+| relay `services/relay/lib/eip712.dart` | The relay's EIP-712 hashing and signing, held to the same vectors as the app's |
+| relay `services/relay/lib/invite_rewards.dart` | Who invited whom, the milestones, the caps and taking back |
+| relay `services/relay/lib/rewards.dart` | The signed `/reward` challenge, the daily pool for relays, and the per-network and per-keeper weights |
+| relay `services/relay/lib/relay_proofs.dart` | Relay proofs: many relays sign what they saw of each claimed relay, and each day's rewards go on Monad ([relay_proofs.md](relay_proofs.md)) |
 
 ## v2: the chain as the only ledger (9 December 2026)
 
@@ -31,7 +31,7 @@ Code:
 > replaces the "two layers" design below (the app's ledger, buckets, withdraw and deposit), which stays as the record of
 > v1. **Built, not deployed** (contracts branch `stardust-v2-contracts`, relay and app branches `stardust-v2`).
 
-- **The token is the balance.** `contracts/stardust/src/StardustV2.sol`: v1's token plus `spendWithSig` and
+- **The token is the balance.** `src/StardustV2.sol` in UplinkMessenger/contracts: v1's token plus `spendWithSig` and
   `transferWithSig`, EIP-712 `Spend{from, amount, what, nonce, deadline}` and `Transfer{from, to, amount, nonce,
   deadline}` that a holder signs and only `spender` (the relay's payer key) submits; one nonce per holder, in order; a
   guardian that pauses minting, spends and sends; no permits, no allowances, no `sendToApp`. A new spender, like a new
@@ -54,7 +54,7 @@ Code:
   own) are moved by relay `tool/stardust_v1_to_v2.dart` after v1's bridge is paused: each balance at one block, queued
   as the relay's own mints, once a holder.
 
-The protocol between the relay and the app, with the shared test vectors, is in `contracts/stardust/README.md`
+The protocol between the relay and the app, with the shared test vectors, is in [the contracts' README](https://github.com/UplinkMessenger/contracts/blob/main/README.md)
 ("Stardust v2") and relay `lib/stardust_v2.dart`.
 
 ## In short
@@ -79,7 +79,7 @@ The protocol between the relay and the app, with the shared test vectors, is in 
 
 ## 1. What Stardust is today
 
-- An integer balance per install on the main relay (`relay/lib/handles.dart`). Nothing is on a chain.
+- An integer balance per install on the main relay (`services/relay/lib/handles.dart`). Nothing is on a chain.
 - **Earned** from:
   - a welcome gift of 1,000 per new install or account;
   - bounties (feedback);
@@ -117,7 +117,7 @@ Prices are as of 7–8 December 2026: SOL ≈ $60, ETH ≈ $1,450, MON ≈ $0.01
 - It is the cheapest per person by about 400×. The holder rent is what makes Solana expensive for a token that many
   people hold in small amounts.
 - It is the least new work. The wallet already speaks EVM, and the relay already recovers secp256k1 signatures with
-  Keccak (`relay/lib/secp256k1.dart`, `keccak.dart`).
+  Keccak (`services/relay/lib/secp256k1.dart`, `keccak.dart`).
 - Solidity and ERC-20 are the best-audited token stack there is.
 - **The hedge:** the same two contracts deploy unchanged to Base. If Monad falters, the bridge can be deployed there and
   withdrawals switched. Balances in the app never depend on a chain.
@@ -221,7 +221,7 @@ bridge `0x5FbDB2315678afecb367f032d93F642f64180aa3`, 1000 Stardust to `0x7E5F455
 5. A code sent to twice is credited twice (both burns are real), but the two deposits are then tied together on the
    chain by the code. The app should ask for a fresh code each time.
 
-### 3.4 The contracts (`contracts/stardust/`)
+### 3.4 The contracts (UplinkMessenger/contracts)
 
 **`Stardust.sol`**
 - ERC-20, 18 decimals, **no permits** (no signed message moves anyone's tokens). The name and symbol are set when it
@@ -455,7 +455,7 @@ features declaration if it applies.
 | Phase | What | Chain |
 |---|---|---|
 | **0** | Buckets, invite milestones (bound), signed relay checks, the relay pool. This already closes today's holes. | none |
-| **1** | Deploy to Monad testnet (10143): done 8 December 2026, reviewed and deployed again the same day, and the relay's own code checked against it (`tool/stardust_check.dart` in the relay: a claim, the same voucher refused, a deposit credited once, an unknown code kept aside, a cancel, a lapse, the alarm stopping the relay and the guardian pausing the contract). Next: switched on at uplink-main for testers; the app's withdraw and deposit screens. | testnet |
+| **1** | Deploy to Monad testnet (10143): done 8 December 2026, reviewed and deployed again the same day, and the relay's own code checked against it (`services/relay/tool/stardust_check.dart` in the relay: a claim, the same voucher refused, a deposit credited once, an unknown code kept aside, a cancel, a lapse, the alarm stopping the relay and the guardian pausing the contract). Next: switched on at uplink-main for testers; the app's withdraw and deposit screens. | testnet |
 | **2** | External audit of the two contracts. Legal review. Mainnet with low caps (100,000 a day). Withdraw only, Android and desktop only, relay keepers first. | Monad 143 |
 | **3** | Deposits, sponsored claims (the relay pays the MON), higher caps. Consider making invite rewards withdrawable. | Monad 143 |
 
@@ -483,6 +483,6 @@ features declaration if it applies.
   *Token extensions* (Token-2022); Light Protocol docs on ZK compression.
 - **Base:** docs.base.org, *Network fees*.
 - **Apple:** App Store Review Guidelines 3.1.1 and 3.1.5(b).
-- **EIP-712:** eips.ethereum.org/EIPS/eip-712, whose "Mail" example `test/stardust_voucher_test.dart` reproduces.
-- **Uplink's own code:** `relay/lib/handles.dart`, `rewards.dart`, `invites.dart`, `secp256k1.dart`, `souls_send.dart`;
+- **EIP-712:** eips.ethereum.org/EIPS/eip-712, whose "Mail" example `test/stardust/stardust_voucher_test.dart` reproduces.
+- **Uplink's own code:** `services/relay/lib/handles.dart`, `rewards.dart`, `invites.dart`, `secp256k1.dart`, `souls_send.dart`;
   `lib/wallet/chains.dart`.

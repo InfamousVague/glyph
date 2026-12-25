@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 
 /// Managing a relay from another device (docs/CIRCLE_RELAYS.md, section 9, "A home server"): Uplink Relay running
 /// headless on a server with no screen is set up and watched from Uplink on a phone or computer, over the official
-/// relays, with nothing open on the server. Pure Dart: the headless relay (apps/relay/bin) and the app's "Manage a relay
+/// relays, with nothing open on the server. Pure Dart: the headless relay (UplinkMessenger/relay-app) and the app's "Manage a relay
 /// on another device" screens both use it.
 ///
 /// - **Pairing.** The relay prints a code ([PairingSlot.open]) and a link holding its name and the code
@@ -33,7 +33,7 @@ abstract final class ManageOp {
 const manageWindow = Duration(minutes: 5);
 const manageNonces = 4096;
 
-/// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as lib/plugins/pack/canonical.dart
+/// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as packages/uplink_plugin_kit/lib/canonical.dart
 /// makes it, which brings in the app; this half must not).
 List<int> canonicalBytes(Object? value) => utf8.encode(jsonEncode(_sorted(value)));
 
@@ -339,7 +339,7 @@ class ManagersBook {
   }
 }
 
-/// What a managed relay does for a request: the headless relay's (apps/relay/lib/headless/headless_relay.dart).
+/// What a managed relay does for a request: the headless relay's (UplinkMessenger/relay-app's headless/lib/headless_relay.dart).
 abstract class ManagedRelay {
   /// `limits.json` as it is (null: none set, the relay as small as an app's), and whether it is paused.
   Future<Map<String, Object?>?> limits();
@@ -351,9 +351,8 @@ abstract class ManagedRelay {
   /// The dashboard's stats (RelayStats.toJson).
   Future<Map<String, Object?>> stats();
 
-  /// The drives it may keep its files on, for the device that manages it to choose from (Matt, 2026-12-07: "I want to be
-  /// able to set my home relay to allow the full 8tb drive i have connected but it's not working it's only letting me
-  /// set up to 100gb"): each `mount`, `path` (the folder it would use there), `total`, `free`, and `own` for the drive
+  /// The drives it may keep its files on, for the device that manages it to choose from: each `mount`, `path` (the
+  /// folder it would use there), `total`, `free`, and `own` for the drive
   /// its own folder is on. None where a relay doesn't say.
   Future<List<Map<String, Object?>>> drives() async => const [];
 
@@ -451,7 +450,7 @@ class ManageServer {
   Map<String, Object?> _no(Map<String, Object?> r, String err) => ManageAnswer.make(keys, r, ok: false, err: err, now: _now());
 }
 
-/// What the relay's outbound link to an official relay gives the managing half (stage 3's link, relay/lib/federation.dart,
+/// What the relay's outbound link to an official relay gives the managing half (stage 3's link, services/relay/lib/federation.dart,
 /// `_circleSaid`, where `"t"` frames land): the frames it heard addressed to this relay, and a way to send one back.
 abstract class ManageLink {
   Stream<Map<String, Object?>> get heard;

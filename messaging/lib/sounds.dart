@@ -4,11 +4,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_state.dart';
+import 'call_sign.dart';
 import 'desktop/linux_sounds.dart';
 import 'platform_info.dart';
 import 'web/page_sound.dart';
 
-/// The 17 Satellite HUD interface sounds in assets/sounds/. File names
+/// The three stereo mixes of the Orbit instruments. Bounce keeps the original
+/// asset paths, which are also used by the Android notification resources.
+enum SoundMotion {
+  center, bounce, orbit;
+
+  String asset(UiSound sound) => this == bounce ? sound.file : '$name/${sound.file}';
+}
+
+/// The 17 Orbit interface sounds in assets/sounds/. File names
 /// are also preference keys, shared with Android's system notifications.
 enum UiSound {
   // Calls
@@ -55,14 +64,15 @@ class Sounds {
   AppState? _app;
 
   /// The sound files read so far, by name, as they are in the app's assets.
-  final Map<UiSound, Uint8List> _files = {};
-  final Map<UiSound, List<double>> _peaks = {};
+  final Map<String, Uint8List> _files = {};
+  final Map<String, List<double>> _peaks = {};
 
   /// An audition occupies the ring player's slot, but plays just once. A real
   /// ring always takes precedence, even while an asset is still loading.
   final previewing = ValueNotifier<UiSound?>(null);
   Timer? _previewEnd;
   int _generation = 0;
+  bool _callsign = false;
 
   /// The sound playing over and over now, where one is.
   UiSound? _looping;
@@ -89,6 +99,20 @@ class Sounds {
     _app?.setFlag('sounds', v);
   }
 
+  SoundMotion get motion => switch (_app?.choice('sound_motion', '')) {
+    'center' => SoundMotion.center,
+    'orbit' => SoundMotion.orbit,
+    _ => SoundMotion.bounce,
+  };
+
+  void setMotion(SoundMotion value) {
+    if (value == motion || _app == null) return;
+    final playing = previewing.value;
+    if (playing != null) stopPreview();
+    _app!.set('sound_motion', value.name);
+    if (playing != null) preview(playing);
+  }
+
   bool enabled(UiSound sound) => _app?.flag(sound.preference) ?? true;
 
   void setEnabled(UiSound sound, bool value) {
@@ -103,7 +127,7 @@ class Sounds {
 
   void setQuiet(int v) {
     if (v <= 0) {
-      if (previewing.value?.loud == false) stopPreview();
+      if (_callsign || previewing.value?.loud == false) stopPreview();
       if (_looping?.loud == false) stopLoop();
     }
     _app?.set('sound_quiet', '${v.clamp(0, 100)}');
@@ -113,6 +137,21 @@ class Sounds {
 
   void play(UiSound sound) {
     if (on && enabled(sound) && _volume(sound) > 0) unawaited(_play(sound));
+  }
+
+  /// Incoming callsigns use the normal message mix and output. They never
+  /// occupy the preview player or stop a ringing call.
+  Future<void> playMessage(CallSign sign) async {
+    final app = _app;
+    if (!on || !enabled(UiSound.messageIn)) return;
+    try {
+      final wav = await sign.render();
+      if (app != _app || !on || !enabled(UiSound.messageIn)) return;
+      await _dispatch('message-callsign', wav, _volume(UiSound.messageIn), _generation,
+          loop: false, preview: false, recording: wav);
+    } catch (_) {
+      if (app == _app) play(UiSound.messageIn);
+    }
   }
 
   /// An explicit audition works even for a disabled event, without enabling
@@ -127,7 +166,8 @@ class Sounds {
   }
 
   void stopPreview() {
-    if (previewing.value == null) return;
+    if (previewing.value == null && !_callsign) return;
+    _callsign = false;
     _previewEnd?.cancel();
     previewing.value = null;
     _stop();
@@ -161,11 +201,10 @@ class Sounds {
   /// the system's own.
   String get output => _app?.choice('voice_output', '') ?? '';
 
-  Future<Uint8List> _load(UiSound sound) async =>
-      _files[sound] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/${sound.file}.wav'));
+  Future<Uint8List> _load(String asset) async =>
+      _files[asset] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/$asset.wav'));
 
-  /// The HUD recordings include a LIST chunk before the PCM samples. Only
-  /// the data chunk contributes to volume, waveform and preview duration.
+  /// Skip metadata when calculating volume, waveform and preview duration.
   static ByteData _pcm(Uint8List wav) {
     final data = ByteData.sublistView(wav);
     var at = 12;
@@ -181,46 +220,77 @@ class Sounds {
     throw const FormatException('Missing or truncated WAV data chunk');
   }
 
-  /// 44.1 kHz mono PCM reduced to 36 peak values for the preview rows.
+  /// Use the WAV byte rate so stereo previews end with the audio.
+  @visibleForTesting
+  static Duration duration(Uint8List wav) {
+    final rate = ByteData.sublistView(wav).getUint32(28, Endian.little);
+    return Duration(microseconds: _pcm(wav).lengthInBytes * Duration.microsecondsPerSecond ~/ rate);
+  }
+
+  /// Both channels of a stereo frame contribute to the same waveform bar.
   Future<List<double>> waveform(UiSound sound) async {
-    if (_peaks.containsKey(sound)) return _peaks[sound]!;
-    final data = _pcm(await _load(sound));
-    final frames = data.lengthInBytes ~/ 2;
+    final asset = motion.asset(sound);
+    if (_peaks.containsKey(asset)) return _peaks[asset]!;
+    final data = _pcm(await _load(asset));
+    final frames = data.lengthInBytes ~/ 4;
     const count = 36;
     final peaks = List.filled(count, 0);
     var max = 1;
     for (var i = 0; i < frames; i++) {
-      final sample = data.getInt16(i * 2, Endian.little).abs();
+      final left = data.getInt16(i * 4, Endian.little).abs();
+      final right = data.getInt16(i * 4 + 2, Endian.little).abs();
+      final sample = left > right ? left : right;
       final bar = i * count ~/ frames;
       if (sample > peaks[bar]) peaks[bar] = sample;
       if (sample > max) max = sample;
     }
-    return _peaks[sound] = [for (final p in peaks) p / max];
+    return _peaks[asset] = [for (final p in peaks) p / max];
+  }
+
+  /// The callsign shares the audition slot. It can never take over a real ring.
+  void playCallsign(Uint8List wav) {
+    if (!on || quiet == 0 || _looping != null) return;
+    stopPreview();
+    _callsign = true;
+    final generation = _generation;
+    _previewEnd = Timer(duration(wav), () => _callsign = false);
+    unawaited(_dispatch('callsign', wav, quiet / 100, generation, loop: false, preview: true, recording: wav)
+        .catchError((_) { if (generation == _generation) _callsign = false; }));
+  }
+
+  void stopCallsign() {
+    if (_callsign) stopPreview();
+  }
+
+  Future<void> _dispatch(String name, Uint8List wav, double volume, int generation,
+      {required bool loop, required bool preview, Uint8List? recording}) async {
+    final linux = _linux, page = _page;
+    if (linux != null) {
+      await linux.play(name, volume, loop: loop, preview: preview, recording: recording);
+    } else if (page != null) {
+      await page.play(scaled(wav, volume), loop: loop, preview: preview, output: output);
+    } else {
+      try {
+        await _channel.invokeMethod<void>('play', {
+          'name': name, 'bytes': scaled(wav, volume), 'loop': loop, 'preview': preview, 'output': output,
+        });
+      } on MissingPluginException {
+        if (!PlatformInfo.isLinux || generation != _generation) rethrow;
+        await (_linux ??= LinuxSounds()).play(name, volume, loop: loop, preview: preview, recording: recording);
+      }
+    }
   }
 
   Future<void> _play(UiSound sound, {bool loop = false, bool preview = false}) async {
     final generation = _generation;
     try {
-      final wav = await _load(sound);
+      final asset = motion.asset(sound);
+      final wav = await _load(asset);
       if ((loop || preview) && generation != _generation) return;
       if (!on || (!preview && !enabled(sound)) || _volume(sound) == 0) return;
-      final linux = _linux, page = _page;
-      if (linux != null) {
-        await linux.play(sound.file, _volume(sound), loop: loop, preview: preview);
-      } else if (page != null) {
-        await page.play(scaled(wav, _volume(sound)), loop: loop, preview: preview, output: output);
-      } else {
-        try {
-          await _channel.invokeMethod<void>('play', {
-            'name': sound.file, 'bytes': scaled(wav, _volume(sound)), 'loop': loop, 'preview': preview, 'output': output,
-          });
-        } on MissingPluginException {
-          if (!PlatformInfo.isLinux || generation != _generation) rethrow;
-          await (_linux ??= LinuxSounds()).play(sound.file, _volume(sound), loop: loop, preview: preview);
-        }
-      }
+      await _dispatch(asset, wav, _volume(sound), generation, loop: loop, preview: preview);
       if (preview && generation == _generation) {
-        _previewEnd = Timer(Duration(microseconds: _pcm(wav).lengthInBytes * 1000000 ~/ 88200), () => previewing.value = null);
+        _previewEnd = Timer(duration(wav), () => previewing.value = null);
       }
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.

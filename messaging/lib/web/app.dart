@@ -1,29 +1,30 @@
-import '../ui/sign_in_asks.dart';
-import '../ui/username_prompt.dart' show usernamePromptLive;
+import '../ui/inbox/sign_in_asks.dart';
+import '../ui/people/username_prompt.dart' show usernamePromptLive;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../ui/common.dart' show RightClick;
-import '../accent.dart';
+import '../ui/common/common.dart' show RightClick;
+import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app_seen.dart';
 import '../app_state.dart';
 import '../desktop/notices.dart';
-import '../emoji_sets.dart';
+import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../keys.dart';
 import '../kit/settings_css.dart';
-import '../looks.dart';
-import '../ui/app_scale.dart';
-import '../ui/text_scale.dart';
-import '../main.dart' show InkOverrides, ghostTypography;
+import '../appearance/looks.dart';
+import '../ui/common/app_scale.dart';
+import '../ui/common/text_scale.dart';
+import '../main.dart' show InkOverrides, ghostTypography, connectSoundboardFiles;
 import '../me/me.dart';
-import '../net/carrier.dart' show CarrierState;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
 import '../people.dart';
+import '../pictures_away.dart';
 import '../sounds.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/registry.dart' show PluginRegistry, logPluginError;
@@ -33,8 +34,8 @@ import '../standalone/store.dart' show StoreLost;
 import '../standalone/welcome.dart';
 import '../friends/add_link.dart';
 import '../friends/pending_add_link.dart';
-import '../ui/settings.dart' show SettingsSources;
-import '../ui/shell.dart';
+import '../ui/settings/settings.dart' show SettingsSources;
+import '../ui/shell/shell.dart';
 import '../voice/space_groups.dart';
 import 'browser.dart';
 import 'emoji.dart';
@@ -42,7 +43,8 @@ import 'settings.dart';
 import 'store.dart';
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
+import '../ui/motion/motion.dart' show ThemeWash;
 
 /// Uplink in a web page (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): one more device of an
 /// account, running as a computer with no phone linked does ([Sms.standalone], lib/standalone), on the same calls
@@ -57,9 +59,13 @@ import '../ui/settings_panes.dart' show appVersion;
 /// One tab at a time ([Browser.holdTab]): two tabs of one browser are the same device to the hub, and each would
 /// take the other's place there for ever, and both would write the one store. A browser without the lock between tabs
 /// that makes sure of it is told so, and nothing is started ([Browser.unfit]).
-Future<void> webMain({Browser? browser}) async {
+///
+/// [startServices] lets an offline browser test exercise the real profile and
+/// first frame without starting network routes, file transfers or polling.
+Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
   AppSeen.lendToCalls();
@@ -75,11 +81,11 @@ Future<void> webMain({Browser? browser}) async {
       action: 'Use it here',
       onAction: () async {
         await b.takeTab(onAsked: letGo, onTaken: _taken);
-        await _start(b);
+        await _start(b, startServices);
       },
     ));
   }
-  await _start(b);
+  await _start(b, startServices);
 }
 
 /// Another tab is taking over. The routes first, so nothing more comes in or goes out here once the other is to have
@@ -87,6 +93,7 @@ Future<void> webMain({Browser? browser}) async {
 /// kept is written, and nothing is written after, so this tab's last write can't cross the other's first.
 @visibleForTesting
 Future<void> letGo() async {
+  _stopChecking();
   try {
     await Net.instance.shutdown();
   } catch (_) {}
@@ -101,26 +108,27 @@ Future<void> letGo() async {
 /// The lock was taken from this tab without waiting for it (it said nothing in time): nothing more is written here,
 /// as the page starts again.
 void _taken() {
+  _stopChecking();
   final calls = Sms.calls;
   if (calls is StandaloneCalls) calls.close();
 }
 
-/// The hub this build was made for (`node tool/build-web.mjs --hub wss://satellite.im/hub`, `--dart-define=GHOST_WEB_HUB`):
+/// The hub this build was made for (`node tool/build/build-web.mjs --hub wss://satellite.im/hub`, `--dart-define=GHOST_WEB_HUB`):
 /// the build for app.satellite.im names satellite.im's; a relay's own build names none.
 const builtHub = String.fromEnvironment('GHOST_WEB_HUB');
 
 /// Whether this build has Files spaces (Sms.browserFiles; docs/OPEN_NETWORK.md, part 6): on unless left out
-/// (`node tool/build-web.mjs --no-files`, `--dart-define=GHOST_WEB_FILES=false`; GMFB-30, since 2026-11-25).
+/// (`node tool/build/build-web.mjs --no-files`, `--dart-define=GHOST_WEB_FILES=false`; GMFB-30, since 2026-11-25).
 const webFiles = bool.fromEnvironment('GHOST_WEB_FILES', defaultValue: true);
 
-/// Whether this build joins calls (Sms.browserCalls): on unless left out (`node tool/build-web.mjs --no-calls`,
+/// Whether this build joins calls (Sms.browserCalls): on unless left out (`node tool/build/build-web.mjs --no-calls`,
 /// `--dart-define=GHOST_WEB_CALLS=false`; GMFB-30, since 2026-11-25).
 const webCalls = bool.fromEnvironment('GHOST_WEB_CALLS', defaultValue: true);
 
 /// Where the hub is for a page at [address]: the one the build names ([built], [builtHub]: app.satellite.im's is on
 /// satellite.im, an address of its own, so no page of the site's can read what the app keeps); or, for a build that names
 /// none, beside the app's own folder, `/hub` where the page is `/app/`, as a relay that serves the app itself has it
-/// (relay/lib/web_app.dart). Either way the page's policy lets it speak to that one address and its own
+/// (services/relay/lib/web_app.dart). Either way the page's policy lets it speak to that one address and its own
 /// (web/index.html).
 String hubFor(Uri address, {String built = builtHub}) {
   if (built.isNotEmpty) return built;
@@ -150,9 +158,12 @@ Future<void> _lost(Browser b, BrowserStore kept) async {
 
 /// Starts the app in the page: opens what the browser keeps, sets up the app's parts as a browser has them, and
 /// shows the first screen; a notice in their place where this browser won't serve.
-Future<void> _start(Browser b) async {
+Future<void> _start(Browser b, void Function(AppState, Browser) startServices) async {
   // Why the page was loaded again with nothing (signed out, removed, a store lost), said on the welcome.
   final note = b.takeNote();
+  // The stylesheets wait on nothing the browser keeps: asked for now, and waited for beside the person's choices, where
+  // what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   final BrowserStore kept;
   try {
     kept = await b.openStore();
@@ -196,9 +207,9 @@ Future<void> _start(Browser b) async {
   Sms.standalone = true;
   Sms.browser = true;
   Sms.browserName = b.name;
-  // Calls, unless this build left them out (tool/build-web.mjs --no-calls): the page's own WebRTC, the app's own call code.
+  // Calls, unless this build left them out (tool/build/build-web.mjs --no-calls): the page's own WebRTC, the app's own call code.
   Sms.browserCalls = webCalls;
-  // Files spaces, unless this build left them out (tool/build-web.mjs --no-files): the app's own files store, keeping nothing
+  // Files spaces, unless this build left them out (tool/build/build-web.mjs --no-files): the app's own files store, keeping nothing
   // in the browser (FilesStore.browser).
   Sms.browserFiles = webFiles;
   Net.homeHub = hubFor(b.address);
@@ -210,7 +221,6 @@ Future<void> _start(Browser b) async {
   InstalledPlugins.instance = InstalledPlugins(storeAllowed: false, devAllowed: false);
 
   final state = AppState();
-  final accentsReady = AccentSheets.load();
   final preferences = state.load();
   // Start the chosen font alongside the language and sheet. FontLoader
   // invalidates text layout when it arrives, including after first paint.
@@ -231,11 +241,7 @@ Future<void> _start(Browser b) async {
   Keys.instance.start(state);
   // Settings › About, the page's own (settings.dart): a phone's and a computer's are theirs.
   SettingsSources.add(browserSettings);
-  startPeople(state);
-  // Files spaces, where the build has them: the store follows the relay as it comes, as a computer's does.
-  if (webFiles) unawaited(FilesStore.instance.start());
-  SpaceGroups.instance.start(state);
-  watchForRemoval(b);
+  startServices(state, b);
   // A new device asking to sign in to this account with its password: Approve or Refuse.
   SignInAsks.attach(_webNavigator);
   // Usage events to PostHog under a pseudonym (lib/analytics), as the app's own start does (lib/main.dart).
@@ -247,6 +253,34 @@ Future<void> _start(Browser b) async {
   Analytics.instance.measureFirstFrame();
 }
 
+VoidCallback? _stopRemovalWatch;
+
+void _stopChecking() {
+  _stopRemovalWatch?.call();
+  _stopRemovalWatch = null;
+}
+
+/// Start account checks even if one of the local adapters fails to open.
+void startBrowserServices(
+  AppState state,
+  Browser b, {
+  Future<void> Function(AppState) connectPeople = startPeople,
+  Future<void> Function()? startFiles,
+}) {
+  _stopChecking();
+  connectSoundboardFiles();
+  unawaited(Future<void>.sync(() => connectPeople(state)).catchError((Object error) {
+    debugPrint('Browser conversation startup failed: ${error.runtimeType}');
+  }));
+  if (webFiles) {
+    unawaited(Future<void>.sync(startFiles ?? FilesStore.instance.start).catchError((Object error) {
+      debugPrint('Browser files startup failed: ${error.runtimeType}');
+    }));
+  }
+  SpaceGroups.instance.start(state);
+  _stopRemovalWatch = watchForRemoval(b);
+}
+
 /// How often a page left open asks whether its browser is still on the account's list.
 @visibleForTesting
 Duration removalCheckEvery = const Duration(minutes: 3);
@@ -256,7 +290,8 @@ Duration removalCheckEvery = const Duration(minutes: 3);
 /// next loaded: Account.check, which deletes only on the account's own signed removal. Asked no more than every half
 /// minute however often the tab is brought back.
 @visibleForTesting
-void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
+void Function() watchForRemoval(Browser b, {DateTime Function()? now, Net? routes}) {
+  final network = routes ?? Net.instance;
   final clock = now ?? DateTime.now;
   DateTime? last;
   void ask() {
@@ -267,7 +302,7 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
   }
 
   final every = Timer.periodic(removalCheckEvery, (_) => ask());
-  b.onVisible(ask);
+  final stopVisible = b.onVisible(ask);
   // The hub's connection back up after it went down (not its first: the page asked as it started).
   HubCarrier? hub;
   var wasUp = false, everUp = false;
@@ -280,7 +315,7 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
 
   // The routes were set up anew: the hub's route listened to is the one there is now.
   void netChanged() {
-    final now = Net.instance.hub;
+    final now = network.hub;
     if (identical(now, hub)) return;
     hub?.state.removeListener(stateChanged);
     hub = now;
@@ -289,38 +324,49 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
     stateChanged();
   }
 
-  Net.instance.addListener(netChanged);
+  network.addListener(netChanged);
   netChanged();
-  // For a test: stopped.
   return () {
     every.cancel();
-    Net.instance.removeListener(netChanged);
+    stopVisible();
+    network.removeListener(netChanged);
     hub?.state.removeListener(stateChanged);
   };
 }
 
-/// The app in the page: the one frame every device has (lib/ui/shell.dart), which puts the list and what is open side
+/// The app in the page: the one frame every device has (lib/ui/shell/shell.dart), which puts the list and what is open side
 /// by side in a wide window and one over the other in a narrow one. A wide window is read at a computer's sizes and a
 /// narrow one at a phone's ([Sms.browserWide]).
 final _webNavigator = GlobalKey<NavigatorState>();
 
-class WebApp extends StatelessWidget {
+class WebApp extends StatefulWidget {
   const WebApp({super.key, required this.state, required this.accents});
   final AppState state;
   final AccentSheets accents;
 
   @override
-  Widget build(BuildContext context) => AppScale(child: AppScope(
+  State<WebApp> createState() => _WebAppState();
+}
+
+class _WebAppState extends State<WebApp> {
+  /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
+  /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
+  final _observers = <NavigatorObserver>[AnalyticsWatch()];
+
+  @override
+  Widget build(BuildContext context) {
+    final WebApp(:state, :accents) = widget;
+    return AppScale(child: AppScope(
         state: state,
         child: ListenableBuilder(
           listenable: state,
           builder: (context, _) => WidgetsApp(
-            // What a new device asking to sign in is put to the person on (lib/ui/sign_in_asks.dart).
+            // What a new device asking to sign in is put to the person on (lib/ui/inbox/sign_in_asks.dart).
             navigatorKey: _webNavigator,
             title: 'Uplink',
             color: const Color(0xFF4F5BD5),
             debugShowCheckedModeBanner: false,
-            navigatorObservers: [AnalyticsWatch()],
+            navigatorObservers: _observers,
             pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
             builder: (context, child) {
               final wide = MediaQuery.sizeOf(context).width >= AppShell.wideAt;
@@ -329,8 +375,8 @@ class WebApp extends StatelessWidget {
                 sheet: accents.of(state),
                 attrs: ghostAttrs(state, wide ? 'desktop' : 'mobile'),
                 typography: ghostTypography(state.emoji),
-                // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
-                child: AppTextScale(child: InkOverrides(child: GlacierToastProvider(child: child!))),
+                // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/common/text_scale.dart).
+                child: AppTextScale(child: InkOverrides(child: ThemeWash(child: GlacierToastProvider(child: child!)))),
               ));
             },
             routes: {Navigator.defaultRouteName: (_) => const WebHome()},
@@ -341,6 +387,7 @@ class WebApp extends StatelessWidget {
           ),
         ),
       ));
+  }
 }
 
 /// What the page opens on: a username and a password first (lib/standalone/welcome.dart), then the conversations.
@@ -426,8 +473,8 @@ class _WebNoticeState extends State<WebNotice> {
                         key: const ValueKey('web-notice-action'),
                         behavior: HitTestBehavior.opaque,
                         onTap: _busy ? null : _go,
-                        child: MouseRegion(
-                          cursor: _busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
+                        child: HoverTarget(
+                          enabled: !_busy,
                           child: DecoratedBox(
                             decoration: BoxDecoration(color: _busy ? const Color(0xFF3A3A3A) : ink, borderRadius: BorderRadius.circular(999)),
                             child: Padding(

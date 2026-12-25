@@ -1,5 +1,5 @@
 /// Stardust for running a relay (Matt, 2026-12-03, "community-run relays with rewards", paid in Stardust;
-/// relay/lib/rewards.dart): the list of claimed relays and the day's rules from Uplink's relay, which keeps Stardust,
+/// services/relay/lib/rewards.dart): the list of claimed relays and the day's rules from Uplink's relay, which keeps Stardust,
 /// and a keeper's claim of their own relay, signed with this account's hub key.
 library;
 
@@ -12,14 +12,14 @@ import 'package:flutter/foundation.dart';
 
 import '../platform_info.dart';
 import '../web/http.dart' show pageHttp;
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 import '../site.dart';
 
 typedef RewardsTransport = Future<({int status, Map<String, String> headers, Uint8List body})> Function(String method, Uri url, Map<String, String> headers, List<int> body, {required int most});
 
 /// Where rewards are kept and paid: Uplink's own relay, whichever relay this app uses (Stardust lives there). At
-/// [backendHost]; in a browser at [siteHost], the one name the page's policy lets it speak to (tool/deploy-site.mjs).
+/// [backendHost]; in a browser at [siteHost], the one name the page's policy lets it speak to (tool/release/deploy-site.mjs).
 final Uri rewardsBase = Uri.parse('${kIsWeb ? 'https://$webAppHost' : backendUrl}/rewards');
 
 /// The day's rules, as the relay says them.
@@ -30,7 +30,7 @@ class RewardRules {
   final double up;
 
   /// Whether a relay is paid only where several of Uplink's relays saw it up, each day posted on Monad
-  /// (relay/lib/relay_proofs.dart, docs/relay_proofs.md), and how many must have (null until a day was paid so).
+  /// (services/relay/lib/relay_proofs.dart, docs/relay_proofs.md), and how many must have (null until a day was paid so).
   final bool proofs;
   final int? quorum;
 

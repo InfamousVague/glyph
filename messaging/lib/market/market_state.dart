@@ -1,7 +1,6 @@
-/// The Marketplace as this device knows it (Matt, 2026-11-20: "I would like users to be able to develop and submit their
-/// own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review
-/// process"): the catalog, each listed package fetched and checked before anything of it is shown, the updates waiting
-/// for the store packs on this device, the withdrawals read from Uplink's own relay, and a developer's own
+/// The Marketplace as this device knows it: the catalog, each listed package fetched and checked before anything of
+/// it is shown, the updates waiting for the store packs on this device, the withdrawals read from Uplink's own relay,
+/// and a developer's own
 /// submissions, heard of without opening their page.
 ///
 /// A listing is only ever what checked out: its package's SHA-256 is the catalog's, its approval verifies with a key
@@ -13,14 +12,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 
 import 'package:flutter/foundation.dart';
 
 import '../net/net.dart';
 import '../plugins/pack/pack.dart';
 import '../sms.dart';
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import 'listing_plugin.dart';
 import 'market_api.dart';
 import 'market_models.dart';
@@ -266,6 +265,8 @@ class MarketState extends ChangeNotifier {
     final entries = [...catalog.plugins]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final todo = entries.take(200).toList();
     if (todo.any((e) => e.approval.v == 2)) await installed.team.refresh();
+    // Nothing is offered before it is known whether it was withdrawn.
+    if (installed.withdrawalsDue case final due?) await due;
     final had = {for (final l in _listings) l.entry.sha256: l};
     final kept = <String, ListingPlugin>{};
     final fresh = <CatalogEntry>[];
@@ -528,24 +529,26 @@ class MarketState extends ChangeNotifier {
   // --- adding and updating ------------------------------------------------------------------------------------------
 
   /// Adds [l]: the bytes that were checked, with its approval, switched on (the person agreed on its sheet).
-  Future<PackOutcome> install(ListingPlugin l, {String? approvedEffects}) {
+  Future<PackOutcome> install(ListingPlugin l, {String? approvedEffects, InstalledPack? replacing}) {
     Analytics.instance.capture(UsageEvent.pluginAdded, {'plugin': l.id});
-    return _put(l, on: true, approvedEffects: approvedEffects);
+    return _put(l, on: true, approvedEffects: approvedEffects, replacing: replacing);
   }
 
   /// Puts [l] in place of the version on this device, the switch left as the person left it.
   Future<PackOutcome> update(ListingPlugin l, {String? approvedEffects}) => _put(l, on: false, approvedEffects: approvedEffects);
 
   /// Hands [l]'s checked bytes and its approval to the installer, one at a time for each plugin ([adding]).
-  Future<PackOutcome> _put(ListingPlugin l, {required bool on, String? approvedEffects}) async {
+  Future<PackOutcome> _put(ListingPlugin l, {required bool on, String? approvedEffects, InstalledPack? replacing}) async {
     final id = l.pack.id;
     if (_adding.contains(id)) return PackOutcome.failed('busy', '${l.name} is being added.');
     _adding.add(id);
     _say();
     try {
+      final here = installed;
       final bytes = await _packageOf(api, l.entry);
       if (bytes == null || sha256Hex(bytes) != l.entry.sha256) return PackOutcome.failed('fetch_failed', 'Couldn\'t fetch ${l.name}. Try again in a moment.');
-      return await installed.installReviewed(bytes, l.entry.approval, approvedEffects: approvedEffects, listing: {'listedAt': l.entry.listedAt}, on: on);
+      if (!identical(here, installed)) return const PackOutcome.failed('changed', 'Your installed plugins changed. Review this plugin again.');
+      return await here.installReviewed(bytes, l.entry.approval, approvedEffects: approvedEffects, listing: {'listedAt': l.entry.listedAt}, on: on, replacing: replacing);
     } catch (e) {
       return PackOutcome.failed('failed', 'Couldn\'t add ${l.name}: $e');
     } finally {

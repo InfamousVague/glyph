@@ -30,13 +30,13 @@ exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnCh
 
 | Part | Where |
 | --- | --- |
-| The contract | `contracts/stardust/src/CirclePass.sol`, its tests `test/CirclePass.t.sol`, its deploy `script/DeployCirclePass.s.sol` |
+| The contract | [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts): `src/CirclePass.sol`, its tests `test/CirclePass.t.sol`, its deploy `script/DeployCirclePass.s.sol` |
 | Terms, call data, receipts, who paid | `lib/circles/paid_circle.dart` (`CirclePay`, `PassCalls`, `SpendReceipt`, `PaidAccess`, `PaidPosts`) |
 | Who is handed the circle's key | `Circles.paidMay`, called from `Circles.mayHaveKey` (`lib/circles/circles.dart`) |
 | A new key when time runs out | `Circles.paidLapsed`, from `Circles.lookRenewKeys` |
 | Posts that cost | `Circles.billsIn`, `Circles.wirePaidPosts`; `HangoutRoom.stamp`, `.mayPay`, `.pays`; `HangoutMessage.paid` (`pr`) |
 | Screens | `lib/ui/circles/circle_paid.dart` and `circle_pass_ui.dart` implement Pricing, invite terms, the chat indicator and My access |
-| Tests | `test/paid_circle_test.dart`, `test/paid_circle_gate_test.dart`, `test/paid_circle_ui_test.dart` |
+| Tests | `test/circles/paid_circle_test.dart`, `test/circles/paid_circle_gate_test.dart`, `test/circles/paid_circle_ui_test.dart` |
 
 ### The contract
 

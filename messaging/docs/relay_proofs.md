@@ -9,17 +9,17 @@ nothing here is on the chain or on a relay until Matt says so (section 9).
 
 | Where | What |
 | --- | --- |
-| `contracts/stardust/src/RelayProofs.sol` | The contract: watchers, the keeper, the quorum, one post a day, and the views anyone checks with |
-| `contracts/stardust/test/RelayProofs.t.sol` | Its Foundry tests (17), the first held to the bytes the relay's own code makes |
-| uplink-relay `lib/relay_proofs.dart` | The watcher, the keeper, the hashing and signing, the check, the `/proofs` answers, the settings |
-| uplink-relay `lib/rewards.dart` | Pays a day only once its watchers are known, and only relays a quorum saw up |
-| uplink-relay `tool/proofs_check.dart` | Anyone's check of a day against the chain |
-| uplink-relay `test/relay_proofs_test.dart` | The relay's tests (15), held to the contract's vector |
-| `lib/net/relay_rewards.dart`, `lib/ui/community_relays.dart` | The app shows the quorum and how many relays saw each relay up |
+| `src/RelayProofs.sol` in [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts) | The contract: watchers, the keeper, the quorum, one post a day, and the views anyone checks with |
+| `test/RelayProofs.t.sol` there | Its Foundry tests (17), the first held to the bytes the relay's own code makes |
+| relay `services/relay/lib/relay_proofs.dart` | The watcher, the keeper, the hashing and signing, the check, the `/proofs` answers, the settings |
+| relay `services/relay/lib/rewards.dart` | Pays a day only once its watchers are known, and only relays a quorum saw up |
+| relay `services/relay/tool/proofs_check.dart` | Anyone's check of a day against the chain |
+| relay `services/relay/test/relay_proofs_test.dart` | The relay's tests (15), held to the contract's vector |
+| `lib/net/relay_rewards.dart`, `lib/ui/network/community_relays.dart` | The app shows the quorum and how many relays saw each relay up |
 
 ## 1. What was there
 
-`relay/lib/rewards.dart` on uplink-main (`GHOST_REWARDS=1`, with Stardust's buckets on):
+`services/relay/lib/rewards.dart` on uplink-main (`GHOST_REWARDS=1`, with Stardust's buckets on):
 
 - A keeper claims a relay from the app (`POST /rewards/claim`, signed by their account). Only an *established person*
   (a username and a verified number, both a month old) may claim, five relays at most.
@@ -48,7 +48,7 @@ whether a relay paid was up, and a fault (or a lie) in that one relay's view pai
                                                 ▼
                      RelayProofs on Monad ◄── postDay(day, every watcher's signed root, payouts' root)  (payer key)
                                                 ▲
-                       anyone ── tool/proofs_check.dart <day>: /proofs/<day> + the chain → "Everything holds" or why not
+                       anyone ── services/relay/tool/proofs_check.dart <day>: /proofs/<day> + the chain → "Everything holds" or why not
 ```
 
 ## 3. Watchers
@@ -129,7 +129,7 @@ listed, or the proofs settings don't read: the contract not an address, the list
 
 ## 5. What a checker does
 
-`dart run tool/proofs_check.dart <day> [--watchers host,…] [--pool 5000]`, from the relay repository, needs no key and
+`dart run tool/proofs_check.dart <day> [--watchers host,…] [--pool 5000]`, from `services/relay`, needs no key and
 sends nothing. It reads `/proofs/<day>` and the contract, and shows each of these that fails:
 
 - each watcher's root is made from its leaves and signed by its key (so no leaf was changed after signing);
@@ -237,17 +237,17 @@ Nothing here is deployed. In order:
    - *a week later*: deploy with no watchers, then set the env, then `proposeWatcher` each address: watchers from the
      eighth day.
 5. **Deploy `RelayProofs` on Monad testnet** with owner = the owner of the other contracts, keeper = the payer
-   (`0xb53c…6528`), the quorum, and the watchers, by `script/DeployProofs.s.sol` (its head says how); record it in `contracts/stardust/deployments/monad-testnet.json`
+   (`0xb53c…6528`), the quorum, and the watchers, by `script/DeployProofs.s.sol` (its head says how); record it in its `deployments/monad-testnet.json`
    and verify it on Sourcify. Testnet only.
 6. **The relays.** Before deploying, check nothing live is unmerged (the relay audit's rule). Deploy relay main to all
    20, env edited in place, never `deploy-relay --env`:
    - the 19: `GHOST_PROOFS_CONTRACT=<address>`, `GHOST_PROOFS_WATCH=1`;
    - uplink-main: the same, plus `GHOST_PROOFS=1` and `GHOST_PROOFS_WATCHERS=<the 19 hosts, commas between>`
      (e.g. `ewr.deepspaceshipping.co,fra.deepspaceshipping.co,…`). It keeps its own `GHOST_REWARDS=1` and v2's payer.
-   `tool/deploy-relay.mjs`'s list of names doesn't have these, as it doesn't have the other Stardust settings: they are
+   `tool/release/deploy-relay.mjs`'s list of names doesn't have these, as it doesn't have the other Stardust settings: they are
    added on the machines, not through `--env`.
 7. **The first day.** After the first UTC midnight plus an hour: `GET https://deepspaceshipping.co/proofs` lists the
-   day, then `dart run tool/proofs_check.dart <day> --watchers <the 19 hosts>` should say "Everything holds". Check the
+   day, then `dart run services/relay/tool/proofs_check.dart <day> --watchers <the 19 hosts>` should say "Everything holds". Check the
    transaction's receipt. The payer has about 1 MON: top it up from the faucet.
 8. **The app.** The screen change rides the next release; older apps simply don't show the new lines.
 

@@ -4,35 +4,35 @@
  * not the ghost marketing site style, just use the marketing sites color scheme. Please use real mocked elements not
  * screenshots to give users guidance on steps").
  *
- *   node tool/build-docs.mjs          docs-src/ into site/docs/ (written whole each time; commit what it writes)
- *   node tool/build-docs.mjs --check  fails if site/docs/ is not what docs-src/ makes (for a test)
+ *   node tool/build-docs.mjs          website/docs/ into website/public/docs/ (written whole each time; commit what it writes)
+ *   node tool/build-docs.mjs --check  fails if website/public/docs/ is not what website/docs/ makes (for a test)
  *
  * WHAT IT READS
- *   docs-src/pages.mjs         the sections and their pages, in order: what the sidebar, search and prev/next follow.
+ *   website/docs/pages.mjs         the sections and their pages, in order: what the sidebar, search and prev/next follow.
  *                              Three books, each with a sidebar and a search of its own: the docs (`sections`, at /docs/),
  *                              the developer docs (`developer`, at /docs/developer/) and the SDK's (`sdk`, at /docs/sdk/),
  *                              never listed among each other
- *   docs-src/sdk/<lang>/       the SDK's examples, one folder a language (ts, rust, go, dart), each file built against the
- *                              libraries by docs-src/sdk/check.mjs; pages show pieces of them with <sdk-code> (below)
- *   docs-src/pages/<slug>.html each page's body: plain HTML with the mock tags below, `<h2 id>` for its outline
- *   docs-src/docs.css, docs.js the frame's style and behaviour (theme, sidebar, search, outline)
+ *   website/docs/sdk/<lang>/       the SDK's examples, one folder a language (ts, rust, go, dart), each file built against the
+ *                              libraries by website/docs/sdk/check.mjs; pages show pieces of them with <sdk-code> (below)
+ *   website/docs/pages/<slug>.html each page's body: plain HTML with the mock tags below, `<h2 id>` for its outline
+ *   website/docs/docs.css, docs.js the frame's style and behaviour (theme, sidebar, search, outline)
  *   packages/glacier/assets/css/tokens.css  Glacier's own tokens, copied so the mocks are drawn with the app's sizes
- *   lib/art/lucide.g.dart, lib/art/lucide_more.dart  the app's icons (Phosphor duotone): only those a page uses go in the sprite
- *   plugins/examples/*.uplinkplugin  the example plugins (uplink-plugins, a submodule), copied byte for byte into
- *                                    site/docs/examples/ (below)
- *   docs-src/api/app-methods.json    the app's API as its own registry describes it (test/api_reference_test.dart writes it)
- *   docs-src/api/relay-routes.mjs    the relay server's HTTP routes, by hand from relay/lib (a route added there is added here)
+ *   packages/uplink_icons/lib/lucide.g.dart, packages/uplink_icons/lib/lucide_more.dart  the app's icons (Phosphor duotone): only those a page uses go in the sprite
+ *   docs/plugins/examples/*.uplinkplugin  the example plugins, copied byte for byte into
+ *                                    website/public/docs/examples/ (below)
+ *   website/docs/api/app-methods.json    the app's API as its own registry describes it (test/api/api_reference_test.dart writes it)
+ *   website/docs/api/relay-routes.mjs    the relay server's HTTP routes, by hand from services/relay/lib (a route added there is added here)
  *
  * WHAT ELSE IT WRITES
- *   site/docs/api/ghost-messaging.postman_collection.json  both APIs as a Postman collection (v2.1), from the two above
+ *   website/public/docs/api/ghost-messaging.postman_collection.json  both APIs as a Postman collection (v2.1), from the two above
  *   For readers that don't browse: AI agents, their search, and anyone who wants the words alone (Matt, 2026-12-10, of
  *   "what improvements can we do to the website to support indexing by AI agents": "do the other 9 items"):
- *   site/docs/<slug>.md        each page as Markdown (/docs/calls/ is /docs/calls.md, /docs/ is /docs/index.md;
+ *   website/public/docs/<slug>.md        each page as Markdown (/docs/calls/ is /docs/calls.md, /docs/ is /docs/index.md;
  *                              tool/lib/html_md.mjs), named by the page's <link rel="alternate" type="text/markdown">
- *   site/about/index.html, site/about.md  "Uplink at a glance": the plain facts of tool/lib/site_facts.mjs
- *   site/llms.txt              the facts and every page, linked to its Markdown (https://llmstxt.org)
- *   site/llms-full.txt         every page's Markdown in one file
- *   site/sitemap.xml           every page there is to find (site/robots.txt names it)
+ *   website/public/about/index.html, website/public/about.md  "Uplink at a glance": the plain facts of tool/lib/site_facts.mjs
+ *   website/public/llms.txt              the facts and every page, linked to its Markdown (https://llmstxt.org)
+ *   website/public/llms-full.txt         every page's Markdown in one file
+ *   website/public/sitemap.xml           every page there is to find (website/public/robots.txt names it)
  *   Every page has its canonical address (site_facts.mjs's ORIGIN), Open Graph tags, and JSON-LD: a TechArticle with
  *   its breadcrumbs.
  *
@@ -60,7 +60,7 @@
  *                                                                        name, line, "By @x" with the Reviewed mark or
  *                                                                        "In development", and Add or Added at its end
  *   <m-tri label on=deny|inherit|allow tap=…/>                          a space's three-way permission
- * An open space (docs-src/pages/open-spaces.html; places and sizes in percent of the floor, see openSpaceTags):
+ * An open space (website/docs/pages/open-spaces.html; places and sizes in percent of the floor, see openSpaceTags):
  *   <m-floor walls="far left right near" hint say newgroup dock h ratio inset caption>…</m-floor>
  *                                                                        the floor from above: its dots, the walls in view,
  *                                                                        the hint, the chat's box, New group, the call's controls
@@ -74,14 +74,14 @@
  *                                                                        (a space's row; kind voice, text, files, sms or open)
  *   <steps><step title>…</step></steps>   numbered steps        <note kind=tip|warn|alpha|soon title>…</note>
  *   <ui>Settings › Me</ui>  a place in the app                 <soon/>  a Coming soon badge
- *   <icon-names/>  every icon name a plugin may use, read from lib/art/lucide.g.dart
- *   <example-file name="bills"/>  an example plugin's whole file, from plugins/examples
+ *   <icon-names/>  every icon name a plugin may use, read from packages/uplink_icons/lib/lucide.g.dart
+ *   <example-file name="bills"/>  an example plugin's whole file, from docs/plugins/examples
  *   <api-methods/>  every method of the app's API: what it takes, what it answers, a call to try
  *   <relay-routes group="market"/>  one group of the relay's HTTP routes, the same way
- *   <widget-script/>  the escaped script from site/sdk/integrity.json, or framework="next" for Next.js
+ *   <widget-script/>  the escaped script from website/public/sdk/integrity.json, or framework="next" for Next.js
  *   <sdk-code file="chat" region="send"/>  an SDK example in all four languages, one shown at a time (docs.js switches them
  *                                        on every block of the page, and remembers): the lines between `// #region send`
- *                                        and its `// #endregion` in docs-src/sdk/<lang>/chat.*, or the whole file without
+ *                                        and its `// #endregion` in website/docs/sdk/<lang>/chat.*, or the whole file without
  *                                        a region. A page with one gets an "Examples in" choice under its summary
  * `tap` puts the ring that says "press here" on a piece.
  */
@@ -94,11 +94,15 @@ import { FACTS, NAME, ORIGIN, SUMMARY, factsMarkdown } from './lib/site_facts.mj
 import { cardImage, cardTags } from './lib/share_images.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = join(ROOT, 'docs-src');
-const OUT = join(ROOT, 'site/docs');
-const SITE = join(ROOT, 'site');
+const SRC = join(ROOT, 'website/docs');
+const EXAMPLES = join(ROOT, 'docs/plugins/examples');
+if (!existsSync(join(SRC, 'pages.mjs')) || !existsSync(EXAMPLES)) {
+  throw new Error('Run make website to fetch the pinned website and plugin examples.');
+}
+const OUT = join(ROOT, 'website/public/docs');
+const SITE = join(ROOT, 'website/public');
 const BOOK_DIR = 'the_book';
-// The books (tool/build-book.mjs writes each): this tool leaves their folders be.
+// The books (website/tool/build-book.mjs writes each): this tool leaves their folders be.
 const BOOK_DIRS = [BOOK_DIR, 'under_the_hood'];
 const check = process.argv.includes('--check');
 
@@ -116,7 +120,7 @@ const books = [
 for (const b of books) b.pages = b.sections.flatMap((s) => s.pages.map((p) => ({ ...p, section: s.title, book: b })));
 const pages = books.flatMap((b) => b.pages);
 
-// --- icons: the app's own, Phosphor's duotone under their Lucide names (tool/phosphor.mjs) ----------------------------
+// --- icons: the app's own, Phosphor's duotone under their Lucide names (tool/icons/phosphor.mjs) ----------------------------
 
 const icons = new Map();
 for (const f of ['packages/uplink_icons/lib/lucide.g.dart', 'packages/uplink_icons/lib/lucide_more.dart']) {
@@ -154,7 +158,7 @@ const tap = (a) => (a.tap ? ' tap' : '');
 const HUES = ['blue', 'teal', 'green', 'amber', 'orange', 'coral', 'rose', 'purple', 'indigo', 'slate', 'cyan', 'mint'];
 const hueOf = (s) => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
 
-// The rail (lib/ui/nav_rail.dart): Home at its head, each circle as its face (a halo in its colour round the one open,
+// The rail (lib/ui/shell/nav_rail.dart): Home at its head, each circle as its face (a halo in its colour round the one open,
 // as the app draws it since 0.10.0), a circled plus to start or join one, and New, Contacts and Settings at its foot.
 // No Archive ring, nor the Marketplace's (Matt, 2026-12-04: "remove archived from the navigation rail", and "remove shop
 // and rename it to plugins and place it under settings"): the archived are a row at the end of Messages, and the plugins
@@ -169,8 +173,8 @@ function rail(a) {
   return `<div class="m-rail" role="img" aria-label="The rail: Messages, your circles, New, Contacts, Settings">${ring('messages', 'message-square', 'Messages')}<span class="m-rail-rule"></span>${circles}${ring('add-circle', 'circle-plus', 'New or join a circle')}<span class="m-rail-gap"></span><span class="m-rail-rule"></span>${ring('new', 'plus', 'New')}${ring('contacts', 'contact-round', 'Contacts')}${ring('settings', 'settings', 'Settings')}</div>`;
 }
 
-// Every icon name a plugin may give (docs-src/pages/plugin-format.html): the keys of the app's Lucide.all, read from
-// lib/art/lucide.g.dart so the list is always the app's own, less the three the app keeps for itself (ghost, its own
+// Every icon name a plugin may give (website/docs/pages/plugin-format.html): the keys of the app's Lucide.all, read from
+// packages/uplink_icons/lib/lucide.g.dart so the list is always the app's own, less the three the app keeps for itself (ghost, its own
 // mark; store, the Marketplace's ring; shield-check, "Can't reach the internet").
 function iconNames() {
   const src = readFileSync(join(ROOT, 'packages/uplink_icons/lib/lucide.g.dart'), 'utf8');
@@ -186,7 +190,7 @@ const tile = (a) => `<span class="m-tile" data-hue="${a.hue ?? hueOf(a.name ?? a
 // A submission's status, in My submissions' words (lib/ui/market/my_submissions.dart).
 const STATUSES = ['submitted', 'in_review', 'changes_requested', 'approved', 'rejected', 'withdrawn', 'superseded'];
 
-// An open space's floor and what stands on it, as lib/ui/open_space_view.dart draws them (Matt, 2026-11-23: "please add
+// An open space's floor and what stands on it, as lib/ui/spaces/open_space_view.dart draws them (Matt, 2026-11-23: "please add
 // docs with components from open spaces that explains how they work"). Everything on a floor is placed by percentages
 // of the floor's box (x across from its left, y down from its top), so a mock reads the same at a phone's width and a
 // computer's. Sizes (a circle's radius, the hearing ring's) are percentages of the floor's width, as CSS draws them.
@@ -199,7 +203,7 @@ function openSpaceTags() {
   const place = (a, tag) => `left:${num(a.x, 50, `${tag} x`)}%;top:${num(a.y, 50, `${tag} y`)}%`;
   const letters = (name) => esc(String(name).split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
   const WALLS = ['far', 'left', 'right', 'near'];
-  // The call's controls (lib/ui/voice_screen.dart's CallDock): Mute and Deafen as pills with their device chevrons,
+  // The call's controls (lib/ui/calls/voice_screen.dart's CallDock): Mute and Deafen as pills with their device chevrons,
   // the camera, Share screen, and Leave in red.
   const callDock = () =>
     `<div class="m-calldock" role="img" aria-label="The call's controls: Mute, Deafen, camera, Share screen, Leave"><span class="m-cpill">${icon('mic')}${icon('chevron-up', 'i m-cchev')}</span><span class="m-cpill">${icon('headphones')}${icon('chevron-up', 'i m-cchev')}</span><span class="m-cbtn">${icon('video-off')}</span><span class="m-cbtn">${icon('screen-share')}</span><span class="m-cbtn leave">${icon('phone-off')}</span></div>`;
@@ -338,8 +342,8 @@ const render = {
   ui: (a, inner) => `<span class="ui-path">${inner}</span>`,
   soon: () => `<span class="badge soon">Coming soon</span>`,
   'icon-names': () => `<p class="icon-names">${iconNames().map((n) => `<code>${n}</code>`).join(' ')}</p>`,
-  // An example plugin's whole file (plugins/examples/<name>.uplinkplugin), read as it is, so the page never drifts from it.
-  'example-file': (a) => `<pre><code>${readFileSync(join(ROOT, 'plugins/examples', `${a.name}.uplinkplugin`), 'utf8').trimEnd().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`,
+  // An example plugin's whole file (docs/plugins/examples/<name>.uplinkplugin), read as it is, so the page never drifts from it.
+  'example-file': (a) => `<pre><code>${readFileSync(join(EXAMPLES, `${a.name}.uplinkplugin`), 'utf8').trimEnd().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`,
 };
 
 // --- the API reference -------------------------------------------------------------------------------------------------
@@ -362,19 +366,19 @@ render['api-methods'] = () => {
   return groups.map((g) => `<h3 id="group-${g}">${esc(g)}</h3>${appApi.methods.filter((m) => m.group === g).map(appMethod).join('')}`).join('');
 };
 
-// One route of the relay server (docs-src/api/relay-routes.mjs says what each field is).
+// One route of the relay server (website/docs/api/relay-routes.mjs says what each field is).
 function relayRoute(r) {
   const rows = (r.params ?? []).map((p) => [code(p.name), esc(p.in), p.required ? 'yes' : '', esc(p.doc)]);
   return `<section class="api-m" id="${r.id}"><h4><span class="verb ${r.method.toLowerCase()}">${r.method}</span> ${code(r.path)}</h4><p>${esc(r.summary)}</p><p class="api-ret"><b>Who</b> ${esc(r.who)}</p>${paramTable(['Field', 'Where', 'Needed', 'What'], rows)}${r.answers ? `<p class="api-ret"><b>Answers</b> ${code(r.answers)}</p>` : ''}${r.errors ? `<p class="api-ret"><b>Refusals</b> ${r.errors.map(code).join(' ')}</p>` : ''}</section>`;
 }
 render['relay-routes'] = (a) => {
   const g = relayApi.find((x) => x.id === a.group);
-  if (!g) throw new Error(`No group "${a.group}" in docs-src/api/relay-routes.mjs`);
+  if (!g) throw new Error(`No group "${a.group}" in website/docs/api/relay-routes.mjs`);
   return g.routes.map(relayRoute).join('');
 };
 
 // --- the SDK's examples -------------------------------------------------------------------------------------------------
-// One example in four languages, read from docs-src/sdk/<lang>/ (files docs-src/sdk/check.mjs builds against the
+// One example in four languages, read from website/docs/sdk/<lang>/ (files website/docs/sdk/check.mjs builds against the
 // libraries, so what a page shows compiles), coloured here so nothing runs in the page to do it.
 
 const SDK_LANGS = [
@@ -421,8 +425,8 @@ function highlight(text, ext) {
 function sdkPiece(lang, name, region) {
   const dir = join(SRC, 'sdk', lang);
   const file = readdirSync(dir).find((f) => f.replace(/\.[^.]+$/, '') === name);
-  if (!file) throw new Error(`No docs-src/sdk/${lang}/${name}.* for <sdk-code file="${name}">`);
-  const where = `docs-src/sdk/${lang}/${file}`;
+  if (!file) throw new Error(`No website/docs/sdk/${lang}/${name}.* for <sdk-code file="${name}">`);
+  const where = `website/docs/sdk/${lang}/${file}`;
   let lines = readFileSync(join(dir, file), 'utf8').split('\n');
   const marker = /^\s*\/\/ #(region\b.*|endregion)\s*$/;
   if (region) {
@@ -481,7 +485,7 @@ function expand(html) {
   return out;
 }
 
-// The book (tool/build-book.mjs) draws its figures with these same tags: `--expand <in.json> <out.json>` reads a list of
+// The book (website/tool/build-book.mjs) draws its figures with these same tags: `--expand <in.json> <out.json>` reads a list of
 // HTML pieces, writes them expanded with the sprite of every icon they use, and stops before any page is built.
 const expandAt = process.argv.indexOf('--expand');
 if (expandAt >= 0) {
@@ -578,7 +582,7 @@ ${headTags({ title, summary: p.summary ?? '', url, md: at.md ?? `/docs/${mdOf(p)
     ${p.summary ? `<p class="lede">${esc(p.summary)}</p>` : ''}${body.includes('class="code-tabs"') ? langPick() : ''}
     ${body}
     <nav class="prevnext">${prev ? `<a class="prev" href="${hrefOf(prev)}"><small>Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="next" href="${hrefOf(next)}"><small>Next</small>${esc(next.title)}</a>` : ''}</nav>
-    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   ${toc}
 </div>
@@ -594,7 +598,7 @@ for (const b of books) b.index = [];
 pages.forEach((p) => {
   const i = p.book.pages.indexOf(p);
   const file = join(SRC, 'pages', `${p.slug}.html`);
-  if (!existsSync(file)) throw new Error(`No page docs-src/pages/${p.slug}.html`);
+  if (!existsSync(file)) throw new Error(`No page website/docs/pages/${p.slug}.html`);
   const body = expand(readFileSync(file, 'utf8'));
   // Icons a page names itself (<use href="/docs/icons.svg#…">) go in the sprite as the mock tags' do.
   for (const m of body.matchAll(/icons\.svg#([a-z0-9-]+)/g)) icon(m[1]);
@@ -613,14 +617,14 @@ pages.forEach((p) => {
 });
 
 // --- for readers that don't browse: /about/, llms.txt, llms-full.txt and the sitemap (WHAT ELSE IT WRITES) ------------
-// Written beside site/docs, at the site's top; --check holds them as it holds the pages.
+// Written beside website/public/docs, at the site's top; --check holds them as it holds the pages.
 
 const rootWritten = new Map();
 const whole = (md) => md.replace(/\]\(\//g, `](${ORIGIN}/`);
 // A fact's Markdown (links alone) as HTML.
 const factHtml = (md) => esc(md).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, h) => `<a href="${h}">${t}</a>`);
 const idOf = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const BOOK_MD = '/docs/the_book/uplink-the-complete-guide.md'; // tool/build-book.mjs writes it
+const BOOK_MD = '/docs/the_book/uplink-the-complete-guide.md'; // website/tool/build-book.mjs writes it
 const TECH_MD = '/docs/under_the_hood/uplink-under-the-hood.md'; // and this, with --book tech
 const MORE = `Start with [the docs](/docs/), or read them as a book: [Uplink: The Complete Guide](/docs/the_book/), or how it is built in [Uplink: Under the Hood](/docs/under_the_hood/). For AI agents and other readers that don't browse, every page is also Markdown, listed in [llms.txt](/llms.txt).`;
 
@@ -689,7 +693,7 @@ ${[`${aboutMd}\n\nSource: ${aboutUrl}`, ...pages.map((q) => `# ${q.heading ?? q.
 
 // The sitemap: the home page, the facts, every docs page and the book. No dates, so --check holds it (search engines
 // read the pages' own changes).
-// The site's own pages (site/calls and the rest), since it was dealt onto pages of its own (2026-12-11).
+// The site's own pages (website/public/calls and the rest), since it was dealt onto pages of its own (2026-12-11).
 const SITE_PAGES = ['/calls/', '/inbox/', '/desktop/', '/plugins/', '/security/', '/audit/', '/relays/', '/partners/', '/download/', '/provenance/', '/provenance/audits/', '/provenance/contracts/'];
 const sitemapUrls = ['/', ...SITE_PAGES, '/about/', ...pages.map(hrefOf), '/docs/the_book/', '/docs/under_the_hood/'];
 rootWritten.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
@@ -709,7 +713,7 @@ written.set('glacier-tokens.css', `/* Copied from packages/glacier/assets/css/to
 // --- the Postman collection --------------------------------------------------------------------------------------------
 // Both APIs as one collection (v2.1), made from the lists the reference above is drawn from. Its variables are what a
 // person fills in: where the app and the relay are, the app's token, and a signed route's headers (Postman can't make
-// an install's signature, so those are filled from the caller's own code; docs-src/pages/dev-relay-api.html says how).
+// an install's signature, so those are filled from the caller's own code; website/docs/pages/dev-relay-api.html says how).
 
 // The headers each kind of relay route needs beyond its own (relay-routes.mjs's `auth`).
 const SIGNED = [
@@ -770,7 +774,7 @@ function postmanCollection() {
   return {
     info: {
       name: 'Uplink',
-      description: 'The app\'s API and the relay server\'s HTTP routes. Made by tool/build-docs.mjs from the app\'s own method registry and docs-src/api/relay-routes.mjs; the reference is at https://uplinkmessenger.com/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://uplinkmessenger.com/docs/developer/hub/.',
+      description: 'The app\'s API and the relay server\'s HTTP routes. Made by tool/build-docs.mjs from the app\'s own method registry and website/docs/api/relay-routes.mjs; the reference is at https://uplinkmessenger.com/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://uplinkmessenger.com/docs/developer/hub/.',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
     variable: [
@@ -807,16 +811,13 @@ written.set('api/ghost-messaging.postman_collection.json', `${JSON.stringify(pos
 
 // The example plugins, byte for byte (Buffers, never re-encoded), so https://uplinkmessenger.com/docs/examples/bills.uplinkplugin is
 // a link Settings › Developer › Plugins in development can load on every platform once the site is deployed
-// (docs-src/pages/plugin-quick-start.html).
-const EXAMPLES = join(ROOT, 'plugins/examples');
-if (existsSync(EXAMPLES)) {
-  for (const f of readdirSync(EXAMPLES).filter((f) => f.endsWith('.uplinkplugin')).sort()) {
-    written.set(`examples/${f}`, readFileSync(join(EXAMPLES, f)));
-    // Bookmarked .ghostplugin links predate the SDK. Keep serving the
-    // original v1 bytes to clients that cannot read the new format.
-    const legacy = join(ROOT, 'test/fixtures/packs', f);
-    if (existsSync(legacy)) written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(legacy));
-  }
+// (website/docs/pages/plugin-quick-start.html).
+for (const f of readdirSync(EXAMPLES).filter((f) => f.endsWith('.uplinkplugin')).sort()) {
+  written.set(`examples/${f}`, readFileSync(join(EXAMPLES, f)));
+  // Bookmarked .ghostplugin links predate the SDK. Keep serving the
+  // original v1 bytes to clients that cannot read the new format.
+  const legacy = join(ROOT, 'test/fixtures/packs', f);
+  if (existsSync(legacy)) written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(legacy));
 }
 
 if (check) {
@@ -827,19 +828,19 @@ if (check) {
   };
   const stale = [...written].filter(([name, text]) => !same(name, text)).map(([n]) => n);
   for (const [name, text] of rootWritten) if (!existsSync(join(SITE, name)) || readFileSync(join(SITE, name), 'utf8') !== text) stale.push(`../${name}`);
-  // site/docs is written whole each time, so a file in it that docs-src no longer makes (an example taken away) is stale too.
+  // website/public/docs is written whole each time, so a file in it that website/docs no longer makes (an example taken away) is stale too.
   const walk = (dir, at = '') => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), `${at}${e.name}/`) : [`${at}${e.name}`]));
-  // site/docs/the_book is the book's (tool/build-book.mjs), not this tool's.
+  // website/public/docs/the_book is the book's (website/tool/build-book.mjs), not this tool's.
   const extra = existsSync(OUT) ? walk(OUT).filter((name) => !written.has(name) && !BOOK_DIRS.some((d) => name.startsWith(`${d}/`))) : [];
   if (stale.length || extra.length) {
     const named = [...stale, ...extra.map((n) => `${n} (not made any more)`)];
-    console.error(`site/docs is not what docs-src makes: ${named.slice(0, 8).join(', ')}${named.length > 8 ? '…' : ''}. Run node tool/build-docs.mjs`);
+    console.error(`website/public/docs is not what website/docs makes: ${named.slice(0, 8).join(', ')}${named.length > 8 ? '…' : ''}. Run node tool/build-docs.mjs`);
     process.exit(1);
   }
-  console.log(`ok site/docs matches docs-src (${pages.length} pages)`);
+  console.log(`ok website/public/docs matches website/docs (${pages.length} pages)`);
   process.exit(0);
 }
-// Written whole, except the book beside it (tool/build-book.mjs).
+// Written whole, except the book beside it (website/tool/build-book.mjs).
 if (existsSync(OUT)) for (const e of readdirSync(OUT)) if (!BOOK_DIRS.includes(e)) rmSync(join(OUT, e), { recursive: true, force: true });
 for (const [name, text] of written) {
   const path = join(OUT, name);
@@ -850,4 +851,4 @@ for (const [name, text] of rootWritten) {
   mkdirSync(dirname(join(SITE, name)), { recursive: true });
   writeFileSync(join(SITE, name), text);
 }
-console.log(`ok ${pages.length} pages and ${used.size} icons into site/docs, and ${[...rootWritten.keys()].join(', ')} into site/`);
+console.log(`ok ${pages.length} pages and ${used.size} icons into website/public/docs, and ${[...rootWritten.keys()].join(', ')} into website/public/`);

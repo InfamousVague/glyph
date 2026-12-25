@@ -5,15 +5,15 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
-/// Circles' invite words on a relay that is really there (relay/lib/invite_words.dart, lib/circles/invite_word.dart):
+/// Circles' invite words on a relay that is really there (services/relay/lib/invite_words.dart, lib/circles/invite_word.dart):
 ///
 ///     flutter test tool/net/live_words_test.dart --dart-define=HUB=wss://satellite.im/hub
 ///
-/// The check run after tool/deploy-relay.mjs. A throwaway word, made up for each run, is claimed by one new install,
+/// The check run after tool/release/deploy-relay.mjs. A throwaway word, made up for each run, is claimed by one new install,
 /// refused to another, looked up over the hub and, where the site is deployed with its /word/ route, over HTTP, and
 /// dropped again: it leaves nothing behind.
 const hub = String.fromEnvironment('HUB');

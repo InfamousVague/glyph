@@ -8,12 +8,11 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../platform_info.dart';
 import '../store_build.dart';
 
-/// Resource packs for the look Runestone (lib/looks.dart; Matt, 2026-11-27: "see how we can get the dark vanilla
-/// texture pack", then "let's try the duckscape theme instead and bring in the pixelated looks").
+/// Resource packs for the look Runestone (lib/appearance/looks.dart).
 ///
 /// The game the look is modelled on has a hub of packs its players draw for its interface: each a folder of small
 /// pictures under fixed names (`chatbox/button.png`, `dialog/background.png`), one branch a pack of
@@ -236,7 +235,7 @@ class ResourcePack {
   }
 
   /// The look's flat colours as this pack's pictures have them: rules laid over the stylesheets after Runestone's own
-  /// (lib/accent.dart), so a page behind a window is the window's colour, a row in a well the well's, and what is
+  /// (lib/appearance/accent.dart), so a page behind a window is the window's colour, a row in a well the well's, and what is
   /// written on the parchment reads on this pack's parchment, light or dark.
   String get css {
     String hex(ui.Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
@@ -298,9 +297,7 @@ class ResourcePack {
 Directory packsRoot() {
   if (PlatformInfo.environment.containsKey('FLUTTER_TEST')) return Directory.systemTemp.createTempSync('ghost-packs-');
   if (PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files/resource-packs');
-  final dir = PlatformInfo.environment['GHOST_DESK_DIR'];
-  final base = dir == null || dir.isEmpty ? DeskStore.defaultDir() : Directory(dir);
-  return Directory('${base.path}${PlatformInfo.pathSeparator}resource-packs');
+  return DeskProfile.current.subdirNative('resource-packs');
 }
 
 /// The packs on this device, the one in use, and the hub they come from.

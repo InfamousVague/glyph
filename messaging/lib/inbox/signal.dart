@@ -7,12 +7,12 @@ import '../files/received_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart';
 import '../sms.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 
 /// What the Signal helper is to the app: lines out, lines in. A process in the app; a stand-in in a test.
@@ -22,9 +22,9 @@ abstract class SignalLink {
   Future<void> close();
 }
 
-/// Signal, linked to the person's account as another device, as Signal Desktop is (Matt, 2026-11-15: "Lets wire it
-/// up for signal through the mautrix"): the helper `signal-sidecar` (sidecar/signal, on mautrix-signal's signalmeow and
-/// Signal's libsignal, GNU AGPL) runs as a child process and speaks sidecar/signal/PROTOCOL.md.
+/// Signal, linked to the person's account as another device, as Signal Desktop is: the helper `signal-sidecar`
+/// (native/bridges/signal, on mautrix-signal's signalmeow and
+/// Signal's libsignal, GNU AGPL) runs as a child process and speaks native/bridges/signal/PROTOCOL.md.
 ///
 /// Signing in is Signal's own linking: the helper gives a `sgnl://linkdevice` address, drawn as a QR code that Signal
 /// on the person's phone scans (Settings › Linked devices › Link new device). Signal keeps no history for a new linked
@@ -97,7 +97,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// The `sgnl://linkdevice` address to draw as a QR code, while linking.
   String? get qr => _qr;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/signal' : '${DeskStore.defaultDir().path}/signal');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/signal' : '${DeskProfile.current.dataDir.path}/signal');
   File get _file => File('$_dir/chats.json');
 
   @override
@@ -105,14 +105,18 @@ class Signal extends InboxNetwork with HelperWatch {
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error('signal') ?? 'The Signal helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -201,7 +205,8 @@ class Signal extends InboxNetwork with HelperWatch {
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
   /// (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<SignalLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<SignalLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
@@ -212,6 +217,7 @@ class Signal extends InboxNetwork with HelperWatch {
     await Directory(_dir).create(recursive: true);
     try {
       final (program, args) = helperCommand(binary, ['--dir', _dir]);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await Process.start(program, args));
     } catch (_) {
       return null;
@@ -284,6 +290,7 @@ class Signal extends InboxNetwork with HelperWatch {
     _aci = null;
     _files.clear();
     _pointers.clear();
+    touch();
     // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
     // would find it all again.
     await _writer.settled;
@@ -309,6 +316,7 @@ class Signal extends InboxNetwork with HelperWatch {
   void _takeGroup(Map m) {
     final gid = m['id'] as String?;
     if (gid == null) return;
+    touch();
     _groups.add(gid);
     final title = (m['title'] as String?)?.trim();
     if (title != null && title.isNotEmpty) {
@@ -346,22 +354,31 @@ class Signal extends InboxNetwork with HelperWatch {
       final aci = m['aci'] as String?;
       if (aci == null) continue;
       _takeName(m);
-      final number = (m['number'] as String?)?.trim();
-      _contacts[aci] = number == null || number.isEmpty ? null : number;
+      final said = (m['number'] as String?)?.trim();
+      final number = said == null || said.isEmpty ? null : said;
+      // It may show in any chat ([_titleOf], [_quoteName]).
+      if (_contacts[aci] != number) touch();
+      _contacts[aci] = number;
     }
   }
 
-  /// Someone's name, as the helper found it (contact sync, or their Signal profile: sidecar/signal `who`). An empty
-  /// name is no name: it never stands in for one (Matt, 2026-11-16: "signal messages are not being properly tied to a
-  /// username or group name", when a chat showed its ACI).
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it (contact sync, or their Signal profile: native/bridges/signal `who`); false
+  /// where it says nothing new. An empty name is no name: it never stands in for one.
+  bool _takeName(Map m) {
     final aci = m['aci'] as String?;
-    if (aci == null) return;
-    final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names[aci] = name;
-    if (m['avatar'] is String) _avatars[aci] = m['avatar'] as String;
-    final number = (m['number'] as String?)?.trim();
-    if (number != null && number.isNotEmpty) _numbers[aci] = number;
+    if (aci == null) return false;
+    final name = (m['name'] as String?)?.trim() ?? '', number = (m['number'] as String?)?.trim() ?? '';
+    final named = name.isNotEmpty && _names[aci] != name, numbered = number.isNotEmpty && _numbers[aci] != number;
+    if (named) _names[aci] = name;
+    if (numbered) _numbers[aci] = number;
+    // Either may show in any chat. A face is in the row of their own alone: beside a message it is asked for as it is
+    // drawn ([faceOf]).
+    if (named || numbered) touch();
+    final face = m['avatar'];
+    if (face is! String || _avatars[aci] == face) return named || numbered;
+    _avatars[aci] = face;
+    touch(aci);
+    return true;
   }
 
   /// Numbers by ACI, where Signal gives one: what a chat is called when nothing names the person.
@@ -386,7 +403,7 @@ class Signal extends InboxNetwork with HelperWatch {
     }
   }
 
-  // --- contacts (Matt, 2026-11-16: "Show telegram and signal contacts when linked") ---------------------------------
+  // --- contacts
 
   /// This account's own ACI: Signal's contact sync names the person themself too.
   String? _aci;
@@ -414,13 +431,22 @@ class Signal extends InboxNetwork with HelperWatch {
       : InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: _numbers[chat.id]);
 
   @override
-  List<InboxContact> get contacts => [
-        for (final e in _contacts.entries)
-          if (e.key != _aci)
-            InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value, avatar: _avatars[e.key]),
-      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<InboxContact> get contacts {
+    assert(() {
+      InboxNetwork.debugContactLists++;
+      return true;
+    }());
+    return [
+      for (final e in _contacts.entries)
+        if (hasContact(e.key))
+          InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value, avatar: _avatars[e.key]),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
 
-  /// A Signal group in full (sidecar/signal group_info), for its drawer.
+  @override
+  bool hasContact(String chatId) => chatId != _aci && _contacts.containsKey(chatId);
+
+  /// A Signal group in full (native/bridges/signal group_info), for its drawer.
   @override
   Future<GroupDetails?> groupDetails(String chatId) async {
     if (_state != InboxState.ready || !_groups.contains(chatId)) return null;
@@ -430,7 +456,7 @@ class Signal extends InboxNetwork with HelperWatch {
     return signalGroupDetails(m, names: _names);
   }
 
-  /// Changes a Signal group on Signal (sidecar/signal group_update): everyone in it sees the change.
+  /// Changes a Signal group on Signal (native/bridges/signal group_update): everyone in it sees the change.
   @override
   Future<GroupDetails?> changeGroup(String chatId, GroupChange change) async {
     if (_state != InboxState.ready) throw StateError('Signal isn\'t connected');
@@ -507,11 +533,12 @@ class Signal extends InboxNetwork with HelperWatch {
         notifyListeners();
       case 'name':
         // Someone who wrote with nothing naming them, once the helper fetched their Signal profile.
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'group':
-        // A group first heard from: its name, as the groups op gives it (sidecar/signal announceGroup).
+        // A group first heard from: its name, as the groups op gives it (native/bridges/signal announceGroup).
         _takeGroup(m);
         notifyListeners();
       case 'connected':
@@ -525,14 +552,22 @@ class Signal extends InboxNetwork with HelperWatch {
       case 'receipt':
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final times = {for (final t in (m['ts'] as List? ?? const [])) '$t'};
-        // A receipt names who read, not the group: the message is found by its time in any chat (sidecar/signal).
-        for (final list in _messages.values) {
+        // A receipt names who read, not the group: the message is found by its time in any chat (native/bridges/signal).
+        // The screens are given one word, sent, for one brought and one read ([_shown]), so only a chat whose message
+        // they still had as going, or as not gone, is told. Whoever draws either tells every chat of it here.
+        final chats = <String>{};
+        var news = false;
+        for (final MapEntry(key: chat, value: list) in _messages.entries) {
           for (final x in list) {
-            if (x['mine'] == true && times.contains('${x['ts']}') && x['state'] != 'read') x['state'] = kind;
+            if (x['mine'] == true && x['state'] != 'read' && x['state'] != kind && times.contains('${x['ts']}')) {
+              if (x['state'] == 'sending' || x['state'] == 'failed') chats.add(chat);
+              x['state'] = kind;
+              news = true;
+            }
           }
         }
-        _save();
-        notifyListeners();
+        if (news) _save();
+        if (chats.isNotEmpty) chats.length == 1 ? notifyChat(chats.single) : notifyListeners();
       case 'deleted':
         final chat = '${m['chat']}';
         _messages[chat]?.removeWhere((x) => '${x['ts']}' == '${m['target_ts']}');
@@ -565,11 +600,11 @@ class Signal extends InboxNetwork with HelperWatch {
   void _message(Map<String, Object?> m) {
     final chat = '${m['chat']}';
     final group = m['group'] == true;
-    if (group) _groups.add(chat);
+    if (group && _groups.add(chat)) touch(chat);
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim();
-    if (!group && name != null && name.isNotEmpty && m['mine'] != true) _names[chat] = name;
-    if (group && name != null && name.isNotEmpty) _names[from] = name;
+    if (!group && name != null && name.isNotEmpty && m['mine'] != true) _learnName(chat, name);
+    if (group && name != null && name.isNotEmpty) _learnName(from, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
     // Here already? The list is in order of time, so one of the same time is at its end: looked for from there back,
@@ -600,7 +635,14 @@ class Signal extends InboxNetwork with HelperWatch {
     notifyChat(chat);
   }
 
-  /// A reaction someone put on a message, or took off (sidecar/signal's reaction event): one reaction a person, as
+  /// Keeps [name] for [who], as a message of theirs gives it. A new one may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names[who] == name) return;
+    _names[who] = name;
+    touch();
+  }
+
+  /// A reaction someone put on a message, or took off (native/bridges/signal's reaction event): one reaction a person, as
   /// Signal has it, kept on the message as who gave which.
   void _reaction(Map<String, Object?> m) {
     final list = _messages['${m['chat']}'];
@@ -669,7 +711,14 @@ class Signal extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of Signal went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   // --- the chats and their messages, as the screens have them -----------------------------------------------------
@@ -687,7 +736,7 @@ class Signal extends InboxNetwork with HelperWatch {
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null) return null;
-    return _chatRow(chatId, c);
+    return keptRow(chatId, () => _chatRow(chatId, c));
   }
 
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
@@ -709,7 +758,7 @@ class Signal extends InboxNetwork with HelperWatch {
 
   @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[for (final e in _chats.entries) _chatRow(e.key, e.value)];
+    final out = <InboxChat>[for (final e in _chats.entries) keptRow(e.key, () => _chatRow(e.key, e.value))];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -725,9 +774,9 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => [
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () => [
         for (final m in _messages[chatId] ?? const <Map<String, Object?>>[]) _shown(m),
-      ];
+      ]);
 
   /// A kept message as the screens show it. Its id is its time in milliseconds, which is what Signal knows it by.
   InboxMessage _shown(Map<String, Object?> m) {
@@ -751,8 +800,7 @@ class Signal extends InboxNetwork with HelperWatch {
     );
   }
 
-  // --- @mentions and profiles (Matt, 2026-11-19: "when clicking on a @mention anywhere including signal and telegram
-  // chats show this profile popup with actions available for the user in context of where it's placed") ------------
+  // --- @mentions and profiles
 
   /// A mentioned person's name as this device knows it: "You" for this account, else their name, else their number.
   String? _mentionName(String aci) {
@@ -787,7 +835,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// Profiles asked for, each kept five minutes, so a card opened again asks the helper nothing.
   final Map<String, (DateTime, InboxProfile?)> _profiles = {};
 
-  /// Someone's Signal profile, by their ACI (sidecar/signal `who` with profile: their name, number, picture and the
+  /// Someone's Signal profile, by their ACI (native/bridges/signal `who` with profile: their name, number, picture and the
   /// "About" line they wrote). Signal has no way to look anyone up by a username from here, and keeps no presence.
   @override
   Future<InboxProfile?> profileOf({String user = '', String username = ''}) async {
@@ -833,7 +881,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// never negative; what the helper said of it is kept under that number, to bring it down by.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       // A Signal sticker (the helper marks it), or one of Uplink's sent from here: drawn on its own, with no bubble.
@@ -875,7 +923,7 @@ class Signal extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   @override
@@ -901,20 +949,20 @@ class Signal extends InboxNetwork with HelperWatch {
         final r = (await _ask('send_media', {'to': chatId, 'path': path, 'mime': mime, 'name': name, 'text': i == paths.length - 1 ? caption : ''}) as Map?) ?? const {};
         final ts = (r['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
         // What was sent is kept for its bubble: a copy in Signal's own folder (the picked file is a copy Android may clear),
-        // and Signal's pointer to it, with its key, to fetch it again should the copy go (Matt, 2026-11-16: a picture
-        // sent showed "Bad state: the attachment has no key", the pointer kept having been only the picked file's path).
+        // and Signal's pointer to it, with its key, to fetch it again should the copy go.
         final kept = await _keepSent(path, ts, i, name);
         final pointer = r['pointer'] is Map ? r['pointer'] : {'local': kept};
         _messages.putIfAbsent(chatId, () => []).add({'ts': ts, 'from': '', 'mine': true, 'text': i == paths.length - 1 ? caption : '', 'media': [{'local': kept, 'mime': mime, 'name': name, 'pointer': pointer, if (sticker) 'sticker': true}], 'state': 'sent'});
         _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = ts;
+        touch(chatId);
       } catch (e) {
         _error = '$e';
         break;
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// A copy of a file sent, in Signal's own folder, kept as long as its message is; the file itself where it can't be copied.
@@ -933,11 +981,14 @@ class Signal extends InboxNetwork with HelperWatch {
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn),
   /// the one download is waited for.
   final Map<int, Future<String?>> _fetching = {};
 
-  /// A file's path once it is here (Matt, 2026-11-20: "some photos and videos are not coming through"). Each picture
+  /// A file's path once it is here. Each picture
   /// asked for its file every time it was drawn, so several downloads of one file ran at once into one path, and a file
   /// half written already counted as here: the picture stayed broken. Now one download a file, into a file of its own
   /// that takes the file's name only once whole; and one smaller than Signal says it is (left by that) is fetched again.
@@ -951,13 +1002,19 @@ class Signal extends InboxNetwork with HelperWatch {
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the attachment [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     // One of this account's own, kept on this device as it was sent.
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     // Sent before Signal's pointer was kept with it (0.7.45 and earlier): only the file it was sent from, now gone. Nothing
     // to fetch it with, and nothing to say: the bubble shows it can't be had.
     final pointer = a['pointer'];
@@ -969,7 +1026,7 @@ class Signal extends InboxNetwork with HelperWatch {
     if (have.existsSync()) {
       if (size <= 0 || have.lengthSync() >= size) {
         await markFoundFile(path);
-        return _files[fileId] = path;
+        return _foundHere(fileId, path);
       }
       try {
         have.deleteSync();
@@ -981,11 +1038,12 @@ class Signal extends InboxNetwork with HelperWatch {
       await _ask('download', {'pointer': a['pointer'], 'path': coming});
       await File(coming).rename(path);
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';
+      touchFile(fileId);
       try {
         File(coming).deleteSync();
       } catch (_) {}
@@ -1033,7 +1091,7 @@ class Signal extends InboxNetwork with HelperWatch {
   @override
   bool get canBlock => true;
 
-  /// Blocked on Signal itself through the helper (sidecar/signal: the same word Signal Desktop sends the phone), then
+  /// Blocked on Signal itself through the helper (native/bridges/signal: the same word Signal Desktop sends the phone), then
   /// in Uplink's list. A one-to-one chat's id is the person's ACI.
   @override
   Future<void> block(String chatId, {required String name, bool on = true}) async {
@@ -1072,12 +1130,12 @@ class Signal extends InboxNetwork with HelperWatch {
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads the file back, to show what was seen before the helper has said anything.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         // Kept by builds that took an empty name for one: dropped, so the chat is asked about again.
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
@@ -1104,7 +1162,7 @@ class Signal extends InboxNetwork with HelperWatch {
     final done = Completer<Object?>();
     _waiting[id] = done;
     link.say({'id': id, 'op': op, ...args});
-    // Longer than the helper gives each (sidecar/signal's do: a minute, three for files), so its own reason arrives.
+    // Longer than the helper gives each (native/bridges/signal's do: a minute, three for files), so its own reason arrives.
     final wait = switch (op) { 'download' || 'send_media' || 'group_update' => 190, 'send' || 'react' || 'delete' || 'read' || 'groups' || 'group_info' => 75, _ => 30 };
     return done.future.timeout(Duration(seconds: wait), onTimeout: () {
       _waiting.remove(id);
@@ -1156,8 +1214,8 @@ class _ProcessLink implements SignalLink {
     });
     // What was being written to it as it ended fails here, and is answered for by its end.
     unawaited(p.stdin.done.then((_) {}, onError: (_) {}));
-    // The helper's log (sidecar/signal: also signal.log beside its store): what matters goes to the Developer log, so
-    // a send that stalls says where (Matt, 2026-11-16: "Sending signal messages get stuck on sending"). signalmeow logs
+    // The helper's log (native/bridges/signal: also signal.log beside its store): what matters goes to the Developer log, so
+    // a send that stalls says where. signalmeow logs
     // no message's words at this level, and the helper's own lines name an op, a chat and a time, never the text.
     p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen(logLine);
   }
@@ -1174,7 +1232,7 @@ class _ProcessLink implements SignalLink {
     final level = '${m['level'] ?? ''}';
     final message = '${m['message'] ?? ''}';
     const ours = {'asked', 'answered', 'send', 'sent', 'send to group', 'sent to group', 'group not described', 'send: not connected to Signal; trying anyway'};
-    // A send's own steps (trace: true, sidecar/signal send): kept whatever their level, with their time, so the
+    // A send's own steps (trace: true, native/bridges/signal send): kept whatever their level, with their time, so the
     // Developer log shows which step a slow send waited on.
     final traced = m['trace'] == true;
     if (!traced && level != 'warn' && level != 'error' && level != 'fatal' && !ours.contains(message)) return null;
@@ -1217,7 +1275,7 @@ extension on String {
   String ifEmpty(String other) => isEmpty ? other : this;
 }
 
-/// A Signal group as the helper's group_info gives it (sidecar/signal groupInfo), in the drawer's words. A member with
+/// A Signal group as the helper's group_info gives it (native/bridges/signal groupInfo), in the drawer's words. A member with
 /// no name in their profile is named as the app names them elsewhere ([names], by ACI), else by their number.
 GroupDetails signalGroupDetails(Map m, {Map<String, String> names = const {}}) {
   GroupPerson person(Object? raw) {
@@ -1276,9 +1334,8 @@ List<InboxReaction> signalReactions(Map? byWho, {String? me}) {
   return [for (final e in order) InboxReaction(emoji: e, count: count[e]!, mine: mine.contains(e))];
 }
 
-/// A Signal message's words as the app shows them, and its @mentions (Matt, 2026-11-19: "when clicking on a @mention
-/// anywhere including signal and telegram chats show this profile popup"). Signal sends each mention as the character
-/// U+FFFC with a range saying whose it is ([mentions]: `{"start", "length", "aci"}` from sidecar/signal, UTF-16 units of
+/// A Signal message's words as the app shows them, and its @mentions. Signal sends each mention as the character
+/// U+FFFC with a range saying whose it is ([mentions]: `{"start", "length", "aci"}` from native/bridges/signal, UTF-16 units of
 /// [text]); each is put back as "@Name" ([nameOf], by ACI; "@Someone" where it knows none), and every later place moved
 /// by what that adds. A range that is not over U+FFFC (a newer Signal, or words already named) is kept as it stands,
 /// still a mention. Words from a helper that sends no mentions come back as they are.

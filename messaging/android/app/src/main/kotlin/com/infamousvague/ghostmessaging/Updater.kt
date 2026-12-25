@@ -19,7 +19,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * The app's own updates, from the box: `apk.json` and the APK it names under [BASE], published by tool/release.mjs
+ * The app's own updates, from the box: `apk.json` and the APK it names under [BASE], published by tool/release/release.mjs
  * (Matt, 2026-11-13: "add auto update and serve it over ghost-sms.com"). Ghost Keyboard's Updater.kt, less its Offline
  * guard: this is the one place Uplink opens a connection to, and nothing of the person's goes with it.
  *
@@ -57,7 +57,15 @@ object Updater {
     private const val FOCUS_FLOOR_MS = 60 * 1000L
 
     /** What apk.json says of the newest release: its version and code, the APK's hash and size, and where it is. */
-    data class Release(val version: String, val code: Long, val sha256: String, val bytes: Long, val url: String, val minVersion: String? = null)
+    data class Release(
+        val version: String,
+        val code: Long,
+        val sha256: String,
+        val bytes: Long,
+        val url: String,
+        val minVersion: String? = null,
+        val chunks: UpdateChunks.ChunkMapRef? = null,
+    )
 
     /** Where an update stands, as the settings app shows it. */
     data class State(
@@ -161,7 +169,7 @@ object Updater {
      * The look as a page of the app opens (Matt, 2026-11-13: "the app should auto check for updates on load of any
      * page so it pops the banner"): asked for by every page, answered no oftener than every five minutes, so walking
      * through the app is one question to the site and not one a page. What it finds is on the banner over every
-     * page (lib/ui/update_banner.dart); it installs by itself only where automatic updates are on and Android lets
+     * page (lib/ui/shell/update_banner.dart); it installs by itself only where automatic updates are on and Android lets
      * the app update with no prompt, as the look at opening does.
      */
     fun pageCheck(context: Context) {
@@ -223,6 +231,9 @@ object Updater {
     /** Writes down the release a check found, so it outlives the process. */
     private fun remember(context: Context, release: Release) {
         val json = JSONObject().put("version", release.version).put("code", release.code).put("sha256", release.sha256).put("bytes", release.bytes).put("url", release.url)
+        release.chunks?.let {
+            json.put("chunks", JSONObject().put("url", it.url).put("bytes", it.bytes).put("sha256", it.sha256))
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(FOUND, json.toString()).apply()
     }
 
@@ -242,13 +253,13 @@ object Updater {
         if (isDebuggable(app)) return
         val release = runCatching {
             val o = JSONObject(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(FOUND, null) ?: return)
-            Release(o.getString("version"), o.getLong("code"), o.getString("sha256"), o.getLong("bytes"), o.getString("url"))
+            Release(o.getString("version"), o.getLong("code"), o.getString("sha256"), o.getLong("bytes"), o.getString("url"), chunks = parseChunks(o.optJSONObject("chunks")))
         }.getOrNull() ?: return
         if (release.code <= currentCode(app)) { forget(app); return }
         val whole = whole(app, release)
         set(State(phase = if (whole) "ready" else "available", available = release))
         // Not all of it is here yet: fetched again by itself where automatic updates are on, so the banner has only
-        // Relaunch now to say (Matt, 2026-12-01: "download the update automatically so the banner just says relaunch now").
+        // Relaunch now to say.
         if (!whole && auto(app)) check(app, install = true, silentOnly = true)
     }
 
@@ -324,11 +335,34 @@ object Updater {
             val sha = json.getString("sha256").lowercase()
             if (!Regex("^[0-9a-f]{64}$").matches(sha)) throw IllegalStateException("apk.json has a bad hash.")
             val min = json.optString("minVersion", "").takeIf { VERSION_FORM.matches(it) }
-            return Release(json.getString("version"), json.getLong("versionCode"), sha, json.getLong("bytes"), url, min)
+            val chunks = parseChunks(json.optJSONObject("chunks"))
+            return Release(json.getString("version"), json.getLong("versionCode"), sha, json.getLong("bytes"), url, min, chunks)
         } finally {
             conn.disconnect()
         }
     }
+
+    /** Parses an optional `chunks` entry from apk.json; malformed or cross-origin entries are ignored so full downloads still work. */
+    private fun parseChunks(obj: JSONObject?): UpdateChunks.ChunkMapRef? {
+        if (obj == null) return null
+        val url = obj.optString("url", "")
+        val bytes = obj.optLong("bytes", -1L)
+        val sha = obj.optString("sha256", "").lowercase()
+        if (url.isEmpty() || bytes < UpdateChunks.HEADER_BYTES.toLong() || bytes > UpdateChunks.MAX_MAP_BYTES.toLong()) return null
+        if (!Regex("^[0-9a-f]{64}$").matches(sha)) return null
+        val okUrl = if (url.startsWith("https://")) {
+            runCatching {
+                val base = URL(BASE)
+                val resolved = URL(url)
+                resolved.protocol == base.protocol && resolved.host == base.host && resolved.port == base.port
+            }.getOrDefault(false)
+        } else {
+            !url.startsWith("/") && !url.contains("..") && Regex("^[A-Za-z0-9._/-]+$").matches(url)
+        }
+        return if (okUrl) UpdateChunks.ChunkMapRef(url, bytes, sha) else null
+    }
+
+    private fun resolveUrl(pathOrUrl: String): String = if (pathOrUrl.startsWith("https://")) pathOrUrl else "$BASE/$pathOrUrl"
 
     /** Where a release's APK is kept: the app's cache, named by its version code. */
     private fun apkFile(context: Context, release: Release) =
@@ -340,6 +374,7 @@ object Updater {
      */
     private fun downloadAndInstall(context: Context, release: Release, silentOnly: Boolean) {
         val file = apkFile(context, release)
+        file.parentFile?.let(::clearPartialApks)
         if (!(file.exists() && file.length() == release.bytes && sha256(file) == release.sha256)) {
             // The right size and the wrong hash is not the release: it goes, so it is never taken for a download that is ready.
             if (file.exists() && file.length() == release.bytes) file.delete()
@@ -359,10 +394,57 @@ object Updater {
     }
 
     private fun download(context: Context, release: Release, file: File) {
-        // One release kept at a time: older downloads go.
-        file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
-        val url = if (release.url.startsWith("https://")) release.url else "$BASE/${release.url}"
         val part = File(file.path + ".part")
+        val url = resolveUrl(release.url)
+
+        // Collect reusable base APKs (installed base APK first, then any cached prior APKs) before pruning old files.
+        val bases = ArrayList<File>()
+        runCatching { context.applicationInfo.sourceDir }
+            .getOrNull()
+            ?.let(::File)
+            ?.takeIf { it.isFile && it.canRead() && it.length() > 0L }
+            ?.let { bases.add(it) }
+        val cached = file.parentFile?.listFiles()
+            ?.filter { it.isFile && it != file && !it.name.endsWith(".part") && it.length() > 0L }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+            .take(2)
+        bases.addAll(cached)
+
+        val chunks = release.chunks
+        if (chunks != null && bases.isNotEmpty()) {
+            var lastShown = -1
+            val outcome = UpdateChunks.downloadIncremental(
+                artifactUrl = url,
+                expectedBytes = release.bytes,
+                expectedSha256 = release.sha256,
+                chunkMapUrl = resolveUrl(chunks.url),
+                chunkMapBytes = chunks.bytes,
+                chunkMapSha256 = chunks.sha256,
+                baseFiles = bases,
+                outFile = part,
+                openConnection = ::open,
+                onProgress = { got ->
+                    val pct = (got * 100 / release.bytes).toInt()
+                    if (pct != lastShown) {
+                        lastShown = pct
+                        set(State(phase = "downloading", available = release, progress = got.toDouble() / release.bytes))
+                    }
+                },
+            )
+            if (outcome.usedIncremental) {
+                try {
+                    if (file.exists()) file.delete()
+                    if (!part.renameTo(file)) throw IllegalStateException("Could not keep the download.")
+                    file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
+                    return
+                } finally {
+                    part.delete()
+                }
+            }
+            part.delete()
+        }
+
         val digest = MessageDigest.getInstance("SHA-256")
         val conn = open(url)
         try {
@@ -389,7 +471,10 @@ object Updater {
             }
             if (got != release.bytes) throw IllegalStateException("The download stopped short.")
             if (digest.digest().toHex() != release.sha256) throw IllegalStateException("The download does not match the release's hash.")
+            if (file.exists()) file.delete()
             if (!part.renameTo(file)) throw IllegalStateException("Could not keep the download.")
+            // One release kept at a time: older cached downloads go only once the new one is verified.
+            file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
         } finally {
             conn.disconnect()
             part.delete()
@@ -481,6 +566,14 @@ object Updater {
     }
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+}
+
+// Downloads run on one executor. Leftover partials belong to interrupted attempts,
+// and native staging needs to create the current build's partial exclusively.
+internal fun clearPartialApks(directory: File) {
+    directory.listFiles()?.forEach { file ->
+        if (file.name.endsWith(".apk.part") && file.isFile) file.delete()
+    }
 }
 
 /** Where Android's installer reports on a session [Updater] committed. */

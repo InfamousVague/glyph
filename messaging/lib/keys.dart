@@ -8,12 +8,11 @@ import 'package:flutter/widgets.dart';
 import 'app_state.dart';
 import 'desktop/mini_window.dart' show CallMini;
 import 'sms.dart' show Sms;
-import 'ui/markdown_field.dart';
+import 'ui/chat/markdown_field.dart';
 
-/// The app's keyboard commands and push to talk (Matt, 2026-11-20: "add push to talk and full keyboard commands with a
-/// keyboard shortcuts setting in settings"): what each does, the keys it is on unless changed, and the keys the person
-/// chose, kept with the app's choices ('keys'). Settings › Keyboard shortcuts lists and changes them
-/// (lib/ui/settings_panes.dart); the frame listens for them (lib/ui/shell.dart).
+/// The app's keyboard commands and push to talk: what each does, the keys it is on unless changed, and the keys the
+/// person chose, kept with the app's choices ('keys'). Settings › Keyboard shortcuts lists and changes them
+/// (lib/ui/settings/settings_panes.dart); the frame listens for them (lib/ui/shell/shell.dart).
 ///
 /// They are heard while the app is in front, on a computer and on a phone or tablet with a keyboard. A command with
 /// Cmd (Ctrl on Windows and a phone), Ctrl or Alt in it works while typing; one on a key alone (push to talk's ` and
@@ -37,13 +36,13 @@ enum KeyCommand {
   closePage('Close the page', 'The conversation or page open beside the list', group: 'Go to'),
   toggleSidebar('Show or hide the list', 'Beside a conversation, on a wide window', group: 'Go to'),
   shortcuts('Keyboard shortcuts', 'This list', group: 'Go to'),
-  // The title strip's arrows (Matt, 2026-12-02; lib/ui/nav_history.dart).
+  // The title strip's arrows (lib/ui/shell/nav_history.dart).
   back('Back', 'To where you were before', group: 'Go to'),
   forward('Forward', 'To where you came back from', group: 'Go to'),
   // GMFB-41 (from the Uplink gap review: "Customization: ... keybinds"): moving between conversations and formatting
   // what is written.
-  // The command palette since 2026-12-11 (lib/ui/command_palette.dart; Matt: "I think adding the command pallete is
-  // good either way"): it was Jump to a conversation, the quick switcher, and is kept under its old name, so the keys
+  // The command palette since 2026-12-11 (lib/ui/command_palette/command_palette.dart): it was Jump to a
+  // conversation, the quick switcher, and is kept under its old name, so the keys
   // someone chose for it are still its keys.
   quickSwitch('Command palette', 'Go to a conversation, a circle or a page by name, or run a command', group: 'Conversations'),
   nextChat('Next conversation', 'The one below in the list', group: 'Conversations'),
@@ -223,7 +222,7 @@ class Keys extends ChangeNotifier {
     KeyCommand.quote: KeyBinding(LogicalKeyboardKey.keyB, primary: true, shift: true),
   };
 
-  /// The formatting each of the Writing commands puts round the words chosen (lib/message_format.dart). Quote is not
+  /// The formatting each of the Writing commands puts round the words chosen (lib/chat/message_format.dart). Quote is not
   /// here: it goes before each line ([format]).
   static const markers = {KeyCommand.bold: '**', KeyCommand.italic: '*', KeyCommand.code: '`', KeyCommand.strike: '~~', KeyCommand.spoiler: '||'};
 
@@ -260,7 +259,7 @@ class Keys extends ChangeNotifier {
 
   /// What [b] already is to every text field or to the computer itself, where it is something a command must not take:
   /// copy, paste and the like, and quitting. Null where it is free. Settings will not put a command on these
-  /// (lib/ui/settings_shortcuts.dart).
+  /// (lib/ui/settings/settings_shortcuts.dart).
   static String? reservedFor(KeyBinding b) {
     if (!b.primary || b.alt || b.control) return null;
     final k = b.key;
@@ -313,7 +312,7 @@ class Keys extends ChangeNotifier {
   /// Whether [c] is a command of something this device has: not the calls' where there are no calls (a browser, for
   /// now: Sms.callsHere), nor Plugins where there are none (a browser, which has nowhere to keep a plugin). One
   /// that isn't is on no key ([commandFor]), and in neither Settings' list of shortcuts nor the command palette
-  /// (lib/ui/settings_shortcuts.dart, lib/ui/command_palette.dart). Everywhere else, every one is.
+  /// (lib/ui/settings/settings_shortcuts.dart, lib/ui/command_palette/command_palette.dart). Everywhere else, every one is.
   static bool offered(KeyCommand c) => c == KeyCommand.miniWindow ? CallMini.here : c.group == 'Calls' ? Sms.callsHere : c == KeyCommand.plugins ? !Sms.browser : true;
 
   /// The command [e] is, given whether the cursor is in a text field ([typing]): one on a key alone is not taken

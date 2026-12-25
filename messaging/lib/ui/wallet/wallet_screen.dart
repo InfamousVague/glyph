@@ -1,5 +1,4 @@
-/// The Wallet plugin's own page: connecting a wallet, what is connected, and letting go of it (Matt, 2026-11-28: "a
-/// plugin to enable a crypto wallet in app through wallet connect or metamask or something"). What a connection is and
+/// The Wallet plugin's own page: connecting a wallet, what is connected, and letting go of it. What a connection is and
 /// where it is kept is lib/wallet/wallet.dart; here it is drawn.
 ///
 /// Connecting shows the pairing's address three ways: as a QR code (a wallet on another device scans it: how a
@@ -7,32 +6,27 @@
 /// phone, by the name of a wallet that opens such a link itself. The page waits; the wallet's approval turns it into
 /// the connected page by itself.
 ///
-/// With an account on this device, the page is first the built-in wallet's (lib/wallet/own_wallet.dart; Matt,
-/// 2026-12-08: "we need a way to generate a wallet from our account so we don't have to use an external account"): its
+/// With an account on this device, the page is first the built-in wallet's (lib/wallet/own_wallet.dart): its
 /// address on its chain (OwnChain: Monad's testnet for now), as text and as a QR code, what it holds of MON and Stardust, how to put MON in it, and connecting
 /// another wallet instead.
 ///
-/// Stardust is shown with a way to the chain's explorer (Matt, 2026-12-10: "Show stardust in wallet setting page with
-/// link to block explorer"): the Uplink wallet's Stardust row opens its Stardust there, and with another wallet
-/// connected the page still shows the Stardust of the wallet linked to the account, with the explorer's rows
+/// Stardust is shown with a way to the chain's explorer: the Uplink wallet's Stardust row opens its Stardust there,
+/// and with another wallet connected the page still shows the Stardust of the wallet linked to the account, with the
+/// explorer's rows
 /// (lib/ui/wallet/stardust_links.dart). Off an iPhone, as the explorer's rows always were.
 library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../desktop/ui/qr.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../me/me.dart' show Me;
@@ -41,22 +35,24 @@ import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart' show StardustV2;
 import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
+import '../common/common.dart';
 import 'coin_icon.dart';
 import 'stardust_links.dart';
 import 'stardust_move.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection;
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../settings.dart' show settingsWaiting;
+import '../settings/settings.dart' show settingsWaiting;
 
 /// Copies [text] and says [said].
-void walletCopy(BuildContext context, String text, String said) {
-  unawaited(Clipboard.setData(ClipboardData(text: text)));
-  toast(context, said);
-}
+Future<void> walletCopy(BuildContext context, String text, String said) => copyWithFeedback(context, text, said);
 
 /// What [c] receives and what an exchange calls it: the wallet's page and the wallet page's Deposit say it alike.
 String walletReceiveWords(WalletChain c) => 'MON, and USDC on Monad. From an exchange, withdraw to your address on the network called Monad. If it isn\'t offered there, the exchange can\'t send to Monad.'.t;
+
+/// Distinguish an unlinked account from a network without the token.
+String ownStardustUnavailableWords({required bool needsLink, required String network}) => needsLink
+    ? 'No wallet is linked to your account yet.'.t
+    : 'Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': network});
 
 /// How MON gets into the Uplink wallet: the testnet's faucet where it is on Monad's testnet ([test]), else an exchange.
 String ownFundWords({required bool test}) => test
@@ -67,13 +63,15 @@ String ownFundWords({required bool test}) => test
 /// to the front (the person was away in their wallet, approving).
 mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBindingObserver {
   Wallet get wallet;
+  late Wallet _attended;
 
   void walletChanged() {
     if (mounted) setState(() {});
   }
 
   void attendWallet() {
-    wallet.hold();
+    _attended = wallet;
+    _attended.hold();
     wallet.addListener(walletChanged);
     WidgetsBinding.instance.addObserver(this);
     unawaited(wallet.wake());
@@ -81,8 +79,16 @@ mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBi
 
   void leaveWallet() {
     WidgetsBinding.instance.removeObserver(this);
-    wallet.removeListener(walletChanged);
-    wallet.release();
+    _attended.removeListener(walletChanged);
+    _attended.release();
+  }
+
+  @override
+  void didUpdateWidget(T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(wallet, _attended)) return;
+    leaveWallet();
+    attendWallet();
   }
 
   @override
@@ -91,10 +97,47 @@ mixin WalletAttending<T extends StatefulWidget> on State<T> implements WidgetsBi
   }
 }
 
+/// Keep one read per asset. Refreshing or selecting another address replaces
+/// the entry, so a previous request cannot publish into the current view.
+mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
+  final _balances = <String, _BalanceRead>{};
+
+  void clearBalances() => _balances.clear();
+
+  ({bool read, BigInt? held}) balanceFor(WalletAsset asset) {
+    if (!wallet.loaded) return (read: false, held: null);
+    final address = wallet.addressOn(asset.chain);
+    final cached = _balances[asset.id];
+    if (cached != null && identical(cached.wallet, wallet) && cached.address == address) return cached.result;
+    final entry = _balances[asset.id] = _BalanceRead(wallet, address);
+    unawaited(_readBalance(asset, entry));
+    return entry.result;
+  }
+
+  Future<void> _readBalance(WalletAsset asset, _BalanceRead entry) async {
+    BigInt? value;
+    try {
+      value = await wallet.balance(asset.chain, asset: asset.native ? null : asset);
+    } catch (_) {
+      // Display the same unavailable state as a null result.
+    }
+    if (mounted && identical(_balances[asset.id], entry)) {
+      setState(() => entry.result = (read: true, held: value));
+    }
+  }
+}
+
+class _BalanceRead {
+  _BalanceRead(this.wallet, this.address);
+  final Wallet wallet;
+  final String? address;
+  ({bool read, BigInt? held}) result = (read: false, held: null);
+}
+
 class WalletScreen extends StatefulWidget implements UsagePage {
   const WalletScreen({super.key, this.wallet, this.pane = false, this.open});
 
-  /// Drawn inside Settings › Wallet's pane (Matt, 2026-12-08: "also add a wallet settings page to connect wallets"):
+  /// Drawn inside Settings › Wallet's pane:
   /// the same rows, with no page of its own around them.
   final bool pane;
 
@@ -112,7 +155,7 @@ class WalletScreen extends StatefulWidget implements UsagePage {
   State<WalletScreen> createState() => _WalletScreenState();
 }
 
-class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver, WalletAttending<WalletScreen> {
+class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver, WalletAttending<WalletScreen>, WalletBalances<WalletScreen> {
   @override
   Wallet get wallet => widget.wallet ?? Wallet.instance;
 
@@ -134,32 +177,15 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     super.dispose();
   }
 
-  /// What the built-in wallet holds, by asset id, once read; and which address that was read for.
-  final Map<String, BigInt?> _holds = {};
-  String? _readFor;
-
-  void _readOwn(String address) {
-    if (_readFor == address) return;
-    _readFor = address;
-    _holds.clear();
-    for (final a in WalletAsset.builtIn) {
-      unawaited(wallet.balance(a.chain, asset: a.native ? null : a).then((b) {
-        if (mounted && _readFor == address) setState(() => _holds[a.id] = b);
-      }));
-    }
-  }
-
   void _readAgain() {
-    final a = _readFor;
-    if (a == null) return;
-    setState(() => _readFor = null);
-    _readOwn(a);
+    if (mounted) setState(clearBalances);
   }
 
   Widget _held(Tokens t, WalletAsset a) {
-    final h = _holds[a.id];
+    final balance = balanceFor(a);
+    final h = balance.held;
     final style = pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'));
-    if (!_holds.containsKey(a.id)) return BonedText('0.2500 ${a.symbol}', label: null, style: style);
+    if (!balance.read) return BonedText('0.2500 ${a.symbol}', label: null, style: style);
     if (h == null) return Text('Couldn\'t read'.t, style: style);
     return Text('${coinsAbout(h, places: a.places, most: 4)} ${a.symbol}', key: ValueKey('wallet-own-held-${a.id}'), style: style);
   }
@@ -167,13 +193,12 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
   void _go(String url) => unawaited((widget.open ?? Sms.instance.openLink)(url));
 
   /// [value] with the mark of a page that opens in the browser after it.
-  Widget _toExplorer(Tokens t, Widget value) => Row(mainAxisSize: MainAxisSize.min, children: [value, SizedBox(width: t.space(2)), AppIcon(Lucide.externalLink, size: 16, color: t.color('app-ink-3'))]);
+  Widget _toExplorer(Tokens t, Widget value) => Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: value), SizedBox(width: t.space(2)), AppIcon(Lucide.externalLink, size: 16, color: t.color('app-ink-3'))]);
 
   /// The built-in wallet's page: its address, what it holds, how to fund it, and another wallet instead.
   List<Widget> _own(Tokens t) {
     final own = wallet.own!;
     final address = own.address;
-    _readOwn(address);
     final mono = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), mono: true);
     final other = wallet.session;
     final stardust = WalletAsset.stardust;
@@ -186,8 +211,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     // Stardust v2's, as the relay says this wallet holds it; the explorer only where this is the wallet linked.
     final v2Here = v2?.linkedTo(address) ?? false, v2Page = v2Here ? explorer : null;
     // Another wallet linked to the account (a WalletConnect one): the account's Stardust is that wallet's, shown on its
-    // page and the Stardust page, and none of it on this one (Matt, 2026-12-10: "once that wallet is linked the built
-    // in wallet shouldn't show balances").
+    // page and the Stardust page, and none of it on this one.
     final linkedElsewhere = v2?.wallet != null && !v2Here;
     final v2Held = Text(v2Here ? '${v2!.balance} SDUST' : '—', key: const ValueKey('wallet-own-held-stardust-v2'), style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2')));
     return [
@@ -213,16 +237,15 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
           // There is nothing to withdraw or deposit: it is in the wallet already.
           if (linkedElsewhere)
             const SizedBox.shrink()
-          else if (v2 != null)
+          else if (v2Here)
             SettingRow(
               key: const ValueKey('wallet-own-stardust'),
               icon: const StardustIcon(),
               label: 'Stardust',
-              hint: v2Here ? null : const Tr('Another wallet is linked to your account, so Stardust can\'t be spent from here.'),
               value: v2Page == null ? v2Held : _toExplorer(t, v2Held),
               onPress: v2Page == null ? null : () => _go(v2Page),
             )
-          else if (stardust != null) ...[
+          else if (v2 == null && stardust != null) ...[
             SettingRow(
               key: const ValueKey('wallet-own-stardust'),
               icon: const StardustIcon(),
@@ -249,7 +272,13 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
               ),
             ],
           ] else
-            SettingRow(key: const ValueKey('wallet-own-stardust'), icon: const StardustIcon(), label: 'Stardust', hint: Text('Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': chain.name})), value: Text('—', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+            SettingRow(
+              key: const ValueKey('wallet-own-stardust'),
+              icon: const StardustIcon(),
+              label: 'Stardust',
+              hint: Text(ownStardustUnavailableWords(needsLink: v2 != null, network: chain.name)),
+              value: v2Held,
+            ),
         ],
       ),
       // Stardust put aside for posts in paid circles, and taking it back (lib/ui/circles/circle_paid.dart).
@@ -348,7 +377,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     return c == null ? null : wallet.addressOn(c);
   }
 
-  /// How to receive (Matt, 2026-11-28: "clear distinctions about how to deposit each so we dont get confused"): what
+  /// How to receive: what
   /// the address receives and what an exchange calls the network, and under it that only Monad's coins arrive.
   List<Widget> _receiving(Tokens t) {
     final chains = wallet.chains;
@@ -475,13 +504,27 @@ class WalletSettingsRow extends StatefulWidget implements PaneRow {
 }
 
 class _WalletSettingsRowState extends State<WalletSettingsRow> {
-  Wallet get _wallet => widget.wallet ?? Wallet.instance;
+  late Wallet _wallet;
 
   @override
   void initState() {
     super.initState();
+    _listen(widget.wallet ?? Wallet.instance);
+  }
+
+  void _listen(Wallet wallet) {
+    _wallet = wallet;
     _wallet.addListener(_changed);
     unawaited(_wallet.load());
+  }
+
+  @override
+  void didUpdateWidget(WalletSettingsRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.wallet ?? Wallet.instance;
+    if (identical(_wallet, next)) return;
+    _wallet.removeListener(_changed);
+    _listen(next);
   }
 
   @override

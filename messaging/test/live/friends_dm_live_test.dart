@@ -14,9 +14,9 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/games/game_activity.dart';
 import 'package:ghost_messaging/me/me.dart' show MeError;
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/packet.dart';
-import 'package:ghost_messaging/typing.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:ghost_messaging/chat/typing.dart';
 
 import 'friends_live_kit.dart';
 import 'live_kit.dart';

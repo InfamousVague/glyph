@@ -1,37 +1,31 @@
-/// The Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page with a
-/// marketplace like look how ghostmd has"): Ghost.md's Market (its lib/market/market_screen.dart) for Uplink's
+/// The Plugins page: Ghost.md's Market (its lib/market/market_screen.dart) for Uplink's
 /// plugins. A band in colour with the plugins' tiles on it, a search, a chip for each shelf, a few
 /// featured plugins, and then every plugin on a card: those added, and those to discover. A plugin's own page says
 /// what it does, what it reads and keeps, has Add or Remove, and once it is added its settings.
 ///
-/// It is the Marketplace's Discover, Added and In development since plugins left Settings (lib/ui/market/; Matt,
-/// 2026-11-20: "Move plugins out of settings into a marketplace button on the navigation rail with a marketplace
-/// icon"), a screen of its own: on a phone a plugin's page opens over it, and with room (a Fold open, a computer's
+/// It is the Marketplace's Discover, Added and In development since plugins left Settings (lib/ui/market/), a screen
+/// of its own: on a phone a plugin's page opens over it, and with room (a Fold open, a computer's
 /// window) it stands beside the shelves, whose cards go two to four across. Beside the app's own plugins it lists
 /// those from other developers: the store packs on this device (those that don't run too, with why), the plugins in
 /// development while developer mode is on, and the listings the Marketplace has checked (lib/market/market_state.dart).
 /// Adding a built-in is the registry's switch; adding a listing asks first (lib/ui/market/market_flows.dart).
 library;
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
-import '../split_handle.dart';
+import '../shell/split_handle.dart';
 import 'dart:async';
 import '../../platform_info.dart';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
-import '../../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../../art/lucide.g.dart';
-import '../../art/plugin_icon.dart';
+import '../../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_icons.dart' show settingsOutline;
-import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
 import '../../plugins/pack/pack.dart' show DevPack, InstalledPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;
@@ -43,12 +37,12 @@ import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
-import '../inbox_ui.dart' show turnOffNetwork;
+import '../inbox/inbox_ui.dart' show turnOffNetwork;
 import '../market/dev_plugins.dart' show DevPluginScreen, devPackCounts;
 import '../market/market_flows.dart';
-import '../settings.dart' show SettingsSeek, settingsMatch;
+import '../settings/settings.dart' show SettingsSeek, settingsMatcher;
 import 'market_parts.dart';
 import 'plugin_cards.dart';
 import 'plugin_detail.dart';
@@ -57,7 +51,8 @@ import 'plugins_band.dart';
 import 'spotlight.dart';
 import '../../store_build.dart';
 import '../../l10n/words.dart';
-import '../shell.dart' show AppShell;
+import '../motion/motion.dart';
+import '../shell/shell.dart' show AppShell;
 
 /// The plugins featured at the head of the page, in this order, those the app has. The App Store build has no texts
 /// for Codes and Spam to read (lib/store_build.dart), so it features what calls and circles have.
@@ -278,9 +273,8 @@ class _PluginsPageState extends State<PluginsPage> {
     switchPlugin(context, _registry, p, false);
   }
 
-  /// A card held, or pressed with a mouse's other button (Matt, 2026-11-29: "add right click and press and hold
-  /// context menus everywhere it makes sense"): its page, Add or Remove as its page has them, and Report for one from
-  /// the Marketplace.
+  /// A card held, or pressed with a mouse's other button: its page, Add or Remove as its page has them, and Report
+  /// for one from the Marketplace.
   void _cardMenu(GhostPlugin p) {
     final on = _isOn(p, AppStore(AppState.of(context)));
     final add = _addOf(p);
@@ -412,7 +406,7 @@ class _PluginsPageState extends State<PluginsPage> {
           );
           if (open == null) return shelves;
           final bevel = isBevelChrome(t);
-          // As made, or as dragged (lib/ui/split_handle.dart): from 300 to what leaves the shelves 360.
+          // As made, or as dragged (lib/ui/shell/split_handle.dart): from 300 to what leaves the shelves 360.
           _paneWidth ??= PaneWidth.of(AppState.of(context), 'plugins');
           double fit(double w) => w.clamp(300.0, (box.maxWidth - 360).clamp(300.0, double.infinity));
           final paneW = fit(_paneWidth ?? math.min(440.0, box.maxWidth * 0.42));
@@ -509,7 +503,8 @@ class _PluginsPageState extends State<PluginsPage> {
           _dev => p.source == PluginSource.dev,
           final name => p.shelf.name == name,
         };
-    final found = [for (final p in every) if (chosen(p) && (query.isEmpty || pluginMatches(p, query))) p];
+    final matches = query.isEmpty ? null : pluginMatcher(query);
+    final found = [for (final p in every) if (chosen(p) && (matches == null || matches(p))) p];
     return (every: every, found: found, shelf: shelf, fromDevelopers: fromDevelopers, inDevelopment: inDevelopment, circled: circled);
   }
 
@@ -806,14 +801,14 @@ class _PluginsPageState extends State<PluginsPage> {
   /// left alone on a second row); with room, wrapped, where they fit on one line.
   Widget _chips(Tokens t, List<Widget> chips, {required bool wide}) {
     final gap = t.space(2);
-    if (wide) return Wrap(key: const ValueKey('plugins-chips'), spacing: gap, runSpacing: gap, children: chips);
-    return SingleChildScrollView(
+    if (wide) return TravelScope(axis: Axis.horizontal, child: Wrap(key: const ValueKey('plugins-chips'), spacing: gap, runSpacing: gap, children: chips));
+    return TravelScope(axis: Axis.horizontal, child: SingleChildScrollView(
       key: const ValueKey('plugins-chips'),
       scrollDirection: Axis.horizontal,
       // Past the page's gutter as it scrolls, to the screen's edge.
       clipBehavior: Clip.none,
       child: Row(children: [for (var i = 0; i < chips.length; i++) ...[if (i > 0) SizedBox(width: gap), chips[i]]]),
-    );
+    ));
   }
 
   /// Why a plugin in development isn't running, in a few words for its row: its problems, or what holds it back.
@@ -855,7 +850,7 @@ class _CatalogFilter extends StatelessWidget {
             child: Container(
               constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 34 : 44),
               padding: const EdgeInsets.symmetric(horizontal: 9),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: state.hovered || state.pressed ? t.color('app-paper-2') : null),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: state.pressed ? t.color('app-paper-2') : null),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(child: Text(categories[value] ?? categories[null]!, style: pageText(t, 14, weight: 'medium'))),
                 const SizedBox(width: 6),
@@ -897,7 +892,19 @@ void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, 
 
 /// Whether [plugin] answers [query]: its name, its lines, its shelf, what it adds, who made it and its tags by the
 /// names they are shown by. The Marketplace's own search reads the same.
-bool pluginMatches(GhostPlugin plugin, String query) => settingsMatch(query, pluginSearchText(plugin));
+bool pluginMatches(GhostPlugin plugin, String query) => pluginMatcher(query)(plugin);
+
+/// [pluginMatches] of one [query] against many plugins: the query is split into its words once.
+bool Function(GhostPlugin plugin) pluginMatcher(String query) {
+  pluginQueriesSplit++;
+  final matches = settingsMatcher(query);
+  return (plugin) => matches(pluginSearchText(plugin));
+}
+
+/// How many times a plugin search's query has been split into its words, counted in a test
+/// (test/ui/workspace/perf_audit6_workspace_test.dart).
+@visibleForTesting
+int pluginQueriesSplit = 0;
 
 String pluginSearchText(GhostPlugin plugin) => [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' ');
 
@@ -998,11 +1005,18 @@ Future<void> _reload(BuildContext context, String packId) async {
 /// A pack's help: an https address opened in the browser, an email address copied (the app opens no mail of its own).
 Future<void> _help(BuildContext context, String support) async {
   if (support.contains('@') && !support.contains('://')) {
-    await Clipboard.setData(ClipboardData(text: support));
-    if (context.mounted) toast(context, 'Address copied');
-    return;
+    return copyWithFeedback(context, support, 'Address copied');
   }
-  if (packAddressIssue(support) == null) await Sms.instance.openLink(support);
+  if (packAddressIssue(support) != null) return;
+  try {
+    if (await Sms.instance.openLink(support)) return;
+  } catch (_) {
+    // A platform without a browser can reject the call or return false.
+  }
+  if (!context.mounted) return;
+  showChoices(context, title: support, choices: [
+    Choice('Copy its address', Lucide.copy, () => unawaited(copyWithFeedback(context, support, 'Address copied'))),
+  ]);
 }
 
 /// Plugins' band at the head of its page, the way to Discover: the band, short, with a few of the plugins' tiles on it
@@ -1038,7 +1052,7 @@ class PluginsEntry extends StatelessWidget {
           scale: !t.graphite && state.pressed && !isBevelChrome(t) ? 0.985 : 1,
           child: DecoratedBox(
             position: DecorationPosition.foreground,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : state.hovered ? Border.all(color: t.color('app-ink-3')) : null),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : null),
             child: ExcludeSemantics(child: PluginsBand(plugins: [...featured, ...all.where((p) => !featured.contains(p))], added: added, line: pluginsLine(), wide: false, compact: true)),
           ),
         ),

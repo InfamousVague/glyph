@@ -3,11 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
-import 'forward_secrecy.dart' show FsStore;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import 'hub_carrier.dart';
 import 'p2p/p2p.dart';
-import 'packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../site.dart';
 import 'switchboard.dart';
 
@@ -220,9 +220,9 @@ class _Book {
   }
 }
 
-/// The ledger (docs/OPEN_NETWORK.md, section 3; Matt, 2026-11-22: "p2p as a secondary back up that validates everything
-/// our relay says"): for each friend, what was **sent** them (the envelope's name, when, the route, what the route
-/// said: passed or kept, whether it was answered) and what was **got** from them (name, when, the route), for
+/// The ledger (docs/OPEN_NETWORK.md, section 3): for each friend, what was **sent** them (the envelope's name, when,
+/// the route, what the route said: passed or kept, whether it was answered) and what was **got** from them (name,
+/// when, the route), for
 /// [keepFor] and at most [most] of each. The switchboard tells it ([SendLog]); [LedgerCheck] compares it with a
 /// friend's device over a direct link.
 ///
@@ -388,7 +388,8 @@ class Ledger extends ChangeNotifier implements SendLog {
   }
 
   /// A message put down as missing came after all: counted for its relay's day as made up (and as lost to a restart
-  /// where it was), and where what was put down is a wrong, put down against that relay now.
+  /// where it was), and where what was put down is a wrong, put down against that relay now. Told of, as whatever else
+  /// changes what was found of a relay ([relays]).
   void _cameStraight(String account, LedgerMissing m) {
     if (m.relay.isEmpty || _wiped || _gone) return;
     final r = _relays[m.relay] ??= RelayRecord(m.relay);
@@ -408,6 +409,7 @@ class Ledger extends ChangeNotifier implements SendLog {
     }
     _relayDirty = true;
     _saveSoon();
+    notifyListeners();
   }
 
   @override
@@ -449,11 +451,11 @@ class Ledger extends ChangeNotifier implements SendLog {
     _changed(account);
   }
 
-  /// [account]'s book changed: it is written soon, and whoever listens is told.
+  /// [account]'s book changed: it is written soon. Nobody is told: what listens draws what was found of the relays
+  /// ([relays]), which a message listed, answered or matched does not change.
   void _changed(String account) {
     _dirty.add(account);
     _saveSoon();
-    if (!_gone) notifyListeners();
   }
 
   // --- what the comparing asks -------------------------------------------------------------------------------------

@@ -86,9 +86,8 @@ String? tidyRelayAddress(String typed) {
   return Uri(scheme: scheme, host: u.host.toLowerCase(), port: u.hasPort ? u.port : null, path: path).toString();
 }
 
-/// Where a relay says it is (relay/lib/place.dart: its keeper's `GHOST_PLACE` and `GHOST_PLACE_AT`, said in its hello as
-/// `"place"`), for the relay map to draw a relay added by hand (Matt, 2026-12-07: "Add our custom relays to the relay
-/// map but show them up as a different icon than a dot").
+/// Where a relay says it is (services/relay/lib/place.dart: its keeper's `GHOST_PLACE` and `GHOST_PLACE_AT`, said in its hello as
+/// `"place"`), for the relay map to draw a relay added by hand.
 @immutable
 class RelayPlace {
   const RelayPlace({required this.city, required this.lat, required this.lon});
@@ -123,7 +122,7 @@ class RelayCheck {
   /// relays); null from a relay from before.
   final HubRelay? relay;
 
-  /// Whether it said it runs in someone's app (relay/lib/hub.dart `hosted`; lib/relay_host), and whether it asks for a
+  /// Whether it said it runs in someone's app (services/relay/lib/hub.dart `hosted`; lib/relay_host), and whether it asks for a
   /// pass phrase (`pass`): said to the person before they move there, and the phrase asked for.
   final bool hosted, asksPass;
 
@@ -142,13 +141,13 @@ class RelayCheck {
 Duration checkRelayWithin = const Duration(seconds: 8);
 
 /// Asks [url] (already tidied) whether an Uplink relay's hub is there: it connects and waits for the hub's
-/// greeting (`{"hello": <hex>}`, relay/lib/hub.dart), then closes without signing in. Nothing about this install is
+/// greeting (`{"hello": <hex>}`, services/relay/lib/hub.dart), then closes without signing in. Nothing about this install is
 /// sent. A server that answers something else, or nothing within [timeout], is not one. It is dialled with [connect]
 /// where one is given (a test's stand-in, or another way to a hub), and with [dialHub]'s WebSocket where not.
 ///
 /// [timeout], where none is given: [checkRelayWithin], or through Tor or the VPN as much longer as that way is given
 /// ([dialGiven]). A relay's onion reached cold through Tor takes 17 to 85 s, and was given up on at eight (found with
-/// the live suite, 2026-12-11; Matt: "start on … anything else you found").
+/// the live suite, 2026-12-11).
 Future<RelayCheck> checkRelay(String url, {Duration? timeout, HubDial? connect}) async {
   final started = DateTime.now();
   final within = timeout ?? dialGiven(url, checkRelayWithin);

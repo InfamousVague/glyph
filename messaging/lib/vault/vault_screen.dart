@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -8,17 +9,16 @@ import 'package:glacier/glacier.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../plugins/registry.dart';
-import '../ui/app_lock_ui.dart';
-import '../ui/common.dart';
+import '../ui/account/app_lock_ui.dart';
+import '../ui/common/common.dart' hide clock;
 import '../ui/plugins_page/market_parts.dart';
-import '../ui/safety_number_ui.dart';
+import '../ui/account/safety_number_ui.dart';
 import 'device_store.dart';
 import 'exchange.dart';
 import 'host.dart';
@@ -111,7 +111,7 @@ class _Panel extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: GradientBox(
       borderRadius: BorderRadius.circular(22),
       gradient: const LinearGradient(
         colors: [Color(0xff433697), Color(0xff261d59)],
@@ -207,7 +207,8 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   SecretKind _kind = SecretKind.login;
   Lifetime _life = Lifetime.day;
   Timer? _timer;
-  int _epoch = 0, _last = nowMs(), _updated = 0;
+  int _epoch = 0, _last = nowMs();
+  final _sinceRefresh = clock.stopwatch();
   late AppState _app;
 
   @override
@@ -217,6 +218,21 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(VaultScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // An open editor and any pending authentication belong to the
+    // original recipient and send callback.
+    if (oldWidget.chat != widget.chat ||
+        oldWidget.friend?.id != widget.friend?.id ||
+        oldWidget.friend?.key != widget.friend?.key ||
+        oldWidget.card != widget.card ||
+        !widget.grant()) {
+      _seal();
+    }
+  }
+
+  @override
+
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
@@ -236,7 +252,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       }
       if (remote != null &&
           !remote.once &&
-          now - _updated >= 10000 &&
+          _sinceRefresh.elapsed >= const Duration(seconds: 10) &&
           !_refresh) {
         unawaited(_read(host));
       }
@@ -442,10 +458,24 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
       );
       if (!mounted || !identical(host, _host) || !host.active) return;
       setState(() {
+        // A reveal applies only to the value the user chose. A refresh may
+        // replace it or leave a different item as the sole selection.
+        final previous = _remote?.items
+            .where((s) => s.id == _selected)
+            .firstOrNull;
+        final selected = data.items.length == 1
+            ? data.items.single
+            : data.items.where((s) => s.id == _selected).firstOrNull;
+        if (previous == null ||
+            previous.id != selected?.id ||
+            previous.value != selected?.value) {
+          _shown = false;
+        }
+        _selected = selected?.id;
         _remote = data;
-        _updated = nowMs();
-        if (data.items.length == 1) _selected = data.items.first.id;
-        if (!data.items.any((s) => s.id == _selected)) _selected = null;
+        _sinceRefresh
+          ..reset()
+          ..start();
       });
     } catch (_) {
       if (mounted && identical(host, _host)) {
@@ -725,7 +755,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     return SettingRowBox(
       child: Semantics(
         button: true,
-        child: GestureDetector(
+        child: HoverTarget(enabled: !_busy, child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _busy ? null : tap,
           child: Padding(
@@ -757,7 +787,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               ],
             ),
           ),
-        ),
+        )),
       ),
     );
   }

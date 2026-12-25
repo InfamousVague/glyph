@@ -1,9 +1,8 @@
-/// The plugins' places in a call (Matt, 2026-11-19: "what are some plugins we could add to integrate with circles? I'd
-/// like to have a "record call" plugin"): what a call's menu offers of theirs (Slots.callControls) and what they put
+/// The plugins' places in a call: what a call's menu offers of theirs (Slots.callControls) and what they put
 /// over the call's page (Slots.callBanner).
 ///
 /// In a circle's space a plugin a circle may hold is on as the circle says (CircleManifest.pluginOn), not as this
-/// device's switch (Matt, 2026-11-19: "Some plugins should be serverside / cirlce side as well").
+/// device's switch.
 library;
 
 import 'package:flutter/services.dart';
@@ -15,12 +14,13 @@ import '../../circles/circles.dart';
 import '../../plugins/pack/call_media.dart';
 import '../../plugins/plugin.dart';
 import '../../plugins/soundboard.dart';
-import '../spotify_panel.dart';
+import '../inbox/spotify_panel.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/record_call.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
-import '../common.dart';
+import '../../voice/watch_together.dart';
+import '../common/common.dart';
 
 /// One thing a plugin offers in a call's menu, as the call's page draws it.
 @immutable
@@ -56,6 +56,11 @@ abstract final class CallPlugins {
       ],
     );
   }
+
+  /// What the plugins have for a call goes by this, and the call says none of it: a plugin added or taken away,
+  /// something watched together (the line over the call), and what a pack may play in it. Whether each is on is this
+  /// device's choice (AppState, which [banners] has the page follow), or in a circle's space the circle's (Circles).
+  static Listenable get changes => Listenable.merge([PluginRegistry.instance, WatchTogether.instance, ?CallMediaRuntime.current]);
 
   /// Whether plugin `id` is on in [c] as its circle says, in the shape the registry asks for.
   static bool? Function(String id) _circleOn(VoiceChannel c) => (id) => Circles.instance.pluginOnIn(c, id);

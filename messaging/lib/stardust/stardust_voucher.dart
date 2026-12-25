@@ -1,7 +1,7 @@
 /// A withdrawal of Stardust as the relay hands it over, and what the app needs to put it on the chain
 /// (docs/stardust_token.md, "Withdraw" and "Deposit").
 ///
-/// **A voucher** is the relay's promise to the bridge (contracts/stardust/src/StardustBridgeV2.sol; v1's was
+/// **A voucher** is the relay's promise to the bridge (UplinkMessenger/contracts src/StardustBridgeV2.sol; v1's was
 /// StardustBridge.sol): "mint this many tokens to this address, once, before this time", signed by the bridge's signer
 /// as EIP-712 typed data, under the domain of the bridge it names: v1's version "1", v2's "2" ([StardustBridgeAt]). The relay
 /// takes the Stardust from the account's free bucket when it signs, so a voucher is already paid for; the app only
@@ -9,8 +9,8 @@
 /// names who receives.
 ///
 /// **The hashing is EIP-712's**, written out here rather than taken from a wallet, so the app can say who signed a
-/// voucher before a wallet is asked anything: test/stardust_voucher_test.dart holds it to the EIP's own "Mail" example
-/// and to the vector the relay's own encoder (uplink-relay, lib/eip712.dart) is held to.
+/// voucher before a wallet is asked anything: test/stardust/stardust_voucher_test.dart holds it to the EIP's own "Mail" example
+/// and to the vector the relay's own encoder (relay, services/relay/lib/eip712.dart) is held to.
 ///
 /// **The call data is the ABI's**: the selector (the first four bytes of the Keccak-256 of the function's signature),
 /// then each argument as 32-byte words. `claim`'s voucher is a tuple of fixed-size fields, so it sits inline; the
@@ -21,8 +21,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../account/account_crypto.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../wallet/chains.dart';
 import 'stardust_chain.dart';
 

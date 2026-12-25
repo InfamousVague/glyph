@@ -1,19 +1,19 @@
-/// A deal room's links (Matt, 2026-12-03: "a private deal room"): files of a Files space shared as a link anyone can
+/// A deal room's links: files of a Files space shared as a link anyone can
 /// open in a browser (satellite.im/d/), which can run out or be turned off, with a list of who opened what.
 ///
 /// - **The link** is `https://satellite.im/d/#<id>.<key>` (with `@<host>` for a relay other than satellite.im's). `<key>`, 32
-///   random bytes in base64url, is after the `#`, which a browser never sends: the relay (relay/lib/shares.dart) keeps
+///   random bytes in base64url, is after the `#`, which a browser never sends: the relay (services/relay/lib/shares.dart) keeps
 ///   what the link names and when it runs out, and can open none of it.
 /// - **What it says** ([DealManifest]) is sealed with that key: a title, who shared it, whether a viewer is asked who
 ///   they are and has that drawn across every file (watermark), whether downloads are offered, and each file's name,
-///   size, kind, blob and the key and nonce prefix it was sealed with in the space (lib/net/file_seal.dart). The files
+///   size, kind, blob and the key and nonce prefix it was sealed with in the space (packages/uplink_crypto/lib/file_seal.dart). The files
 ///   themselves are the space's own sealed bytes: nothing is sealed or uploaded again.
 /// - **Each view** is written by the viewer's browser, sealed with the same key ([DealView]): their name and email
 ///   where asked, which file, and their browser.
 /// - **The keys** are kept on this device ([DealRooms], in the install's vault), so its links can be copied again and
 ///   their views read. The relay knows a link's maker by this install's hub key, which alone may turn it off.
 ///
-/// The viewer (site/d/deal.js) opens what this seals: the words each seal is bound to, and the file's chunks, must stay
+/// The viewer (website/public/d/deal.js) opens what this seals: the words each seal is bound to, and the file's chunks, must stay
 /// the same on both sides.
 library;
 
@@ -23,8 +23,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart' show NetCrypto;
-import '../net/fast_gcm.dart';
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/fast_gcm.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import 'files_api.dart' show FilesError;
 import 'files_http.dart';

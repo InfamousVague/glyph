@@ -7,7 +7,7 @@ import 'ai/summary_language.dart';
 import 'ai/summary_pacer.dart';
 import 'ai/summary_sync.dart';
 import 'ai/summary_prompt.dart';
-import 'chat_topics.dart' show topicFromSummary;
+import 'topics/chat_topics.dart' show topicFromSummary;
 import 'perf/profile.dart';
 import 'l10n/words.dart';
 import 'platform_info.dart';
@@ -81,7 +81,7 @@ class LocalAi {
       return switch (method) {
         'replies' => qwen.replies([
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
-          ].join('\n')),
+          ].join('\n'), wanted: wanted),
         'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String), wanted: wanted),
         'topic' => qwen.topic(args['text'] as String, earlier: (args['earlier'] as List).cast<String>()),
         _ => 'available',
@@ -161,20 +161,38 @@ class LocalAi {
   /// Where the model for summaries stands here: "available", "downloading", "downloadable" or "unavailable".
   Future<String> status() async => (await _call('status', const {})) as String? ?? 'unavailable';
 
+  /// Who waits for each answer of [replies] still to come, by whether they want it still; null: whatever happens. With
+  /// the answer itself, so they go with it wherever it is let go of.
+  final _askers = Expando<List<bool Function()?>>();
+
   /// Up to three replies to the newest of [lines] (oldest first) by the device's model, or null where it has none:
-  /// no model here, the newest is the person's own, a language it doesn't read, nothing that fits.
-  Future<List<String>?> replies(List<AiLine> lines) {
+  /// no model here, the newest is the person's own, a language it doesn't read, nothing that fits. The model is run for
+  /// them only if somebody who asked still wants them ([wanted]) when its turn comes.
+  Future<List<String>?> replies(List<AiLine> lines, {bool Function()? wanted}) {
     final talk = [for (final l in lines.length > 12 ? lines.sublist(lines.length - 12) : lines) if (l.text.trim().isNotEmpty) l];
     if (talk.isEmpty || talk.last.mine) return Future.value(null);
     final key = [for (final l in talk) '${l.mine ? 1 : 0}${l.who}\u0001${l.text}'].join('\u0000');
-    return _keep(_replies, key, () async {
+    if (_replies[key] case final had?) {
+      _askers[had]?.add(wanted);
+      return had;
+    }
+    final askers = [wanted];
+    final answer = _keep(_replies, key, () async {
       final span = ProfileSession.begin(ProfileTask.replies);
       final r = await _call('replies', {
         'messages': [for (final l in talk) {'mine': l.mine, 'who': l.who, 'text': l.text, 'at': l.at}],
+      }, wanted: () {
+        if (askers.any((wants) => wants?.call() ?? true)) return true;
+        // Nobody's now: whoever asks from here on asks anew.
+        _replies.removeWhere((_, kept) => identical(_askers[kept], askers));
+        return false;
       }).whenComplete(() => span?.end());
       final list = [for (final s in (r as List?) ?? const []) if (s is String && s.trim().isNotEmpty) s.trim()];
       return list.isEmpty ? null : list.take(3).toList();
     });
+    _askers[answer] = askers;
+    unawaited(answer.whenComplete(() => _askers[answer] = null));
+    return answer;
   }
 
   /// Keep an independent answer for each use of the same transcript.
@@ -239,7 +257,7 @@ class LocalAi {
   }
 
   /// What a part of a conversation ([text], its lines as [summarize] reads them) is about, in one to three words, for
-  /// the chat's map (lib/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
+  /// the chat's map (lib/topics/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
   /// on one of them. Null where the device has no model or it can't say. Not kept here: the map keeps its own.
   Future<String?> topic(String text, {List<String> earlier = const []}) async {
     if (text.trim().isEmpty) return null;

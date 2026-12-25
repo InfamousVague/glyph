@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
@@ -11,7 +12,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 import '../app_state.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
-import '../net/carrier.dart' show CarrierState;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/net.dart' show Net;
 import '../net/relay_web.dart';
 import '../platform_info.dart';
@@ -19,6 +20,15 @@ import '../sms.dart';
 import '../store_build.dart';
 import '../voice/channels.dart' show Voice;
 import '../web/http.dart' show pageHttp;
+
+/// The browser transport for a usage batch. The native app uses HttpClient.
+typedef UsagePageRequest = Future<({int status, Map<String, String> headers, Uint8List body})> Function(
+  String method,
+  Uri url,
+  Map<String, String> headers,
+  List<int> body, {
+  required int most,
+});
 
 /// Usage events use a random analytics identifier. Account transitions rotate the identifier and
 /// session without assigning earlier events to the account or sending a username.
@@ -30,8 +40,7 @@ import '../web/http.dart' show pageHttp;
 /// writes, a file, a contact, a number or anyone else's username. PostHog is told not to look the address up for a
 /// place (`$geoip_disable`).
 ///
-/// **Reworked 2026-12-02** (Matt: "revamp the posthog analytics to be more detailed and reliable right now it's hard
-/// to tell which page people are going to and it seems flakey with it picking up new users"). What the audit found,
+/// **Reworked 2026-12-02**. What the audit found,
 /// and what answers each:
 /// - Unsent events wait in a local queue across launches. Older versions could include account names,
 ///   so only pseudonymous events from the current schema can be restored.
@@ -55,9 +64,9 @@ class Analytics {
 
   /// The relay whose `/usage` the events go through: the one in use, by its hub's address. A test sets its own.
   ///
-  /// **Through the relay, never to PostHog straight** (Matt, 2026-12-04: "Close the three leaks"): sent by the device
+  /// **Through the relay, never to PostHog straight**: sent by the device
   /// itself, each batch told PostHog this device's network address. The relay passes a batch on
-  /// as it came, with nothing of the device's (relay/lib/usage_pass.dart), so PostHog sees the relay's address. A relay
+  /// as it came, with nothing of the device's (services/relay/lib/usage_pass.dart), so PostHog sees the relay's address. A relay
   /// that passes none on (one from before, one whose keeper switched it off, one hosted in an app) gets the events
   /// kept here and tried again later, never sent anywhere else.
   static String Function() relayHub = () => Net.instance.hubUrl;
@@ -102,8 +111,7 @@ class Analytics {
   int _generation = 0;
 
   /// How often an app in use says it still is ([beat]): under five minutes, so a count of who was seen in the last
-  /// five finds everyone sitting in a call or reading (Matt, 2026-12-09: "three of us are online in a voice chat but
-  /// the posthog is only reporting 1 user online"; branch posthog-online's design, carried here 2026-12-11).
+  /// five finds everyone sitting in a call or reading (branch posthog-online's design, carried here 2026-12-11).
   static const activeEvery = Duration(minutes: 4);
   Timer? _activeTimer;
 
@@ -187,7 +195,7 @@ class Analytics {
     _app = app;
     _version = appVersion;
     _ci = PlatformInfo.environment['GITHUB_ACTIONS'] == 'true';
-    GlacierPressable.onAnyPress = _pressed;
+    GlacierPressable.onAnyPress = recordPress;
     Me.instance.addListener(_meChanged);
     WidgetsBinding.instance.addObserver(_Lifecycle(this));
     app.addListener(_appChanged);
@@ -202,9 +210,12 @@ class Analytics {
     }
   }
 
-  void _relayChanged() {
+  void _relayChanged() => relayStateChanged(Net.instance.hub?.state.value);
+
+  /// Count each interruption once, from the first drop through reconnection.
+  /// Switching the relay off ends the interval without reporting recovery.
+  void relayStateChanged(CarrierState? state) {
     if (!enabled || _unopened) return;
-    final state = Net.instance.hub?.state.value;
     if (state == null || state == CarrierState.off) {
       _relayLost = null;
       _relayUp = false;
@@ -305,8 +316,8 @@ class Analytics {
       };
 
   /// The country the device is set to (its region, as in "en-US"): where people are, without an address. App events
-  /// reach PostHog through the relay, so PostHog's own lookup by address could only ever see the relay's
-  /// (Matt, 2026-12-11: "give things like geolocation"). Null where the device names no region.
+  /// reach PostHog through the relay, so PostHog's own lookup by address could only ever see the relay's. Null where
+  /// the device names no region.
   static String? get country {
     try {
       for (final l in PlatformDispatcher.instance.locales) {
@@ -463,7 +474,7 @@ class Analytics {
 
   /// Records [event], with [props] beside it: kept to send with the next batch.
   /// Told of every event captured, whether or not usage is shared: what the app counts for itself (the feedback strip
-  /// over the compose box counts messages sent, lib/ui/feedback_tab.dart). Nothing told here leaves the device.
+  /// over the compose box counts messages sent, lib/ui/settings/feedback_tab.dart). Nothing told here leaves the device.
   static void Function(String event)? heard;
 
   void capture(String event, [Map<String, Object?> props = const {}]) {
@@ -582,7 +593,7 @@ class Analytics {
           // Never waited on for ever: a send that hung would hold [_sending] and nothing after it would go.
           final url = usageUrl;
           if (url == null) throw const HttpException('no relay to send usage through');
-          await (sendWith ?? _post)(
+          await (sendWith ?? sendBatch)(
             url,
             jsonEncode({'api_key': projectKey, 'sent_at': now().toUtc().toIso8601String(), 'batch': batch}),
           ).timeout(const Duration(seconds: 30));
@@ -623,10 +634,14 @@ class Analytics {
     }
   }
 
-  Future<void> _post(Uri url, String body) async {
+  /// Send one encoded batch to the selected relay. A successful status alone
+  /// does not confirm delivery when a relay lacks the usage endpoint.
+  @visibleForTesting
+  static Future<void> sendBatch(Uri url, String body, {UsagePageRequest? browser}) async {
     final bytes = utf8.encode(body);
-    if (PlatformInfo.isWeb) {
-      final res = await pageHttp('POST', url, {'content-type': 'application/json'}, bytes, most: 64 * 1024);
+    final request = browser ?? (PlatformInfo.isWeb ? pageHttp : null);
+    if (request != null) {
+      final res = await request('POST', url, {'content-type': 'application/json'}, bytes, most: 64 * 1024);
       _judge(res.status, passed: res.headers[relayPassHeader]);
       return;
     }
@@ -916,7 +931,7 @@ class Analytics {
 
   // --- presses ------------------------------------------------------------------------------------------------------
 
-  void _pressed(BuildContext context, {required bool long}) {
+  void recordPress(BuildContext context, {required bool long}) {
     if (!enabled) return;
     _lastInput = now();
     final label = labelOf(context);
@@ -956,7 +971,7 @@ class Analytics {
 
   Future<void> _loadWords(AssetBundle bundle) async {
     try {
-      _ownWords = Words.parseArb(await bundle.loadString('assets/l10n/app_en.arb')).values.toSet();
+      _ownWords = await Words.instance.englishWords(bundle);
     } catch (_) {
       // No names then: where a press was is still said.
     }
@@ -1007,7 +1022,7 @@ class Analytics {
     'DefaultTextStyle', 'IconTheme', 'Image', 'HapticTarget', 'HapticsProvider', 'GlassBackdrop', 'FieldSlot',
     'PageStorage', 'Title', 'Semantics', 'ExcludeSemantics', 'MergeSemantics', 'Offstage', 'TickerMode',
     'AnimatedList', 'SliverList', 'Overlay', 'OverlayPortal', 'Directionality',
-    // The app's tooltip round a control (lib/ui/common.dart): the control is named by what holds it.
+    // The app's tooltip round a control (lib/ui/common/common.dart): the control is named by what holds it.
     'HoverTip',
     // What PostHog showed presses filed under on 2026-12-02, none of which says where in the app they were:
     // Flutter's scrollbars and overscroll, the window's drag strip, what Settings wraps each row in, and the app's
@@ -1015,7 +1030,7 @@ class Analytics {
     'RawScrollbar', 'Scrollbar', 'GlowingOverscrollIndicator', 'StretchingOverscrollIndicator', 'ExcludeFocus',
     '_SelectionKeepAlive', 'AutomaticKeepAlive', 'KeepAlive', 'WindowDragArea', 'SettingsFindableMark', 'SettingsRise',
     'IconTap', 'SettingRow', 'SettingRowBox', 'Pick', 'GoWord',
-    // What the frame wraps every page of its pane in, and what is under them (lib/ui/shell.dart): every page opened
+    // What the frame wraps every page of its pane in, and what is under them (lib/ui/shell/shell.dart): every page opened
     // in the pane was named `_PanePage` for it, a conversation, a circle's space and each section of Settings alike
     // (found 2026-12-02).
     '_PanePage', 'PaneRoot', '_Base', 'UsageScreen', 'UsageName',
@@ -1125,7 +1140,7 @@ class Analytics {
     return n.startsWith('minified:') ? 'Error' : n;
   }
 
-  /// The first line of the app's own code in [stack], as `lib/ui/thread.dart:120`; empty where there is none.
+  /// The first line of the app's own code in [stack], as `lib/ui/chat/thread.dart:120`; empty where there is none.
   @visibleForTesting
   static String placeOf(StackTrace? stack) {
     final m = RegExp(r'package:ghost_messaging/([^\s:)]+\.dart):(\d+)').firstMatch(stack?.toString() ?? '');
@@ -1227,7 +1242,7 @@ class UsageName extends StatelessWidget implements UsageLabeled {
 }
 
 /// The app's three Navigators, front to back: the app's own (a page over everything), the frame's pane, and what
-/// stands in the list's place (lib/ui/shell.dart).
+/// stands in the list's place (lib/ui/shell/shell.dart).
 enum UsageLayer { app, pane, list }
 
 /// The app's own actions, as PostHog names them.
@@ -1293,8 +1308,7 @@ abstract final class UsageEvent {
   static const updateRestarted = 'update_restarted';
   static const devicePaired = 'device_paired';
 
-  // Added 2026-12-11 (0.13.60), where data fell off (Matt: "audit our current posthog implemetation in app and see if
-  // we can capture better metrics and see where data is falling off").
+  // Added 2026-12-11 (0.13.60), where data fell off.
   /// The app still in use, every [Analytics.activeEvery]: in front, or in a call ([Analytics.beat]). What tells who
   /// is online, with `in_call` for who is in a call.
   static const appActive = 'app_active';
@@ -1331,7 +1345,7 @@ abstract final class UsageEvent {
 }
 
 /// Tells [Analytics] what is on top of one Navigator, once it has been built. One on each: the app's own
-/// ([AnalyticsWatch.new]), and the frame's pane and list (lib/ui/shell.dart).
+/// ([AnalyticsWatch.new]), and the frame's pane and list (lib/ui/shell/shell.dart).
 ///
 /// On the app's own Navigator a route that does not cover the page (a menu, a sheet, a dialog) is a sheet over the
 /// page, not a page: every press after one closed used to be counted on the frame.

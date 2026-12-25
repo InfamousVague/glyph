@@ -11,9 +11,7 @@
 /// two tasks in one repository never write over each other; at most [ClaudeDeskSetup.most] run at a time, and the rest
 /// wait their turn in the chat.
 ///
-/// **Pictures and files** (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and send images in chat for
-/// more robust prompting in addition to being able to run headless browsers for taking screenshots (dont roll out a
-/// custom feature for the last just use claudes existing functionality through anthropics API)"). What the person sends
+/// **Pictures and files**. What the person sends
 /// with their words is brought to this computer, kept in the task's folder ([ClaudeTaskLog.filesOf]) and handed to
 /// Claude with them, a picture or PDF as one it sees. Claude sends files to the thread with its send_files tool, and
 /// browses with Anthropic's own browser use tool, run here in a headless Chrome of the task's own
@@ -27,7 +25,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/store.dart' show DeskStore;
+import 'package:uplink_crypto/aside.dart';
+import '../desktop/profile.dart' show DeskProfile;
 import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../friends/file_card.dart';
@@ -143,7 +142,8 @@ abstract class ClaudeTaskLog {
 
 /// A file a task, in the app's own folder.
 class ClaudeTaskFiles implements ClaudeTaskLog {
-  ClaudeTaskFiles([Directory? dir, Assistant assistant = Assistant.claude]) : dir = dir ?? Directory('${DeskStore.defaultDir().path}/${assistant.name}-tasks');
+  ClaudeTaskFiles([Directory? dir, Assistant assistant = Assistant.claude, DeskProfile? profile])
+      : dir = dir ?? (profile ?? DeskProfile.current).taskLogsDir(assistant.name);
   final Directory dir;
 
   static String _safe(String task) => task.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
@@ -197,28 +197,86 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
 
   /// Each task's writes, one after another: two at once (a round's, unawaited, and the run's last) wrote one temporary
   /// file, and the second's rename then failed, which ended the run before its answer was said: the task was left
-  /// running on every device, its answer only in this file (0.13.57's release, 2026-12-10).
+  /// running on every device, its answer only in this file (0.13.57's release, 2026-12-10). Here the one under way of
+  /// each task's, as its end, and the one that waits for it, for all who ask meanwhile.
   final Map<String, Future<void>> _writing = {};
+  final Map<String, _NextWrite> _next = {};
   int _writes = 0;
 
+  /// How many times a whole conversation was gone through on the isolate that asked, to make its JSON or its bytes (each
+  /// isolate counts its own); and how many were written to their file: a test's.
+  @visibleForTesting
+  static int debugWholeHere = 0, debugFiles = 0;
+
+  /// Writes [messages] as they stand now; or, where a write of [task]'s is under way, once that is over and as they stand
+  /// then: one write for all who ask meanwhile, of what the last of them gave, which is what the file is to hold. Over
+  /// once it is on the disk, and failed for each of them where it fails.
   @override
   Future<void> write(String task, List<Map<String, Object?>> messages) {
-    final json = jsonEncode(messages);
-    final next = (_writing[task] ?? Future<void>.value()).then((_) => _write(task, json));
-    final held = _writing[task] = next.catchError((Object _) {});
-    unawaited(held.whenComplete(() {
-      if (identical(_writing[task], held)) _writing.remove(task);
+    final next = _next[task];
+    if (next != null) {
+      next.messages = messages;
+      return next.done.future;
+    }
+    final under = _writing[task];
+    if (under == null) return _begin(task, messages);
+    final waits = _next[task] = _NextWrite(messages);
+    unawaited(under.then((_) {
+      _next.remove(task);
+      waits.done.complete(_begin(task, waits.messages));
     }));
-    return next;
+    return waits.done.future;
   }
 
-  Future<void> _write(String task, String json) async {
-    await dir.create(recursive: true);
-    final f = _file(task);
-    final tmp = File('${f.path}.$pid-${++_writes}.tmp');
-    await tmp.writeAsString(json);
-    await tmp.rename(f.path);
+  Future<void> _begin(String task, List<Map<String, Object?>> messages) {
+    final going = _write(task, messages);
+    final end = _writing[task] = going.then((_) {}, onError: (Object _) {});
+    unawaited(end.then((_) {
+      if (identical(_writing[task], end)) _writing.remove(task);
+    }));
+    return going;
   }
+
+  Future<void> _write(String task, List<Map<String, Object?>> messages) async {
+    final path = _file(task).path, tmp = '$path.$pid-${++_writes}.tmp';
+    try {
+      await _aside(messages, path, tmp);
+    } on FileSystemException {
+      rethrow;
+    } catch (_) {
+      // Another isolate could not be had: here, as it always was.
+      _put(messages, path, tmp);
+    }
+    assert(() {
+      debugFiles++;
+      return true;
+    }());
+  }
+
+  /// [_put] on another isolate, so the screen keeps moving: a long conversation, its pictures in it, is tens of
+  /// milliseconds of JSON and as much again of bytes, twice a step. What is written is [messages] as they stood when
+  /// this was called, whatever is changed in them after. A function of its own, so what the other isolate is handed is
+  /// these three and nothing of this object.
+  static Future<void> _aside(List<Map<String, Object?>> messages, String path, String tmp) => runAside(() => _put(messages, path, tmp));
+
+  static void _put(List<Map<String, Object?>> messages, String path, String tmp) {
+    assert(() {
+      debugWholeHere += 2;
+      return true;
+    }());
+    final f = File(tmp);
+    f.parent.createSync(recursive: true);
+    f.writeAsStringSync(jsonEncode(messages));
+    f.renameSync(path);
+  }
+}
+
+/// A write of a task's conversation that waits for the one under way: what is to be written, the newest asked for, and
+/// its end, for everyone who asked ([ClaudeTaskFiles.write]).
+class _NextWrite {
+  _NextWrite(this.messages);
+  List<Map<String, Object?>> messages;
+  final done = Completer<void>();
 }
 
 /// Kept in memory: a test's.
@@ -299,6 +357,7 @@ class ClaudeRunner extends ChangeNotifier {
     required this.device,
     required this.setup,
     required this.key,
+    DeskProfile? profile,
     ClaudeApiSend? send,
     ClaudeTaskLog? log,
     ClaudeShell Function(String dir)? shellFor,
@@ -313,7 +372,7 @@ class ClaudeRunner extends ChangeNotifier {
     this.readyEvery = ClaudeDm.readyEvery,
     this.reachWait = ClaudeAgent.reachWaitOf,
   })  : _send = send ?? ClaudeAgent.http,
-        _log = log ?? ClaudeTaskFiles(null, setup().assistant),
+        _log = log ?? ClaudeTaskFiles(null, setup().assistant, profile),
         _shellFor = shellFor ?? ClaudeShell.new,
         _notes = notes,
         _browserFor = browserFor,
@@ -492,8 +551,7 @@ class ClaudeRunner extends ChangeNotifier {
       return _look();
     }
     // A computer with no key here leaves the task to one that is ready for it, so it isn't failed with "no key" as
-    // the account's other computer could have run it (Matt, 2026-12-10: "Sometimes sending a claude message it says
-    // "Anthropic api key is not set""; a MacBook Pro with Run tasks here on and no key took them from the Air). Where
+    // the account's other computer could have run it. Where
     // no other computer is ready, it takes the task to say so; another going quiet is told here (ClaudeDm._armReady).
     if ((k == null || k.trim().isEmpty) && dm.readyComputers.any((c) => c != device)) {
       _claiming.remove(task);
@@ -834,8 +892,7 @@ class ClaudeRunner extends ChangeNotifier {
 
   /// Whether a turn ended asking the person something: its last line is marked as a question ([questionMark]), as
   /// Claude is told to mark one. A reply whose summary only ends in "?" ("Want me to release it?") is not a question:
-  /// every finished task read as "Waiting for your answer" (Matt, 2026-12-10: "when claude responds it always says he
-  /// has a question even if some are just status updates").
+  /// every finished task read as "Waiting for your answer".
   static bool asks(String words) {
     final lines = words.trim().split('\n').where((l) => l.trim().isNotEmpty).toList();
     if (lines.isEmpty) return false;
@@ -846,8 +903,7 @@ class ClaudeRunner extends ChangeNotifier {
   /// What the last line of a reply that needs the person's answer starts with.
   static const questionMark = 'Question:';
 
-  /// The person's standing notes for their work (Matt, 2026-12-09, asked whether Claude should have "your Uplink
-  /// rules and release notes": "Yes, add them"): the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
+  /// The person's standing notes for their work: the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
   /// for each project in [dir] (`~/.claude/projects/<its path, / as ->/memory/MEMORY.md`), its folder named so the notes
   /// it points to can be read. '' where there are none.
   static Future<String> notesFor(String dir, String home, {int most = 60000}) async {

@@ -8,26 +8,26 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/emoji_data.dart';
+import 'package:ghost_messaging/emoji/emoji_data.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/ui/account_screens.dart' show DevicesScreen;
-import 'package:ghost_messaging/ui/add_friend_drawer.dart';
-import 'package:ghost_messaging/ui/background_picker.dart';
+import 'package:ghost_messaging/ui/account/account_screens.dart' show DevicesScreen;
+import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
+import 'package:ghost_messaging/ui/look/background_picker.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
-import 'package:ghost_messaging/ui/compose.dart';
-import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:ghost_messaging/ui/conversations.dart';
-import 'package:ghost_messaging/ui/emoji_picker.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
-import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/chat/compose.dart';
+import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/chat/conversations.dart';
+import 'package:ghost_messaging/ui/chat/emoji_picker.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
-import 'package:ghost_messaging/ui/new_group.dart';
-import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/settings_panes.dart';
+import 'package:ghost_messaging/ui/people/new_group.dart';
+import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/settings/settings_panes.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
@@ -169,11 +169,12 @@ void main() {
         add('settings/${s.id}', SettingsSectionScreen(s.id), control);
       }
       // Measure initial Home layout separately from the message-update
-      // budget in perf_rooms_test.dart. The last card must also mount.
+      // budget in perf_rooms_test.dart. The last card is below the panel's
+      // edge, near enough to be made with those in view.
       final home = ListPhone([
         for (var i = 1; i <= 8; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i', unread: true, minutes: i),
       ]);
-      add('home-8-unread', const TldrDashboard(), key('tldr-card-text:8'));
+      add('home-8-unread', const TldrDashboard(), find.byKey(const ValueKey('tldr-card-text:8'), skipOffstage: false));
 
       // Space measurements across complete circuits of the app. Repeating
       // a single mount in a tight loop can put the same GC interval into

@@ -1,3 +1,5 @@
+// Drafts and the first words of edited messages stay encrypted on the phone (LocalTexts.kt), and go only once their
+// chat is known to be gone. The last test reads the manifest's backup rules: neither may reach a backup or a new phone.
 package com.infamousvague.ghostmessaging
 
 import java.io.File
@@ -91,6 +93,19 @@ class LocalTextsTest {
         unlocked = false
         assertThrows(IllegalStateException::class.java) { texts.setDraft(1, "secret") }
         assertTrue(drafts.rows.isEmpty())
+    }
+
+    @Test fun aDraftIsKnownToBeThereAndPutAwayWithoutTheKey() {
+        val texts = store()
+        texts.setDraft(1, "waiting to send")
+        drafts.rows["11"] = "from an older version"
+        unlocked = false
+        drafts.writable = false
+        assertEquals(listOf(true, true, false), listOf(1L, 11L, 3L).map(texts::hasDraft))
+        drafts.writable = true
+        for (thread in listOf(1L, 11L)) texts.setDraft(thread, "")
+        assertTrue(drafts.rows.isEmpty())
+        assertFalse(texts.hasDraft(1) || texts.hasDraft(11))
     }
 
     @Test fun startupKeepsHiddenAndUnavailableRowsButDropsConfirmedOrphans() {

@@ -23,6 +23,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app_state.dart';
+import 'package:uplink_crypto/aside.dart';
 
 class Words extends ChangeNotifier {
   Words._();
@@ -30,9 +31,9 @@ class Words extends ChangeNotifier {
 
   /// The languages there are, by their code, each named in itself.
   ///
-  /// The twenty most spoken (Matt, 2026-11-26: "Add translations for the 20 most popular languages"). Chinese is
-  /// Simplified (a device in Chinese of any kind is given it). Then eight more, two of them written right to left
-  /// (Matt, 2026-11-26: "Translate some RLT and LTR languages"): Hebrew, Persian, Italian, Dutch, Polish, Ukrainian,
+  /// The twenty most spoken. Chinese is
+  /// Simplified (a device in Chinese of any kind is given it). Then eight more, two of them written right to left:
+  /// Hebrew, Persian, Italian, Dutch, Polish, Ukrainian,
   /// Thai and Greek. Arabic, Urdu, Hebrew and Persian draw the whole app mirrored ([rightToLeft]).
   static const languages = {
     'en': 'English',
@@ -115,13 +116,15 @@ class Words extends ChangeNotifier {
 
   AppState? _app;
   Future<void>? _loading;
+  int _revision = 0;
+  String? _pending;
 
   /// Follows [app]'s choice from now on, loading the language it means.
   Future<void> follow(AppState app, {AssetBundle? bundle}) {
     _app?.removeListener(_changed);
     _app = app..addListener(_changed);
     _bundle = bundle;
-    return use(meant(app.choice(key, automatic)));
+    return _loading = use(meant(app.choice(key, automatic)));
   }
 
   AssetBundle? _bundle;
@@ -130,34 +133,51 @@ class Words extends ChangeNotifier {
     final app = _app;
     if (app == null) return;
     final want = meant(app.choice(key, automatic));
-    if (want != _language) _loading = use(want);
+    if (want != (_pending ?? _language)) _loading = use(want);
   }
 
   /// Draws [language] from now on: its words loaded, and every page drawn again in it.
   Future<void> use(String language) async {
+    // A later selection, even a return to English, supersedes this load.
+    final revision = ++_revision;
+    _pending = language;
     final bundle = _bundle ?? rootBundle;
     Map<String, String> now = const {};
     var all = _all;
     if (language != 'en') {
       try {
-        final en = parseArb(await bundle.loadString('assets/l10n/app_en.arb'));
-        final there = parseArb(await bundle.loadString('assets/l10n/app_$language.arb'));
+        final [en, there] = await Future.wait([_read(bundle, 'en'), _read(bundle, language)]);
+        _english ??= en.values.toSet();
         all = en.length;
         now = {
           for (final e in there.entries)
-            if (en[e.key] case final english? when e.value.trim().isNotEmpty) english: e.value,
+            if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
         };
       } catch (e) {
         debugPrint('words: $language not loaded: $e');
         language = 'en';
       }
     }
+    if (revision != _revision) return;
+    _pending = null;
     _language = language;
     _now = now;
     _all = all;
     notifyListeners();
     redrawAll();
   }
+
+  /// Every piece of the app's own English, once its file has been read: beside another language's, or for [englishWords].
+  Set<String>? _english;
+
+  /// Every piece of the app's own English, its file read from [bundle] where it hasn't been yet: usage events say a
+  /// control's name only where it is one of these (lib/analytics).
+  Future<Set<String>> englishWords(AssetBundle bundle) async => _english ??= (await _read(bundle, 'en')).values.toSet();
+
+  /// [language]'s file, read aside (packages/uplink_crypto/lib/aside.dart): a quarter of a megabyte of JSON, which a start in any language but
+  /// English waits for two of. Its bytes are asked for and not its text, which the bundle would keep for good.
+  static Future<Map<String, String>> _read(AssetBundle bundle, String language) async => _parsedAside(await bundle.load('assets/l10n/app_$language.arb'));
+  static Future<Map<String, String>> _parsedAside(ByteData file) => runAside(() => parseArb(utf8.decode(Uint8List.sublistView(file))));
 
   /// Waits for a language being loaded (a test).
   @visibleForTesting
@@ -166,13 +186,22 @@ class Words extends ChangeNotifier {
   /// Sets the words directly (a test): English → its translation.
   @visibleForTesting
   void setForTest(String language, Map<String, String> words) {
+    _revision++;
+    _pending = null;
     _language = language;
     _now = words;
+    _english = null;
     notifyListeners();
   }
 
+  /// How many characters of ARB files this isolate has read so far, for the test that counts them
+  /// (test/web/perf_audit6_startup_test.dart).
+  @visibleForTesting
+  static int parsedChars = 0;
+
   /// An ARB file's messages, by key: the `@@locale` and every `@` entry (a message's description) left out.
   static Map<String, String> parseArb(String text) {
+    parsedChars += text.length;
     final out = <String, String>{};
     final m = (jsonDecode(text) as Map).cast<String, Object?>();
     for (final e in m.entries) {

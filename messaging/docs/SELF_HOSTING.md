@@ -65,7 +65,7 @@ everyone on the same relay), and its people can now also be friends with people 
   they leave and the one they join, and tells their friends a few at a time. The relay they left tells any relay that
   still sends it their packets where they live now.
 
-The protocol itself, every message of it, is in [relay/README.md](../relay/README.md) ("Other relays").
+The protocol itself, every message of it, is in [services/relay/README.md](https://github.com/UplinkMessenger/relay/blob/main/README.md) ("Other relays").
 
 ### Not done yet
 
@@ -101,11 +101,11 @@ keys, but which installs talk to which is visible to whoever runs it, as with an
 ## Running it
 
 You need a server with a domain name pointed at it, ports 80 and 443 open, and a few hundred MB of memory. Every file
-mentioned is in `relay/deploy/` (and `relay/Dockerfile`).
+mentioned is in `services/relay/deploy/` (and `services/relay/Dockerfile`).
 
 ### The environment: nothing is required
 
-`relay/deploy/relay.env.example` lists every variable the relay reads, grouped by what each switches on. **None is
+`services/relay/deploy/relay.env.example` lists every variable the relay reads, grouped by what each switches on. **None is
 required**: with no file at all it runs the hub, pairings, Files and invite words with their defaults. The sample sets
 three things, and you should keep them:
 
@@ -122,14 +122,16 @@ checks (`GHOST_TWILIO_*`), network sign-ins (`GHOST_DISCORD_*`, `GHOST_X_*`, `GH
 `GHOST_GITHUB_TOKEN`). The rest (`GHOST_APNS_*`, `GHOST_NOTION_*`, `GHOST_BOUNTY_KEY`) only Uplink's own relay
 can use; leave them empty.
 
+The relay is [a repository of its own](https://github.com/UplinkMessenger/relay), and Uplink pins it at `services/relay`. In a checkout of Uplink, run `make parts` first. In a checkout of the relay alone, leave out `services/relay/` below.
+
 ```sh
-cp relay/deploy/relay.env.example relay.env   # edit; keep it readable by root (or the relay's user) only
+cp services/relay/deploy/relay.env.example relay.env   # edit; keep it readable by root (or the relay's user) only
 ```
 
 ### With Docker Compose (relay and Caddy, TLS included)
 
 ```sh
-cd messaging/relay/deploy
+cd services/relay/deploy
 cp relay.env.example relay.env               # and edit
 cp Caddyfile.example Caddyfile               # put your domain in place of relay.example.com
 docker compose up -d
@@ -151,7 +153,7 @@ docker run -d --name ghost-relay --restart unless-stopped -p 127.0.0.1:8787:8787
   -v ghost-relay-data:/data --env-file relay.env ghcr.io/infamousvague/ghost-relay:latest
 ```
 
-Built yourself instead: `docker build -t ghost-relay messaging/relay`, and `ghost-relay` in place of the published name.
+Built yourself instead: `docker build -t ghost-relay services/relay`, and `ghost-relay` in place of the published name.
 
 It runs as an unprivileged user in an image with nothing but the program, the C library and certificates.
 
@@ -159,7 +161,7 @@ It runs as an unprivileged user in an image with nothing but the program, the C 
 
 Each release publishes the program for Linux on x64 and arm64, with `deploy/` beside it, as `relay-<version>` on the
 public repository's releases page. Download, check and install it (or build it yourself with Dart 3.11 or later:
-`dart compile exe bin/relay.dart -o ghost-relay` in `messaging/relay`), then follow the steps at the top of
+`dart compile exe bin/relay.dart -o ghost-relay` in `services/relay`), then follow the steps at the top of
 `deploy/ghost-relay.service`:
 
 ```sh
@@ -178,8 +180,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ghost-relay
 It listens on `127.0.0.1:8787` only, writes only to `/var/lib/ghost-relay`, and restarts if it stops. Then put a web
 server in front of it for TLS:
 
-- **Caddy**: `relay/deploy/Caddyfile.example`, with `relay:8787` changed to `127.0.0.1:8787`.
-- **nginx**: `relay/deploy/nginx.conf.example` (WebSocket upgrade headers, a 10 MB body limit, long read timeouts,
+- **Caddy**: `services/relay/deploy/Caddyfile.example`, with `relay:8787` changed to `127.0.0.1:8787`.
+- **nginx**: `services/relay/deploy/nginx.conf.example` (WebSocket upgrade headers, a 10 MB body limit, long read timeouts,
   no buffering), with a certificate from certbot or similar.
 
 Whichever you use, it must pass WebSockets on, let a 10 MiB request body through (Files' pieces are up to 8 MiB),
@@ -258,7 +260,7 @@ Calls go straight between the two devices where they can. Where they can't (two 
 they need a TURN server to relay through. Without one on your relay such calls don't connect.
 
 1. Install coturn (`apt install coturn`, or `docker compose --profile calls up -d` with the compose file).
-2. Copy `relay/deploy/turnserver.conf.example` to `/etc/turnserver.conf` (or `deploy/turnserver.conf` for Compose)
+2. Copy `services/relay/deploy/turnserver.conf.example` to `/etc/turnserver.conf` (or `deploy/turnserver.conf` for Compose)
    and fill in the secret (`openssl rand -hex 32`), your domain as the realm, and your public address. If clients may
    relay to each other through this same machine, allow its own public address with `allowed-peer-ip`.
 3. Open UDP and TCP 3478, and UDP 49160 to 49200.
@@ -280,12 +282,12 @@ relay names, and with none named its devices link only on one network. A link he
 which addresses, and how much they send. It never sees an account's name or what is said: the traffic is sealed
 between the two devices.
 
-1. **Build it.** `tool/build-link.sh host` on the server itself (Rust 1.91 or later) gives
-   `build/link/host/iroh-relay`. From another machine with zig and cargo-zigbuild, `tool/build-link.sh` gives
+1. **Build it.** `tool/build/build-link.sh host` on the server itself (Rust 1.91 or later) gives
+   `build/link/host/iroh-relay`. From another machine with zig and cargo-zigbuild, `tool/build/build-link.sh` gives
    `build/link/iroh-relay` for Linux on x86-64 (glibc 2.31 or later: Ubuntu 20.04, Debian 11, and newer). Either way
    it is `iroh-relay` 1.5.0's source as crates.io holds it, taken by its checksum and built with the lock file its
    authors published. Nothing prebuilt is fetched.
-2. **Its settings.** Copy `relay/deploy/link-helper.toml.example` to `/etc/ghost-link/config.toml` and put your
+2. **Its settings.** Copy `services/relay/deploy/link-helper.toml.example` to `/etc/ghost-link/config.toml` and put your
    relay's name in it. Each line says why it is there. As written the helper shares a machine with the web server
    that has ports 80 and 443, so it takes a port of its own and apps reach it at `https://relay.example.com:7843`.
    The server passes over a setting it does not know without a word: copy the names, don't retype them.
@@ -295,9 +297,9 @@ between the two devices.
    file, under `/data/caddy/certificates/` in the `caddy-data` volume); certbot in `/etc/letsencrypt/live/<name>/`
    (`fullchain.pem` and `privkey.pem`). Copy the pair, and copy it again whenever it is renewed, each file by
    renaming a finished copy over the old one: the helper reads the two files again once a day, so nothing needs
-   restarting. `node tool/deploy-link.mjs --print` shows the few lines of shell and the daily timer that do it on
+   restarting. `node tool/release/deploy-link.mjs --print` shows the few lines of shell and the daily timer that do it on
    our own server.
-4. **The service.** `relay/deploy/ghost-link.service`, with the steps at its top: a user of its own with no shell,
+4. **The service.** `services/relay/deploy/ghost-link.service`, with the steps at its top: a user of its own with no shell,
    nothing writable but its own folder, 300 MB and one processor at most.
 5. **Ports.** Open TCP 7843 (where apps reach it) and UDP 7842 (where it tells a device its address; keep that
    number, apps look for it there). 7844 and 7845 are for the machine itself and stay closed.
@@ -336,7 +338,7 @@ What to know before relying on it:
 ## Earning Stardust for it
 
 A relay that talks to other relays (`GHOST_FED=open` and `GHOST_PUBLIC_HUB` set) can earn its keeper Stardust
-(relay/lib/rewards.dart). Add your Uplink id to its settings and restart it:
+(services/relay/lib/rewards.dart). Add your Uplink id to its settings and restart it:
 
 ```sh
 GHOST_REWARD_TO=<your Uplink id>
@@ -369,5 +371,5 @@ journalctl -u ghost-relay -f                    # or: docker compose logs -f rel
 ```
 
 The program says on start what it has: pairings and handles kept, Files spaces, whether a TURN server is set, and
-which sign-ins are on. `dart test` in `relay/` includes `test/self_host_test.dart`, which starts the program with an
+which sign-ins are on. `dart test` in `services/relay/` includes `test/self_host_test.dart`, which starts the program with an
 empty environment and checks the sample env file lists every variable the relay reads.

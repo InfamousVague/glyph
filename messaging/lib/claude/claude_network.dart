@@ -1,5 +1,5 @@
 /// The Claude chat as Messages shows it (lib/claude/claude_dm.dart): a network's chat, pinned near the top until
-/// unpinned, while the Claude plugin is on, with its tasks as threads, drawn by lib/ui/inbox_ui.dart as every network's
+/// unpinned, while the Claude plugin is on, with its tasks as threads, drawn by lib/ui/inbox/inbox_ui.dart as every network's
 /// chat is, with the composer every chat has.
 ///
 /// - **A task** is a message written in the chat itself; Claude's words about it are in its thread, as replies: its word
@@ -10,8 +10,7 @@
 /// - **Working** is said over a task's thread's box while Claude works on it, with what it is doing now, or that it
 ///   waits its turn, or that its computer has gone quiet ([busyIn]); over the chat's box, how many it works on.
 /// - **Pictures and files** go with a task or a reply in its thread from the box's + (or pasted), and come back from
-///   Claude in the thread (lib/claude/claude_files.dart; Matt, 2026-12-10: "Add the ability for the Claude plugin to
-///   view and send images in chat").
+///   Claude in the thread (lib/claude/claude_files.dart).
 library;
 
 import 'dart:async';
@@ -25,12 +24,13 @@ import '../app_state.dart';
 import '../circles/claude.dart' show ClaudeHost;
 import '../friends/buddies.dart';
 import '../friends/file_card.dart';
-import '../inbox/inbox.dart';
+import '../inbox/inbox_network.dart';
 import '../l10n/words.dart';
+import 'package:uplink_routes/carrier.dart' show LiveLinks;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import '../net/packet.dart' show Envelope;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import '../platform_info.dart';
 import '../plugins/registry.dart';
 import '../sms.dart';
@@ -61,19 +61,42 @@ class AppClaudeDmPort implements ClaudeDmPort {
   int now() => DateTime.now().millisecondsSinceEpoch;
 
   @override
-  Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async {
     if (assistant.isLocal) return true; // This chat never leaves this device.
     if (app == null || !Sms.ownNetwork) return false;
     try {
       final packetKind = body.containsKey('s') && !keep ? liveKind : kind;
       // A computer's word that it is ready for tasks (`here`, every ClaudeDm.readyEvery) goes by the account's own room
       // alone, to the devices in it now: by the relay it would be kept for a phone that is closed, filling its mailbox
-      // and waking it (relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
+      // and waking it (services/relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
       final here = body.containsKey('here');
+      // So does a line of what a task is doing now ([live]), at most every ClaudeRunner.doingEvery and at least every
+      // beat of it: the relay kept each of them, and handed the lot to the phone as it opened. Only where this device is
+      // not in the room just now does it go as the rest does.
+      if (live) {
+        final line = Envelope(kind: packetKind, body: body, ack: false);
+        if ((await Net.instance.sendMine(line, room: 'live', relay: false)).sent) {
+          unawaited(_straight(line).then((_) {}, onError: (_) {}));
+          return true;
+        }
+      }
       return (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: !here), room: keep ? 'kept' : 'live', relay: !here)).sent;
     } catch (_) {
       return false;
     }
+  }
+
+  /// [line] by a link open now straight to the account's other devices (Direct, the local network) as well, as what goes
+  /// by the relay is given one: a device that can't reach a relay is in no room, and has that alone. And a link nothing
+  /// is said on is let go (P2pPolicy.quiet), so without a task's lines its answer would not come there either.
+  static Future<void> _straight(Envelope line) async {
+    final me = await Net.instance.mine(), board = Net.instance.board;
+    if (me == null || board == null) return;
+    final open = {
+      for (final c in board.routes(me, only: const {'p2p', 'lan'}))
+        if (c is LiveLinks && (c as LiveLinks).linked(me)) c.id,
+    };
+    if (open.isNotEmpty) await board.send(me, line, only: open, linksOnly: true);
   }
 
   void listen(ClaudeDm dm) {
@@ -87,6 +110,10 @@ class AppClaudeDmPort implements ClaudeDmPort {
         dm.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {
         unawaited(dm.ask());
+      } else if (r.envelope.kind == 'voice' && r.envelope.body['t'] == 'rcq') {
+        // A device that has just started, or has come back, asks the others after a call (lib/voice/remote_call.dart):
+        // it is told how the tasks at work here stand as well, not only at their next beat.
+        dm.sayRunning();
       }
     });
   }
@@ -160,7 +187,7 @@ class ClaudeNetwork extends InboxNetwork {
   static const networkId = 'claude';
   static const chatId = 'claude';
 
-  /// Claude's address, as a face is drawn for it: the chat's and Claude's in it (lib/ui/common.dart draws its mark).
+  /// Claude's address, as a face is drawn for it: the chat's and Claude's in it (lib/ui/common/common.dart draws its mark).
   static const address = '$networkId:$chatId';
 
   /// What the card's Stop button opens: the app takes it ([act]), nothing is opened.
@@ -186,8 +213,7 @@ class ClaudeNetwork extends InboxNetwork {
     }
   }
 
-  // --- the model and effort, chosen over the box (Matt, 2026-12-10: "I want to have ability to change the model and
-  // effort from the chatbar") -------------------------------------------------------------------------------------------
+  // --- the model and effort, chosen over the box
 
   String get _modelKey => '${id}_pick_model';
   String get _effortKey => '${id}_pick_effort';
@@ -251,8 +277,7 @@ class ClaudeNetwork extends InboxNetwork {
     ];
   }
 
-  // --- the tasks by where they stand, and those put away (Matt, 2026-12-10: "I want to have better organization for
-  // sessions and the ability to archive messages") ----------------------------------------------------------------------
+  // --- the tasks by where they stand, and those put away
 
   String get layout {
     final saved = _app?.choice('${id}_layout', 'focus');
@@ -436,16 +461,23 @@ class ClaudeNetwork extends InboxNetwork {
   /// The name the Anthropic API key is kept under in this computer's keychain (with the circles' Claude keys).
   static const keyName = 'claude_key_desk';
 
+  /// Settings can forget a key saved in this computer's keychain. It cannot
+  /// remove a key supplied by the environment. Surface read errors so a
+  /// locked keychain is distinguishable from a computer without a saved key.
+  static Future<String?> readStoredKey(Assistant assistant) async {
+    final t = assistant.isCodex ? codexForTest : forTest;
+    if (t != null) return t.key;
+    final k = await ClaudeHost.of(assistant).secrets.read('${assistant.name}_key_desk');
+    return k == null || k.trim().isEmpty ? null : k.trim();
+  }
+
   /// The Anthropic API key kept on this computer; the environment's ANTHROPIC_API_KEY where none is; null where
   /// neither is.
   static Future<String?> readKey([Assistant assistant = Assistant.claude]) async {
-    final t = assistant.isCodex ? codexForTest : forTest;
-    if (t != null) return t.key;
-    String? k;
     try {
-      k = await ClaudeHost.of(assistant).secrets.read('${assistant.name}_key_desk');
+      final stored = await readStoredKey(assistant);
+      if (stored != null || (assistant.isCodex ? codexForTest : forTest) != null) return stored;
     } catch (_) {}
-    if (k != null && k.trim().isNotEmpty) return k.trim();
     final env = PlatformInfo.environment[assistant.environmentKey];
     return env == null || env.trim().isEmpty ? null : env.trim();
   }
@@ -499,8 +531,7 @@ class ClaudeNetwork extends InboxNetwork {
   @override
   String? get account => null;
 
-  /// Claude's presence: online while a computer of the account's is ready for tasks (Matt, 2026-12-10: "it doesn't
-  /// show as online when the computer is available and ready to work"), else when one last was.
+  /// Claude's presence: online while a computer of the account's is ready for tasks, else when one last was.
   @override
   InboxPresence? presenceOf(String id) {
     if (id != this.id) return null;
@@ -749,7 +780,7 @@ class ClaudeNetwork extends InboxNetwork {
     return dm.stateOf(dm.message(thread)?.root ?? thread).status.open;
   }
 
-  /// Stop, on the line over a task's thread's box (Matt, 2026-12-10: "have the ability to stop").
+  /// Stop, on the line over a task's thread's box.
   @override
   void stopIn(String chatId, {String? thread}) {
     if (canStopIn(chatId, thread: thread)) stopTask(dm.message(thread!)?.root ?? thread);

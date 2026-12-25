@@ -1,6 +1,8 @@
-import 'inbox.dart';
+// What the screens and plugin sync need of Microsoft Teams and Google Chat: a sign-in that begins and can be cancelled.
+// Interfaces only. The clients behind them are reached through lib/inbox/office_bridge.dart.
+import 'inbox_network.dart';
 
-export 'inbox.dart';
+export 'inbox_network.dart';
 export '../app_state.dart' show AppState;
 export '../app_seen.dart' show PacedTimer;
 

@@ -7,28 +7,26 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_icons/svg_path.dart';
 import '../kit/context_menu.dart';
 
 import '../kit/graphite.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
-import '../art/svg_path.dart';
 import '../kit/menu_room.dart';
 import '../kit/settings_type.dart';
-import '../reactions.dart';
+import '../chat/reactions.dart';
 import '../sms.dart';
-import '../ui/common.dart';
-import '../ui/interaction_motion.dart';
+import '../ui/common/common.dart';
+import '../ui/look/interaction_motion.dart';
 import '../ui/dialup/dialup.dart' show DialupCount, RetroButton, isDialup;
-import '../ui/nav_bar.dart';
+import '../ui/shell/nav_bar.dart';
 import 'companies.dart' show ghostDomain;
 import 'plugin.dart';
 import 'registry.dart';
 import '../kit/semantic_colors.dart';
 
 /// The list's tabs, under its search field: "Messages" and each section that has conversations in it, with how
-/// many, as one segmented toggle (Matt, 2026-11-14: "change the messages and codes to a segmented toggle"). They
+/// many, as one segmented toggle. They
 /// were chips in a row that scrolled sideways.
 ///
 /// A press with the other button on a tab, or a long press, asks for that tab's menu ([onMenu]; Matt, the same
@@ -39,7 +37,7 @@ class SectionTabs extends StatelessWidget {
 
   final Map<String, Widget> marks;
 
-  /// Tabs of the app's own after the sections' (the voice channels: lib/ui/conversations.dart).
+  /// Tabs of the app's own after the sections' (the voice channels: lib/ui/chat/conversations.dart).
   final List<({String id, LucideIcon icon, String label, int count})> extra;
 
   final List<PluginSection> sections;
@@ -63,7 +61,7 @@ class SectionTabs extends StatelessWidget {
     final t = context.tokens;
     final values = [_main, for (final s in sections) s.id, for (final e in extra) e.id];
 
-    // Icons alone (Matt, 2026-11-15: "use an icon only segmented toggle for the messages codes"), each tab's name said
+    // Icons alone, each tab's name said
     // to a screen reader, its unread count beside its icon where it has any.
     Widget label(String words, LucideIcon icon, {int? count}) => Semantics(
           label: count == null || count == 0 ? words : '$words, $count',
@@ -95,8 +93,7 @@ class SectionTabs extends StatelessWidget {
           value: chosen ?? _main,
           onValueChange: (v) => onPick(v == _main ? null : v),
           options: [
-            // A tab's count is of its unread conversations, none where all are read (Matt, 2026-11-14: "the badge count
-            // for codes that are already read").
+            // A tab's count is of its unread conversations, none where all are read.
             GlacierSegmentedOption(value: _main, label: label('Messages', LucideMore.messageCircle)),
             for (final s in sections) GlacierSegmentedOption(value: s.id, label: label(s.section.label, s.section.icon, count: counts[s.id])),
             for (final e in extra)
@@ -125,8 +122,8 @@ class InboxBarTheme extends InheritedWidget {
   bool updateShouldNotify(InboxBarTheme oldWidget) => oldWidget.builder != builder;
 }
 
-/// The button beside the list's tabs that marks every conversation of the tab shown as read (Matt, 2026-11-14:
-/// "a button to mark all read"): its picture alone in a circle as tall as the tabs' toggle (Matt, later that day:
+/// The button beside the list's tabs that marks every conversation of the tab shown as read: its picture alone in a
+/// circle as tall as the tabs' toggle (Matt, later that day:
 /// "change mark all as read to just be the icon in a circle button"), with its words in a tip while a pointer
 /// rests on it. Quiet while nothing there is unread.
 class MarkAllRead extends StatelessWidget {
@@ -158,7 +155,7 @@ class MarkAllRead extends StatelessWidget {
             width: size(t),
             height: size(t),
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               shape: BoxShape.circle,
               border: Border.all(color: t.color('app-rule')),
             ),
@@ -172,9 +169,8 @@ class MarkAllRead extends StatelessWidget {
 }
 
 /// The list's filter: a round button beside Mark all read, as tall as the tabs' toggle, that opens a small menu of
-/// the kinds of text (lib/plugins/kinds.dart) to show or hide in Messages and to show alone (Matt, 2026-11-14: "I'm
-/// thinking a filter dropdown where showing spam, political messages, and debt collectors are filtered out by
-/// default"). It wears how many conversations it is hiding, and is drawn filled while one kind is shown alone.
+/// the kinds of text (lib/plugins/kinds.dart) to show or hide in Messages and to show alone. It wears how many
+/// conversations it is hiding, and is drawn filled while one kind is shown alone.
 class FilterButton extends StatefulWidget {
   const FilterButton({super.key, required this.hidden, required this.rows, this.only = false, this.triggerBuilder});
 
@@ -197,8 +193,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
   bool _open = false;
 
   /// The room the menu has on screen, measured as it opens, and again when the window, its bars or the keyboard
-  /// change while it is open (Matt, 2026-11-20: "the filter popover goes off screen it should make sure it renders on
-  /// screen"). A long menu under the button ran off the window's foot.
+  /// change while it is open. A long menu under the button ran off the window's foot.
   MenuRoom? _room;
 
   @override
@@ -277,7 +272,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                     width: size,
                     height: size,
                     decoration: BoxDecoration(
-                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || state.hovered || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
+                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
                       shape: t.graphite ? BoxShape.rectangle : BoxShape.circle,
                       borderRadius: t.graphite ? BorderRadius.circular(8) : null,
                       border: Border.all(color: widget.only ? t.color('app-accent') : t.color('app-rule')),
@@ -291,13 +286,11 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                       top: -6,
                       child: ExcludeSemantics(
                         child: Container(
-                          // As big as the pill's (Matt, 2026-11-15: "make the notification count badges a bit bigger on
-                          // the filter and other places where they're listed").
+                          // As big as the pill's.
                           constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                           padding: const EdgeInsets.symmetric(horizontal: 6),
                           alignment: Alignment.center,
-                          // In the app's accent (Matt, 2026-11-14: "Make the pill indicator on the filters thr same as
-                          // the primary color").
+                          // In the app's accent.
                           decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(12), border: Border.all(color: t.color('glacier-bg'), width: 2)),
                           child: Text(widget.hidden > 99 ? '99+' : '${widget.hidden}', style: t.textAt(13, weight: 'bold', height: 1.15, color: t.color('app-on-accent'))),
                         ),
@@ -352,7 +345,7 @@ class PluginRow extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
           child: Container(
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(t.lenOf('1rem')),
               border: Border.all(color: selected ? t.color('app-ink') : const Color(0x00000000), width: 2),
             ),

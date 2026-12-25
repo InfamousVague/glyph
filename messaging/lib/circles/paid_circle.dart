@@ -1,8 +1,5 @@
-/// Paid circles (Matt, 2026-12-09: "paid circles where users can deposit crypto into a contract (for now use stardust)
-/// in able to get access forever or for time gated (x tokens per days) so that traders and such can share trades with
-/// users that pay to view the content"; of paying by the post: "deposit a disposable balance and each post a member
-/// makes takes a fraction of stardust (for announcement based channels don't bill people for replies)"). The design is
-/// docs/paid_circles.md; the contract is contracts/stardust/src/CirclePass.sol.
+/// Paid circles. The design is
+/// docs/paid_circles.md; the contract is UplinkMessenger/contracts src/CirclePass.sol.
 ///
 /// **Who may read is who is handed the circle's key.** A circle's words are sealed under its newest key
 /// (lib/circles/circle_keys.dart), and the one gate on who is handed it, when it is made and when a device asks, is
@@ -23,8 +20,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../account/account_crypto.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../stardust/stardust_voucher.dart';
 import '../wallet/chains.dart';
 import '../wallet/rpc.dart';
@@ -82,7 +79,7 @@ class CirclePay {
     final g = sig;
     if (g == null || ownerKey.isEmpty) return false;
     try {
-      return NetCrypto.verify(NetCrypto.unhex(ownerKey), signedText, NetCrypto.unhex(g));
+      return NetCrypto.verifyOnce(NetCrypto.unhex(ownerKey), signedText, NetCrypto.unhex(g));
     } catch (_) {
       return false;
     }
@@ -429,6 +426,9 @@ class PaidPosts {
   /// Only visible balance controls need to redraw when we stamp a post locally.
   final balanceChanges = ValueNotifier<int>(0);
 
+  /// Goes up whenever what may be collected ([toCollect]) is something else.
+  final receiptChanges = ValueNotifier<int>(0);
+
   /// The highest total signed, or seen signed by this identity, by circle tag, wallet and epoch.
   final Map<String, BigInt> _spent = {};
 
@@ -514,9 +514,12 @@ class PaidPosts {
     }
   }
 
-  void _keepReceipts() => onReceipts?.call({
-    for (final t in _newest.entries) t.key: {for (final e in t.value.entries) e.key: {'i': e.value.id, 'r': e.value.r.toJson()}},
-  });
+  void _keepReceipts() {
+    receiptChanges.value++;
+    onReceipts?.call({
+      for (final t in _newest.entries) t.key: {for (final e in t.value.entries) e.key: {'i': e.value.id, 'r': e.value.r.toJson()}},
+    });
+  }
 
   BigInt _spentIn(CirclePay p, String wallet, PassAccount a) {
     final s = _spent[_account(p, wallet, a.epoch)] ?? BigInt.zero;
@@ -594,8 +597,13 @@ class PaidPosts {
   List<({String id, SpendReceipt r})> toCollect(CirclePay p) => [...?_newest[p.tag]?.values];
 
   /// Forgets a receipt collected (or found worth nothing).
-  void collected(CirclePay p, String id, String wallet) {
-    _newest[p.tag]?.remove('$id:${wallet.toLowerCase()}');
+  void collected(CirclePay p, String id, String wallet, {SpendReceipt? receipt}) {
+    final account = '$id:${wallet.toLowerCase()}';
+    final latest = _newest[p.tag]?[account]?.r;
+    // A new post can arrive before the wallet finishes collecting the old
+    // receipt. Leave its updated balance available for the next collection.
+    if (receipt != null && latest != null && (latest.epoch != receipt.epoch || latest.total != receipt.total)) return;
+    _newest[p.tag]?.remove(account);
     _keepReceipts();
   }
 }

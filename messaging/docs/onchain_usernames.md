@@ -6,7 +6,7 @@ owner without trusting the relay." Ticket: Uplink Feedback & Bugs, https://app.n
 ## Where it stands
 
 A username lives in one place: `handles.json` on uplink-main, the box every official relay sends username messages to
-(docs/USERNAME_DIRECTORY.md). `relay/lib/handles.dart` keeps `nameKey(name)` (SHA-256 of `ghost-name v1|<name>`) →
+(docs/USERNAME_DIRECTORY.md). `services/relay/lib/handles.dart` keeps `nameKey(name)` (SHA-256 of `ghost-name v1|<name>`) →
 `{id, key, at}`. The letters are kept apart, for the admin page only. `claim` gives a free name to whoever asks over a
 connection, `release` gives it up, and `whois` hands back the holder's hub id and P-256 key, 120 lookups an hour.
 A move to new keys (docs/COMPROMISE_RECOVERY.md, section 4) passes the name to the new id. A contested move freezes it
@@ -28,7 +28,7 @@ person's key itself. No new key and no wallet are needed.
 
 ## The contract: `UplinkNames`
 
-In `contracts/stardust/src/UplinkNames.sol`, Foundry, the same layout as StardustV2 and CirclePass.
+In `src/UplinkNames.sol` of [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts), Foundry, the same layout as StardustV2 and CirclePass.
 
 **Kept per name:** `nameKey` (bytes32, the hash the relay already uses) → `{x, yParity, since, nonce}`. Here
 `x, yParity` is the identity's compressed P-256 key (the same 33 bytes as `whois`'s `key`). The hub id is the first
@@ -185,34 +185,34 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 
 ## What was built (2026-12-10, branch claude/onchain-usernames-82620d; relay branch onchain-usernames)
 
-- **Contract:** `contracts/stardust/src/UplinkNames.sol`, 38 Foundry tests (`test/UplinkNames.t.sol`). The moves are
+- **Contract:** `src/UplinkNames.sol` in UplinkMessenger/contracts, 38 Foundry tests (`test/UplinkNames.t.sol`). The moves are
   held to the app's own `test/vectors/move_v1.json` (every good statement moves, every bad one is refused for the same
   reason). Claims and releases are held to the new `test/vectors/name_chain_v1.json`, made with Python's cryptography
   library. Monad testnet's P256VERIFY was checked against that vector. The contract takes either `s` of a signature,
   since the app's signatures aren't made low-s. `script/DeployNames.s.sol` deploys it and names the registrar.
-- **Relay:** `lib/names_chain.dart`, wired in `bin/relay.dart` behind `GHOST_NAMES_CHAIN_CONTRACT` (it needs Stardust
-  v2's payer). `test/names_chain_test.dart` has 11 tests against a fake UplinkNames written from the contract, which
+- **Relay:** `services/relay/lib/names_chain.dart`, wired in `bin/relay.dart` behind `GHOST_NAMES_CHAIN_CONTRACT` (it needs Stardust
+  v2's payer). `services/relay/test/names_chain_test.dart` has 11 tests against a fake UplinkNames written from the contract, which
   checks every signature over its own bytes and counts any reverted transaction sent (none are: each write is tried as
   a call first). The full relay suite passes.
 - **App:** `lib/me/name_chain.dart` (bytes, reading a record, comparing it with the relay, reading Monad directly on a
   disagreement), hooks in `lib/me/me.dart` (signing once a name is a week old, release signatures, the chain winning a
   lookup unless its holder is known to have moved), the line in Settings › Profile, the warning on adding a friend, and
-  five phrases in all 28 languages. `test/name_chain_test.dart` has 9 tests.
+  five phrases in all 28 languages. `test/me/name_chain_test.dart` has 9 tests.
 - **Deployed** to Monad testnet 2026-12-10 (Matt: "Yes, deploy"): `0x012a2b1770c26b3134190013f3326D9935745407`, block
   87036086, 3,296,482 gas, registrar the relay's payer `0xb53c…6528`, verified on Sourcify (exact match); recorded in
-  `contracts/stardust/deployments/monad-testnet.json` (`names`). `OwnChain.names` names it. Turning it on showed that
+  that repository's `deployments/monad-testnet.json` (`names`). `OwnChain.names` names it. Turning it on showed that
   the app's hello asked the relay `name` twice at once and the second took the first's answer; the asks now share one.
 
 - **Shown on profiles** (Matt, 2026-12-10: "dress up the 'username on monad' with a link to the block explorer and
   use the monad logo, additionally please make it so when a username is backed on monad the profile shows a verified
-  pill with a link to open the transaction on monad"): `lib/ui/name_on_monad.dart`. Settings › Profile's line wears
+  pill with a link to open the transaction on monad"): `lib/ui/people/name_on_monad.dart`. Settings › Profile's line wears
   Monad's mark (`NetworkIcon`) and, once the name is on, opens the claim's transaction on Monadscan. A profile card shows
   "Verified on Monad" where `holderOf` gives the username to that very account, and opens the same. The transaction is
   found from the chain alone, since the relay's `/chain` passes no `eth_getLogs` (and Monad's servers allow only 100
   blocks a call): `holderOf`'s `since` is the claim's block time, so `NameChain.firstBlockAt` finds that second's first
   block by its time (about 11 reads), the blocks of that second are read whole for a call to the contract for this
   name, and its receipt must say `Claimed` for the name and id (`NameChain.claimTx`). A name moved to new keys has its
-  statement's time, not a block's, so its pill opens the contract's page instead. `test/name_on_monad_test.dart`.
+  statement's time, not a block's, so its pill opens the contract's page instead. `test/ui/people/name_on_monad_test.dart`.
 
 ### Left to do
 

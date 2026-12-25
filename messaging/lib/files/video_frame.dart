@@ -1,13 +1,13 @@
-/// A frame of a video, for its preview in a Files space (Matt, 2026-11-18: "Please make the files have previews in the
-/// files page in the app like gifs images and videos having a frame from the first minute of the video"): a tenth of
+/// A frame of a video, for its preview in a Files space: a tenth of
 /// the way in, at least a second (past a black opening), never past the first minute.
 ///
 /// Each platform's own reader where it has one: Android's MediaMetadataRetriever (the sms channel), AVFoundation on a
 /// Mac and an iPhone (the desktop system channel), libmpv on a Mac for what AVFoundation can't read (an MKV); on Windows, libmpv through media_kit, the player the app plays
-/// videos with there (lib/ui/video_engine.dart).
+/// videos with there (lib/ui/calls/video_engine.dart).
 library;
 
 import 'dart:async';
+import '../native_client.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/services.dart';
@@ -28,7 +28,7 @@ Future<Uint8List?> _videoFrame(String path) async {
   try {
     // Made without being asked for, so looked into before any reader is given it (lib/files/media_inside.dart).
     await playableAt(path);
-    if (PlatformInfo.isAndroid) return await const MethodChannel('ghost_messaging/sms').invokeMethod<Uint8List>('videoFrame', {'path': path});
+    if (NativeClient.current == NativeClient.android) return await const MethodChannel('ghost_messaging/sms').invokeMethod<Uint8List>('videoFrame', {'path': path});
     if (PlatformInfo.isMacOS || PlatformInfo.isIOS) {
       final native = await const MethodChannel('ghost_desktop/system').invokeMethod<Uint8List>('videoFrame', {'path': path});
       // AVFoundation reads no MKV: on a Mac, libmpv does (as the app's player plays them there).

@@ -1,9 +1,6 @@
-/// The App Store build of the iPhone and iPad app (Matt, 2026-12-03: "strip back Uplink to build an iOS and iPad
-/// version of the app that will get approved by apple ... the same app but maybe with a build flag to disable
-/// features, the goal is to get our core features working and not worry as much about the specific connections to
-/// apps which skirt the line of ToS").
+/// The App Store build of the iPhone and iPad app.
 ///
-/// Built with `--dart-define=GHOST_STORE=appstore` (tool/build-ios-store.sh). Everything else the app is stays as it
+/// Built with `--dart-define=GHOST_STORE=appstore` (tool/build/build-ios-store.sh). Everything else the app is stays as it
 /// was: Android, the computers, the browser and an iPhone built without it (TestFlight from a developer's own Mac, the
 /// Simulator) are unchanged. What the flag takes out, and why, is listed in docs/app-store.md, one line per thing, with
 /// the App Review guideline it would fail; every place that asks names [StoreBuild.on].
@@ -28,7 +25,7 @@ abstract final class StoreBuild {
   @visibleForTesting
   static void testAs(bool? on) => _on = on;
 
-  /// Whether the App Store build leaves out the Settings section [id] (lib/ui/settings_panes.dart).
+  /// Whether the App Store build leaves out the Settings section [id] (lib/ui/settings/settings_panes.dart).
   static bool leavesOutSection(String id) => on && sectionsLeftOut.containsKey(id);
 
   /// Whether the App Store build leaves out the built-in plugin [id] (lib/plugins/registry.dart, `shippedPlugins`).
@@ -43,7 +40,7 @@ abstract final class StoreBuild {
     'plugin-performance': 'Performance lives under Developer.',
     'vpn': 'The store app does not ship the packet tunnel or support wallet billing.',
     'wallet': 'Wallet actions are unavailable in this build.',
-    'storage': 'The text cleanup page requires a text inbox.',
+    // Storage also contains the native file cache, independent of the text inbox.
     'plugin-cleaner': 'The text cleanup page requires a text inbox.',
     'plugin-codes': 'Codes requires a text inbox.',
     'plugin-kinds': 'Text categories require a text inbox.',
@@ -59,7 +56,8 @@ abstract final class StoreBuild {
     'updates': 'The app downloading and installing new versions of itself: the App Store updates an App Store app (2.5.2, 2.4.5).',
     'developer': 'Developer mode is a hidden feature (2.3.1); never on in this build (AppState.flag).',
     'api': 'The app\'s API, served from the phone and through the relay, for scripts to drive the app: developer mode\'s (2.3.1, 2.5.2).',
-    'connections': 'The other networks\' sign-ins (lib/ui/inbox_ui.dart): this build has none of them.',
+    'agents': 'The local API server for delegated agents is disabled in this build.',
+    'connections': 'The other networks\' sign-ins (lib/ui/inbox/inbox_ui.dart): this build has none of them.',
     'encryption': 'Encrypted texts, which are Android\'s: everything this build sends is sealed already.',
   };
 

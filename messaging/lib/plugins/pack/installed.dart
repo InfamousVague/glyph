@@ -1,6 +1,4 @@
-/// The packs on this device (Matt, 2026-11-20: "I would like users to be able to develop and submit their own plugins
-/// to our plugin marketplace", and "a developer setting for users to be able to manually upload plugins for
-/// development testing"): those installed from the Marketplace, each checked again against its approval at every
+/// The packs on this device: those installed from the Marketplace, each checked again against its approval at every
 /// load, and those loaded in Settings › Developer, unreviewed and on only while developer mode is. The disk is what is
 /// installed; the app's choices hold only small indexes of it.
 library;
@@ -9,23 +7,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../../platform_info.dart';
-import '../../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
 import '../../app_state.dart';
 import '../../market/team_uplink.dart';
-import '../../desktop/store.dart' show DeskStore;
+import '../../desktop/profile.dart' show DeskProfile;
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
-import 'canonical.dart';
+import 'package:uplink_plugin_kit/canonical.dart';
 import 'format.dart';
-import 'manifest.dart';
+import 'package:uplink_plugin_kit/manifest.dart';
 import 'pack_plugin.dart';
 import 'review.dart';
-import 'review_keys.dart';
+import 'package:uplink_plugin_kit/review_keys.dart';
 import '../../analytics/analytics.dart';
 
 /// This device's plugins folder when none is given: on Android the app's own files, on a computer or an iPhone the
@@ -34,9 +32,7 @@ import '../../analytics/analytics.dart';
 Directory pluginsRoot() {
   if (PlatformInfo.environment.containsKey('FLUTTER_TEST')) return Directory.systemTemp.createTempSync('ghost-plugins-');
   if (PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files/plugins');
-  final dir = PlatformInfo.environment['GHOST_DESK_DIR'];
-  final base = dir == null || dir.isEmpty ? DeskStore.defaultDir() : Directory(dir);
-  return Directory('${base.path}${PlatformInfo.pathSeparator}plugins');
+  return DeskProfile.current.subdirNative('plugins');
 }
 
 /// Where a pack in development came from, so it can be loaded again.
@@ -403,7 +399,11 @@ class InstalledPlugins extends ChangeNotifier {
   /// Reads the folder, once however often it is called, and puts what checks out into the registry. Returns when that
   /// is done or after [within], whichever comes first, so a slow disk never holds up the app's start.
   Future<void> load(AppState app, {required String appVersion, Duration within = const Duration(seconds: 3)}) async {
-    _loading ??= _serial(() => _load(app, appVersion));
+    if (_loading == null) {
+      _loading = _serial(() => _load(app, appVersion));
+      // Right behind it: before any Add, Remove or withdrawal asked for from here on.
+      _dueChecked = _serial(_checkDue);
+    }
     final done = Completer<void>();
     void end([Object? _]) {
       if (!done.isCompleted) done.complete();
@@ -421,8 +421,8 @@ class InstalledPlugins extends ChangeNotifier {
     _appVersion = appVersion;
     _devOn = app.flag('dev_mode', fallback: false);
     try {
-      await _readRevoked();
-      if (storeAllowed) await _loadStore();
+      final byWallet = await _readRevoked();
+      if (storeAllowed) await _loadStore(byWallet);
       if (devAllowed) _loadDev();
     } catch (e) {
       Sms.instance.devLog('plugin', 'plugins: ${'$e'.split('\n').first}');
@@ -434,12 +434,50 @@ class InstalledPlugins extends ChangeNotifier {
     _later();
   }
 
-  /// The withdrawals and retirements this build ships with and those kept in revoked.json, checked and merged.
-  Future<void> _readRevoked() async {
+  /// The withdrawals and retirements this build ships with and those kept in revoked.json, checked and merged; gives
+  /// back those signed by a wallet. One of these holds only where the chain says its wallet is on Team Uplink
+  /// ([_check]). With a pack of the Marketplace here the start waits for that answer, since it says whether the pack may
+  /// run. With none, nothing in the start asks about a withdrawal, and they are left for right after it ([_checkDue]):
+  /// once one was kept, the first page waited for the chain at every start (test/voice/perf_audit6_start2_test.dart).
+  Future<List<Object?>> _readRevoked() async {
     final saved = _readJson('${root.path}/revoked.json');
     _readFailed();
-    final (revs, rets) = shipped;
-    _merge(await _check([...revs, if (saved is Map && saved['revoked'] is List) ...saved['revoked'] as List], [...rets, if (saved is Map && saved['retired'] is List) ...saved['retired'] as List]));
+    final revs = _withdrawn(saved), byWallet = revs.where(_byWallet).toList();
+    if (byWallet.isNotEmpty && !_storeKept()) _due = byWallet;
+    _merge(await _check(_due == null ? revs : revs.where((r) => !_byWallet(r)).toList(), [...shipped.$2, if (saved is Map && saved['retired'] is List) ...saved['retired'] as List]));
+    return byWallet;
+  }
+
+  /// The withdrawals this build ships with and those in [saved], revoked.json as read, none of them checked.
+  static List<Object?> _withdrawn(Object? saved) => [...shipped.$1, if (saved is Map && saved['revoked'] is List) ...saved['revoked'] as List];
+
+  static bool _byWallet(Object? withdrawal) => withdrawal is Map && withdrawal['v'] == 2;
+
+  /// Whether a pack of the Marketplace may be on this device; a folder that can't be listed may hold one.
+  bool _storeKept() {
+    try {
+      final store = Directory('${root.path}/store');
+      return store.existsSync() && store.listSync().any((e) => e is Directory);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// The withdrawals [_readRevoked] left for after the start, until they are checked.
+  List<Object?>? _due;
+  Future<void>? _dueChecked;
+
+  /// Done once every withdrawal kept here is checked, where the start left some for after it: until then [isRevoked]
+  /// doesn't know of those. Null where there is nothing to wait for.
+  Future<void>? get withdrawalsDue => _due == null ? null : _dueChecked;
+
+  Future<void> _checkDue() async {
+    try {
+      if (_due case final due?) _merge(await _check(due, const []));
+    } catch (e) {
+      Sms.instance.devLog('plugin', 'plugins: ${'$e'.split('\n').first}');
+    }
+    _due = null;
   }
 
   /// The marks ([_markOf]) of withdrawals and retirements signed, or said to be signed, by a pinned key whose check
@@ -568,11 +606,20 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Read-only work that can overlap the desktop update check. No
   /// registry entries are created until load verifies the approvals.
+  /// Where load will wait for the chain to say who is on Team Uplink,
+  /// that is asked here: never before Tunnel.useForApp has chosen how
+  /// the app's connections leave this device.
   void prepare(String appVersion) {
     if (!storeAllowed || _loading != null || _prepared != null) return;
     _preparedVersion = appVersion;
     final scan = _prepared = _readInstalled(root.path, appVersion);
-    scan.ignore();
+    scan.then((packs) {
+      final copies = [for (final (_, copies) in packs) ...copies];
+      final asks = copies.any((c) => c.problem == null && c.approval!.v == 2) ||
+          copies.isNotEmpty && _withdrawn(_readJson('${root.path}/revoked.json')).any(_byWallet);
+      // Load waits for this, and has its answer (TeamRoster.ask).
+      if (asks && _loading == null) team.ask();
+    }).ignore();
   }
 
   static Future<List<(String, List<_Copy>)>> _readInstalled(String root, String appVersion) async {
@@ -595,8 +642,8 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   /// Reads `store/<id>/<version>/` for every pack, checks every copy, and puts one copy of each into the registry in
-  /// install order, as far as the caps allow.
-  Future<void> _loadStore() async {
+  /// install order, as far as the caps allow. [byWallet] are the withdrawals signed by a wallet, held or not.
+  Future<void> _loadStore(List<Object?> byWallet) async {
     final prepared = _preparedVersion == _appVersion ? _prepared : null;
     _prepared = null;
     final packs = await (prepared ?? _readInstalled(root.path, _appVersion));
@@ -608,7 +655,18 @@ class InstalledPlugins extends ChangeNotifier {
     }
     // Every copy still standing after checks 1 to 5 has its approval checked, all at once.
     final asked = [for (final (_, copies) in packs) for (final c in copies) if (c.problem == null) c];
-    if (asked.any((c) => c.approval!.v == 2)) await team.refresh();
+    if (asked.any((c) => c.approval!.v == 2)) {
+      await team.refresh();
+      // Answered now where it wasn't for [_readRevoked]: what makes these approvals count makes the withdrawals signed by
+      // the same wallets count, and they come first.
+      if (team.admins.isNotEmpty) {
+        _merge(await _check(byWallet, const []));
+        for (final c in asked) {
+          if (isRevoked(c.id, c.sha256!)) c.problem = 'revoked';
+        }
+        asked.removeWhere((c) => c.problem != null);
+      }
+    }
     final held = await _approvalsHold([for (final c in asked) (c.approval!, c.id, c.version, c.sha256!)], trustedReviewers, retiredKeys);
     for (var i = 0; i < asked.length; i++) {
       final (signed, trusted) = held[i];
@@ -867,9 +925,9 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Installs a pack from the Marketplace, or updates the one here: [bytes] must be the very copy [approval] signs, by
   /// a review key this build trusts. [listing] is what the catalog said of it; [on] switches it on.
-  Future<PackOutcome> installReviewed(Uint8List bytes, PackApproval approval, {Map<String, Object?> listing = const {}, bool on = true, String? approvedEffects}) => _serial(() => _installReviewed(bytes, approval, listing: listing, on: on, approvedEffects: approvedEffects));
+  Future<PackOutcome> installReviewed(Uint8List bytes, PackApproval approval, {Map<String, Object?> listing = const {}, bool on = true, String? approvedEffects, InstalledPack? replacing}) => _serial(() => _installReviewed(bytes, approval, listing: listing, on: on, approvedEffects: approvedEffects, replacing: replacing));
 
-  Future<PackOutcome> _installReviewed(Uint8List bytes, PackApproval approval, {required Map<String, Object?> listing, required bool on, required String? approvedEffects}) async {
+  Future<PackOutcome> _installReviewed(Uint8List bytes, PackApproval approval, {required Map<String, Object?> listing, required bool on, required String? approvedEffects, required InstalledPack? replacing}) async {
     final app = _app;
     if (app == null) return _notLoaded;
     final here = packHere();
@@ -886,6 +944,9 @@ class InstalledPlugins extends ChangeNotifier {
       return PackOutcome.failed('invalid', 'This version of Uplink can\'t run it.', issues: parse.issues);
     }
     final pack = parse.pack!;
+    if (pack.mcp != null && (PlatformInfo.isWeb || packAppStoreBuild)) {
+      return const PackOutcome.failed('unsupported', 'This version of Uplink cannot connect to an image provider.');
+    }
     if (pack.icon == null) return PackOutcome.failed('invalid', 'It has no icon, which every plugin from the Marketplace has.', issues: parse.issues);
     if (!_sameBytes(parse.canonical!, bytes)) return const PackOutcome.failed('not_canonical', 'This copy isn\'t written as the Marketplace writes a plugin.');
     if (pack.id != approval.plugin || pack.version != approval.version) return const PackOutcome.failed('bad_approval', 'Its review is for another plugin or another version.');
@@ -904,7 +965,13 @@ class InstalledPlugins extends ChangeNotifier {
     // someone else's: a stuck copy that no longer parsed skipped this check, so a relay could hand its id to another
     // developer and the newcomer's version came in as an "Update", the old switch on (review, 2026-11-20). That goes
     // through Remove and Add instead, its choices forgotten.
-    if (had != null && (had.developer == null || had.developer != pack.developer)) return PackOutcome.failed('developer_changed', '${pack.name} is now by someone else. Remove it first, then add theirs.');
+    // A fresh Add can replace only the exact copy shown before consent.
+    // Sync and Update never supply a replacement or inherit this permission.
+    final replace = replacing != null;
+    if (replace && (!on || approvedEffects != sha256 || had == null || replacing.id != pack.id || replacing.sha256 != had.sha256)) {
+      return const PackOutcome.failed('changed', 'Your installed plugins changed. Review this plugin again.');
+    }
+    if (!replace && had != null && (had.developer == null || had.developer != pack.developer)) return PackOutcome.failed('developer_changed', '${pack.name} is now by someone else. Remove it first, then add theirs.');
     final effects = pack.effects;
     if (pack.portable && approvedEffects != sha256) {
       final before = had?.pack;
@@ -922,7 +989,7 @@ class InstalledPlugins extends ChangeNotifier {
     if (phrases + _phrasesOf(pack) > PackLimits.phrasesInAll) return const PackOutcome.failed('too_many_phrases', 'The plugins from other developers here look for as many words as they may already: remove one first.');
 
     final dir = _storeDir(pack.id, pack.version);
-    final installedAt = had?.installedAt ?? _now();
+    final installedAt = replace ? _now() : had?.installedAt ?? _now();
     final listed = listing['listedAt'];
     // The developer too, so a copy that stops parsing here (a later app's stricter rules, a downgrade below its minApp)
     // still says whose it is.
@@ -944,8 +1011,13 @@ class InstalledPlugins extends ChangeNotifier {
       if (had?.version != pack.version) _delete(dir);
       return PackOutcome.failed('id_taken', 'Another plugin here already has its name in the app (${pack.registryId}).');
     }
+    if (replace) {
+      // Only after validation, file writes and registration have succeeded.
+      _forget(app, pack.id, null, everything: true);
+      Analytics.instance.capture(UsageEvent.pluginRemoved, {'plugin': pack.id});
+    }
     if (had != null && had.version != pack.version) _delete(_storeDir(pack.id, had.version));
-    _newJobsOff(pack, had?.pack);
+    _newJobsOff(pack, replace ? null : had?.pack);
     if (on) _reg.setOn(plugin, AppStore(app), true);
     _raiseFloor(pack.id, pack.version, sha256);
     if (!keepPause) _setPaused(pack.registryId, null);
@@ -1332,7 +1404,7 @@ class InstalledPlugins extends ChangeNotifier {
   // --- withdrawals ------------------------------------------------------------------------------------------------
 
   /// The most of the withdrawals list taken, its withdrawals and its retirements: the Marketplace reads no more
-  /// (lib/market/market_api.dart MarketReads), and the relay never keeps more (relay/lib/market.dart revocationsMost
+  /// (lib/market/market_api.dart MarketReads), and the relay never keeps more (services/relay/lib/market.dart revocationsMost
   /// and retirementsMost, which a relay test holds to these). 5,000 was fewer than a list of 1 MiB held, so a longer
   /// list was refused whole on every device and no withdrawal reached one (review, 2026-11-20).
   static const int revocationsTaken = 25000, retirementsTaken = 100;
@@ -1343,6 +1415,9 @@ class InstalledPlugins extends ChangeNotifier {
     if (json is! Map) return 0;
     final revs = json['revoked'] is List ? (json['revoked'] as List).take(revocationsTaken).toList() : const <Object?>[];
     final rets = json['retired'] is List ? (json['retired'] as List).take(retirementsTaken).toList() : const <Object?>[];
+    // Those the start left are checked first, so that none is checked twice; the queue would wait for them here too. A
+    // list with none signed by a wallet has none of those: held up here, it came after an Add asked for since.
+    if (withdrawalsDue case final due? when revs.any(_byWallet)) await due;
     final held = await _check(revs, rets);
     return _serial(() async {
       _merge(held);

@@ -1,9 +1,4 @@
-/// Claude as a chat of your own (Matt, 2026-12-09: "a "Claude" bot we can DM and work with just like the claude UI
-/// we're using now where we can give it tasks and it will open processes in threads and can concurrently work on
-/// multiple tasks, as well as open PRs merge them and make commits to the repos it has access to on the users computer
-/// ... push and release when done and make the user show up in the sidebar when the claude plugin is enabled", then
-/// "it should be smart enough to make releases straight from my phone by me feeding requests and be able to ask
-/// questions and get my feedback too").
+/// Claude as a chat of your own.
 ///
 /// **The chat.** One conversation, Claude, in Messages while the Claude plugin is on (lib/claude/claude_network.dart
 /// draws it as a network's chat, with threads). Each message written in the chat itself is a task: it becomes the root
@@ -18,22 +13,19 @@
 /// **Asking back.** Claude ends a turn with a question where it needs a decision ("Push to main, or open a PR?"); the
 /// task is then [ClaudeTaskState.asking] until the person answers in its thread.
 ///
-/// **Progress in the thread** (Matt, 2026-12-10: "Each claude session should reply to my message in a thread and post
-/// progress as messages in that thread"). What Claude says while it works, between its steps, is put in the task's
+/// **Progress in the thread**. What Claude says while it works, between its steps, is put in the task's
 /// thread as it goes ([ClaudeMessage.progress]); its last words for a turn are the answer. What the person writes in
 /// the thread meanwhile reaches Claude at its next step ([ClaudeTaskState.heard]).
 ///
-/// **Working, in the thread** (Matt, 2026-12-10: "Have a typing indicator / thinking indicator in threads when claude
-/// is working on a reply to a thread so we can track it. Right now it feels like claude drops off replying to multiple
-/// threads"). A task's thread says, over its box, that Claude is working and what on, or that it waits its turn behind
+/// **Working, in the thread**. A task's thread says, over its box, that Claude is working and what on, or that it
+/// waits its turn behind
 /// others. The computer working on a task says so again every beat while it does (ClaudeRunner.beat), so a task whose
 /// computer went quiet for [quietAfter] says so ([quietFor]) instead of looking at work; a reply in its thread then
 /// has it waiting for a computer again, and a computer that ran it takes back on starting what it had left running.
 ///
 /// **Who is ready.** A computer that can take tasks (running them on, with an Anthropic API key) says so to the
 /// account's other devices every [readyEvery], and when asked ([ready], [here]); Claude shows online while one has
-/// said so within [readyFor] (Matt, 2026-12-10: "it doesn't show as online when the computer is available and ready
-/// to work").
+/// said so within [readyFor].
 library;
 
 import 'dart:async';
@@ -61,14 +53,13 @@ class ClaudeMessage {
   /// Claude's word on how a task is going, said while it works: not its answer, so not counted as unread.
   final bool progress;
 
-  /// Pictures and files with it (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and send images in
-  /// chat"): a card of where they are and their keys (lib/friends/file_card.dart's FileCard.toJson), the files put up
-  /// sealed as a friend's are; null where it has none.
+  /// Pictures and files with it: a card of where they are and their keys (lib/friends/file_card.dart's
+  /// FileCard.toJson), the files put up sealed as a friend's are; null where it has none.
   final Map<String, Object?>? files;
 
-  /// The model and effort the person chose over the box as they wrote it (Matt, 2026-12-10: "I want to have ability to
-  /// change the model and effort from the chatbar"): words of ClaudeDeskSetup.models and .efforts; '' for the
-  /// computer's own choice in Settings › Claude. The newest a task has, of the person's, is the one it works with.
+  /// The model and effort the person chose over the box as they wrote it: words of ClaudeDeskSetup.models and
+  /// .efforts; '' for the computer's own choice in Settings › Claude. The newest a task has, of the person's, is the
+  /// one it works with.
   final String model, effort;
 
   bool get isTask => root == null;
@@ -168,8 +159,9 @@ abstract class ClaudeDmPort {
   String read();
   void write(String json);
 
-  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep].
-  Future<bool> send(Map<String, Object?> body, {required bool keep});
+  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep]. With [live],
+  /// to those that are there now and kept nowhere, where that can be told: a line of what a task is doing now.
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false});
   int now();
 }
 
@@ -199,7 +191,7 @@ class ClaudeDm extends ChangeNotifier {
   final Map<String, ClaudeMessage> _messages = {};
   final Map<String, ClaudeTaskState> _states = {};
 
-  /// Tasks put away (Matt, 2026-12-10: "the ability to archive messages"), and when that was said: the newest saying
+  /// Tasks put away, and when that was said: the newest saying
   /// wins, on each of the account's devices.
   final Map<String, ({bool on, int at})> _archived = {};
 
@@ -343,15 +335,21 @@ class ClaudeDm extends ChangeNotifier {
     _states[s.task] = next;
     _seenAt[s.task] = _port.now();
     if (!live) _save();
-    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}');
+    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}', live: live);
     notifyListeners();
+  }
+
+  /// Says again, to the devices that are there, how the tasks this computer is at work on stand: one of them has come
+  /// back, and the lines said while it was away were kept for nobody.
+  void sayRunning() {
+    for (final s in _states.values.toList()) {
+      if (s.status == ClaudeTaskStatus.running && s.runner == _readyHere) _send({'s': s.toJson()}, live: true);
+    }
   }
 
   /// What was to be kept for the account's other devices and could not be sent (the connection down, this computer
   /// asleep): the newest of each message and each task's state, by what it is (`m:<id>`, `s:<task>`), oldest first. Sent
-  /// again by [retryOwed]: lost, a task done on the computer was left running on the phone for ever, its answer unsaid
-  /// (Matt, 2026-12-10: "Claude sometimes times out connections to the macbook running it and doesn't attempt to
-  /// reconnect").
+  /// again by [retryOwed]: lost, a task done on the computer was left running on the phone for ever, its answer unsaid.
   final Map<String, Map<String, Object?>> _owed = {};
 
   /// The most kept to send again; the oldest go first.
@@ -363,11 +361,11 @@ class ClaudeDm extends ChangeNotifier {
 
   /// Sends [body]: kept for the devices away where it is what [owe] names, and kept here to send again where it could
   /// not be sent; something sent is a sign the connection is back, so what waits is sent then too.
-  void _send(Map<String, Object?> body, {String? owe}) {
+  void _send(Map<String, Object?> body, {String? owe, bool live = false}) {
     unawaited(() async {
       var ok = false;
       try {
-        ok = await _port.send(body, keep: owe != null);
+        ok = await _port.send(body, keep: owe != null, live: live);
       } catch (_) {}
       if (owe != null) {
         if (ok) {
@@ -407,11 +405,12 @@ class ClaudeDm extends ChangeNotifier {
 
   /// What another device said: a message or a task's state.
   void heard(Map<String, Object?> body) {
-    var changed = false;
+    // Something to draw, and something to keep: a line of what a task is doing now is the one and not the other.
+    var changed = false, keep = false;
     if (ClaudeMessage.fromJson(body['m']) case final m?) {
       if (!_messages.containsKey(m.id)) {
         _take(m);
-        changed = true;
+        changed = keep = true;
       }
     }
     if (ClaudeTaskState.fromJson(body['s']) case final s?) {
@@ -420,6 +419,7 @@ class ClaudeDm extends ChangeNotifier {
         _states[s.task] = s;
         _seenAt[s.task] = _port.now();
         changed = true;
+        if (had == null || !_onlyDoing(had, s)) keep = true;
       }
     }
     if (body['here'] case {'w': final String w} && final Map<Object?, Object?> here) {
@@ -435,14 +435,24 @@ class ClaudeDm extends ChangeNotifier {
     if (body['a'] case {'k': final String k, 'at': final int at} && final Map<Object?, Object?> a) {
       if (at > (_archived[k]?.at ?? 0)) {
         _archived[k] = (on: a['on'] == 1, at: at);
-        changed = true;
+        changed = keep = true;
       }
     }
     if (body['ask'] == 1) unawaited(_handOver());
-    if (changed) {
-      _save();
-      notifyListeners();
-    }
+    if (keep) _save();
+    if (changed) notifyListeners();
+  }
+
+  /// Whether [s] says no more of its task than [had] did but what it is doing now, and when: all else it says is the
+  /// same. Kept nowhere, on the device that hears it as on the one that says it ([say]'s `live`): each one kept wrote
+  /// the whole chat again, up to every 2.5 seconds of a task. It goes in with the next thing that is kept. Told by
+  /// what is said and never by what it came as: a device asked for what it has ([_handOver]) sends its tasks' states
+  /// as lines are sent.
+  static bool _onlyDoing(ClaudeTaskState had, ClaudeTaskState s) {
+    Map<String, Object?> rest(ClaudeTaskState x) => x.toJson()
+      ..remove('d')
+      ..remove('at');
+    return had.doing.isNotEmpty && s.doing.isNotEmpty && mapEquals(rest(had), rest(s));
   }
 
   /// Asks the account's other devices for what they have (a device that was away, or new).

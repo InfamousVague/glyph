@@ -1,3 +1,5 @@
+// Runs tool/release/release-all.mjs whole in a scratch folder, with stand-ins for git, gh and each platform's script.
+// A release that stopped half way picks up only what is missing, and never without a passed security check.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +13,8 @@ test('a partial release resumes only the missing platform and publishes one veri
   mkdirSync(join(dir, 'tool/lib'), { recursive: true });
   const put = (path, data) => writeFileSync(join(dir, path), data, { mode: 0o755 });
   mkdirSync(join(dir, 'tool/ci'));
-  for (const file of ['release-all.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
+  mkdirSync(join(dir, 'tool/release'));
+  for (const file of ['release/release-all.mjs', 'lib/release_source.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(dir, 'tool', file));
   }
   put('pubspec.yaml', 'version: 1.2.3+4');
@@ -23,7 +26,7 @@ test('a partial release resumes only the missing platform and publishes one veri
     case "$1" in
       status) ;;
       ls-tree) if [ -f flat ]; then
-        printf '100644 blob ${source}\\trelay/pubspec.yaml\\000100644 blob ${relay}\\textension/package.json\\000'
+        printf '100644 blob ${source}\\tservices/relay/pubspec.yaml\\000100644 blob ${relay}\\tpackages/uplink_crypto/pubspec.yaml\\000'
         exit 0
       fi
       printf '160000 commit ${relay}\\trelay\\000' ;;
@@ -78,12 +81,12 @@ test('a partial release resumes only the missing platform and publishes one veri
     }
   `;
   for (const tool of ['publish-source', 'release', 'release-mac', 'release-linux', 'release-windows', 'release-web', 'release-github', 'deploy-relays', 'release-site-versions']) {
-    put('tool/' + tool + '.mjs', script);
+    put('tool/release/' + tool + '.mjs', script);
   }
-  const start = (...args) => spawnSync(process.execPath, ['--import', './mock.mjs', 'tool/release-all.mjs', ...args], {
+  const start = (...args) => spawnSync(process.execPath, ['--import', './mock.mjs', 'tool/release/release-all.mjs', ...args], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH },
   });
-  const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+  const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean);
   put('calls','');
   const blocked = (...args) => {
     const before = calls();
@@ -97,6 +100,11 @@ test('a partial release resumes only the missing platform and publishes one veri
     }
     put('security-mode','passed');
   };
+  put('gh', '#!/bin/sh\necho ' + relay + '\n');
+  const wrong = start('--relay-first');
+  assert.match(wrong.stderr, /Release source differs/);
+  assert.deepEqual(calls(), []);
+  put('gh', '#!/bin/sh\necho ' + source + '\n');
   blocked('--relay-first');
   const first = start('--relay-first');
   assert.match(first.stderr, /Release incomplete/);
@@ -106,7 +114,8 @@ test('a partial release resumes only the missing platform and publishes one veri
   const next = start();
   assert.equal(next.status, 0, next.stderr);
   const count = name => calls().filter(line => line.startsWith(name + ' ')).length;
-  assert.equal(count('publish-source'), 1);
+  assert.equal(count('publish-source'), 0);
+  assert.ok(calls().some(l => l.startsWith('release-windows ') && l.includes('--on uplink --sha ' + source)));
   assert.equal(count('release-mac'), 1);
   assert.equal(count('release-site-versions'), 1);
   assert.equal(count('release-windows'), 2);

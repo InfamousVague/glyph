@@ -1,7 +1,6 @@
-/// What the Marketplace asks before it acts (Matt, 2026-11-20: "I would like users to be able to develop and submit their
-/// own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review
-/// process"): adding a listing after a sheet that says, from its checked package alone, what it reads and adds;
-/// switching on a plugin in development after the same sheet, which says nobody reviewed it; removing a store pack;
+/// What the Marketplace asks before it acts: adding a listing after a sheet that says, from its checked package
+/// alone, what it reads and adds; switching on a plugin in development after the same sheet, which says nobody
+/// reviewed it; removing a store pack;
 /// updating one, asking again where the new version can do more; reporting one; and the Updates page.
 library;
 
@@ -13,11 +12,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import 'market_consent.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
@@ -29,8 +26,8 @@ import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart';
 import '../../voice/channels.dart' show Voice;
-import '../boned.dart';
-import '../common.dart';
+import '../common/boned.dart';
+import '../common/common.dart';
 import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
 import '../plugins_page/plugin_art.dart';
 import '../plugins_page/plugins_page.dart' show pluginsHere, pluginMatches;
@@ -54,25 +51,19 @@ String? listingWhyNot(ListingPlugin l) {
 }
 
 /// Adds the listing [l] once its sheet is agreed to. A new version by another developer than the copy on this device
-/// first removes that copy and its choices (D.5). Toasts how it went: its first tab named, or why not.
+/// replaces that copy and clears its choices only once installation succeeds (D.5).
 Future<void> addListing(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
   final why = listingWhyNot(l);
   if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
+  final here = m.installed;
+  final original = here.storeOf(l.pack.id);
   final accepted = await showMarketConsent(context, pack: l.pack, plugin: l);
-  if (accepted && context.mounted) await _add(context, l, m);
-}
-
-/// Adds the listing once agreed to, over any store copy of the same pack already here, and says where its tab is.
-Future<void> _add(BuildContext context, ListingPlugin l, MarketState m) async {
-  if (m.installed.storeOf(l.pack.id) != null) {
-    final gone = await m.installed.removeStore(l.pack.id, forget: true);
-    if (!gone.ok) {
-      if (context.mounted) toast(context, gone.message, tone: GlacierToastTone.danger);
-      return;
-    }
+  if (!accepted || !context.mounted) return;
+  if (!identical(here, m.installed) || here.storeOf(l.pack.id)?.sha256 != original?.sha256) {
+    return toast(context, 'Your installed plugins changed. Review this plugin again.', tone: GlacierToastTone.danger);
   }
-  final out = await m.install(l, approvedEffects: l.entry.sha256);
+  final out = await m.install(l, approvedEffects: l.entry.sha256, replacing: original);
   if (!context.mounted) return;
   if (!out.ok) return toast(context, out.message, tone: GlacierToastTone.danger);
   final tab = l.pack.rules.sections.where((s) => s.kind == 'tab').firstOrNull;
@@ -127,6 +118,8 @@ Future<void> removeStorePack(BuildContext context, GhostPlugin plugin) async {
 /// can do that the copy here can't, where there is any (a new host, a new tab, a new permission).
 Future<void> updateStorePack(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
+  final why = listingWhyNot(l);
+  if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
   final grew = packGrew(l.pack, m.installed.storeOf(l.pack.id)?.pack);
   if (grew.reaches.isEmpty && grew.adds.isEmpty) return _update(context, l, m);
   final accepted = await showMarketConsent(context, pack: l.pack, plugin: l, changes: grew);
@@ -176,6 +169,7 @@ class _ReportPageState extends State<_ReportPage> {
   }
 
   Future<void> _send() async {
+    if (_sending) return;
     final m = widget.market ?? MarketState.instance;
     final id = packIdOf(widget.plugin.id);
     final username = Me.instance.username;
@@ -217,7 +211,7 @@ class _ReportPageState extends State<_ReportPage> {
               child: GestureDetector(
                 key: const ValueKey('market-report-words'),
                 onTap: _focus.requestFocus,
-                child: Container(
+                child: HoverTarget(writing: _focus, child: Container(
                   constraints: BoxConstraints(minHeight: t.lenOf('7rem')),
                   padding: EdgeInsets.all(t.space(3)),
                   decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -242,7 +236,7 @@ class _ReportPageState extends State<_ReportPage> {
                       ),
                     ),
                   ]),
-                ),
+                )),
               ),
             ),
           ]),

@@ -3,12 +3,12 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
-import 'crypto.dart';
-import 'forward_secrecy.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'moves.dart';
-import 'packet.dart';
-import 'seen.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/seen.dart';
 
 /// What became of something sent.
 class Delivery {
@@ -89,9 +89,7 @@ abstract class PeerBook {
   Peer? byId(String id);
 }
 
-/// Chooses a route for each thing sent, and makes one stream of what all of them bring (Matt, 2026-11-14:
-/// "implement a full relay system for the app that's replacable and swappable", "multiple sources to feed data to
-/// eachother from wifi locally, p2p, internet, sms, etc").
+/// Chooses a route for each thing sent, and makes one stream of what all of them bring.
 ///
 /// **Sending.** The routes are tried in the person's order ([order]; the relay's hub, then the direct route, then
 /// the local network, then SMS, where they have not said: the relay comes first, docs/OPEN_NETWORK.md). One is
@@ -118,13 +116,13 @@ abstract class PeerBook {
 /// takes the other's answer, and what is sent again goes again by each ([_sendAgain]).
 ///
 /// **Sealing.** Everything is sealed with the key the two installs share unless the sender says not to, and
-/// nothing unsealed is taken from someone a key is held for (Matt: "everything should habe the option for
-/// encryption"). With no key yet, only a greeting in the clear passes ([strangers]).
+/// nothing unsealed is taken from someone a key is held for. With no key yet, only a greeting in the clear passes
+/// ([strangers]).
 ///
 /// **Arriving.** A packet is put back together if it came in pieces, opened, told apart from copies that came
 /// another way, answered, and passed on ([received]).
 ///
-/// **Forward secrecy** (GMFB-26, lib/net/forward_secrecy.dart). With [fs] given, everything sealed carries this
+/// **Forward secrecy** (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart). With [fs] given, everything sealed carries this
 /// device's prekey, and what goes to someone whose devices offered theirs is sealed under a one-off key for those
 /// devices; to anyone else (a build from before, or someone not heard from in a week) it goes sealed the old way. A
 /// route that carries only small packets (a data text) takes the old sealing, without the prekey. A packet sealed for
@@ -508,8 +506,8 @@ class Switchboard {
       // Only something sealed is answered: an answer goes sealed with the key held for whoever sent it, and the other
       // end takes nothing in the clear but a greeting, which it never answers ([_arrived]). A friend request, or a
       // move passed on, asks an answer all the same (an envelope does unless told not to), and waited [ackWait] for
-      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11; Matt:
-      // "start on … anything else you found"). What the route itself says of it (handed, kept, passed to another
+      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11). What
+      // the route itself says of it (handed, kept, passed to another
       // relay or refused) is what tells, and comes with the route's own answer.
       final wait = sealed && envelope.ack && c.traits.live ? (_waiting[envelope.id] ??= Completer<void>()) : null;
       if (wait != null) waits = true;
@@ -871,6 +869,8 @@ class Switchboard {
     }
     if (clear == null) return;
     final envelope = Envelope.decode(clear);
+    // That it came is written in two seconds, but for what only passes, which waits some minutes (remembered either way).
+    if (whole.fs && !replay && !(envelope?.passing ?? false)) fs?.saveSoon();
     if (envelope == null) return;
     // Not before the list of envelopes seen is read: until it is, one that came before, or this device's own handed
     // back, can't be known for it. The app starts reading it as it starts and doesn't wait (lib/net/net.dart), so what
@@ -947,7 +947,7 @@ class Switchboard {
     // And not come before in the last forty days, whatever was closed or forgotten since (M2). What nobody wrote
     // (typing, a receipt, a profile) is not kept: it says nothing twice that it didn't say once. A packet sealed the old
     // way opens for ever, so its envelope is held to its date besides (above); a forward-secret one's prekey is its limit.
-    if (seen != null && seen.loaded && !envelope.nobodyWrote && seen.take('${peer.id}:${envelope.id}', envelope.at, aged: !whole.fs) != Seen.fresh) return;
+    if (seen != null && seen.loaded && !envelope.nobodyWrote && seen.take('${peer.id}:${envelope.id}', envelope.at, aged: !whole.fs, slow: envelope.passing) != Seen.fresh) return;
     maybeOld();
     _logged(() => log?.came(peer, envelope, via: a.carrier));
     _received.add(Received(peer, envelope, a.carrier, arrived: a));

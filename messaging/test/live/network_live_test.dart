@@ -21,8 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/update_keys.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/net/auto_relay.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/home_record.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -210,7 +210,7 @@ void main() {
     final gave = _homeAnswer(x.hub, bKeys.id);
     xHomes.give(bRec.toJson());
     expect((await gave)['ok'], isTrue);
-    // London keeps nothing for a name that has never signed in there, record or not (relay/lib/federation.dart, the
+    // London keeps nothing for a name that has never signed in there, record or not (services/relay/lib/federation.dart, the
     // `!_knows(to)` refusal): Sydney says B's record to it and tries once more (`to`), and is refused again. Either way
     // the app's own sending again (lib/friends/friends.dart) is what brings it.
     final packet = NetCrypto.randomBytes(40);
@@ -282,7 +282,7 @@ void main() {
   // London keeps what another relay passes it only for someone who has signed in there or given it their own record
   // there (the test before last). Homes.moveTo gave the record naming London to the relay being left first, and friends
   // heard it from there: what they wrote before the app had signed in at London was refused twice, and the app said
-  // "their relay would not take it" (found with this suite, 2026-12-11; Matt: "start on … anything else you found"). It
+  // "their relay would not take it" (found with this suite, 2026-12-11). It
   // signs in at the new relay and gives it the record there first.
   test('an account that moves as the app moves it: a friend\'s packet before it has signed in at the new relay for good is kept there, not refused (syd → lhr, from fra)', () async {
     final old = relay('syd'), next = relay('lhr'), third = relay('fra');
@@ -675,7 +675,7 @@ void main() {
         print('$apkFeed: ${j['version']} (${j['versionCode']}), $file ${head.status}');
       }
     }
-    // The app in a browser (tool/release-web.mjs): Flutter's version.json beside it.
+    // The app in a browser (tool/release/release-web.mjs): Flutter's version.json beside it.
     final web = await _get(Uri.https(siteHost, '/app/version.json'));
     final wj = web.status == 200 ? jsonDecode(web.text) : null;
     if (wj is! Map || wj['version'] is! String) {
@@ -702,12 +702,12 @@ void main() {
         verified.add(h.group(1)!);
       }
     }
-    final ours = jsonDecode(File('site/.well-known/assetlinks.json').readAsStringSync()) as List;
+    final ours = jsonDecode(File('website/public/.well-known/assetlinks.json').readAsStringSync()) as List;
     final package = RegExp(r'applicationId = "([^"]+)"').firstMatch(File('android/app/build.gradle.kts').readAsStringSync())!.group(1)!;
     final prints = {for (final s in ours) if (s['target']['package_name'] == package) ...(s['target']['sha256_cert_fingerprints'] as List).cast<String>()};
     print('Android verifies $verified for $package, key ${prints.join(' ')}');
     expect(verified, isNotEmpty);
-    expect(prints, isNotEmpty, reason: 'site/.well-known/assetlinks.json names no key for $package');
+    expect(prints, isNotEmpty, reason: 'website/public/.well-known/assetlinks.json names no key for $package');
     for (final host in {...verified, 'uplinkmessenger.com', backendHost}) {
       final must = verified.contains(host);
       final u = Uri.https(host, '/.well-known/assetlinks.json');

@@ -3,7 +3,7 @@
 Every Uplink account is a P-256 key pair; its **name** on the network is the first 16 bytes of the SHA-256
 of the compressed public key, in hex (`docs/OPEN_NETWORK.md`, section 1). This page says how that key is shown to the
 world, how a statement signed with it is written and checked, and how friends vouch for each other. The code is
-`lib/me/identity.dart`, `lib/friends/vouches.dart` and `lib/ui/identity_ui.dart`; `tool/check-proof.mjs` checks a
+`lib/me/identity.dart`, `lib/friends/vouches.dart` and `lib/ui/people/identity_ui.dart`; `tool/check-proof.mjs` checks a
 statement with nothing but Node.
 
 ## The account key as a did:key
@@ -15,7 +15,7 @@ The app shows the account's public key as a [did:key](https://w3c-ccg.github.io/
 `0x80 0x24` is the varint of multicodec `p256-pub` (0x1200), so every one starts `did:key:zDn`. Nothing is looked up to
 read it: the key is inside. It is the key the network knows the account by, the same on every device of the account.
 Where the device is signed in to an account made from recovery words, Settings › Me › Profile shows that account's
-`0x…` address too (`lib/account/account_crypto.dart`); there is no second DID method.
+`0x…` address too (`packages/uplink_crypto/lib/account_crypto.dart`); there is no second DID method.
 
 ## A signed statement
 
@@ -47,7 +47,7 @@ Profile › Sign a statement makes a block like this (the statement is up to 280
 Header lines are `Name: value`, trimmed the same way; their names are read without regard to case, and text before
 `BEGIN` and after `END` is passed over, so a proof can be pasted into a longer post. The block itself, from `BEGIN` to
 the end of `END`, is at most 8192 characters. The app and `tool/check-proof.mjs` follow these rules exactly, and a
-test holds them to the same answer on each edge (`test/identity_test.dart`).
+test holds them to the same answer on each edge (`test/me/identity_test.dart`).
 
 ### Checking one without the app
 

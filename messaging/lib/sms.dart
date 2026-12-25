@@ -1,4 +1,5 @@
-import 'dm_reply.dart';
+import 'chat/dm_reply.dart';
+import 'native_client.dart';
 import 'platform_info.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -7,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'desktop/linux_voice.dart' show LinuxVoice;
 import 'files/file_kinds.dart';
 import 'kept_lists.dart';
+import 'memory_policy.dart';
 import 'analytics/analytics.dart';
 import 'store_build.dart';
 import 'net/required_version.dart';
@@ -14,7 +16,11 @@ import 'package:flutter/services.dart';
 
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
-  const Person({required this.address, this.name, this.photo, this.business});
+  const Person({required this.address, this.name, this.photo, this.business, this.gmGroup});
+
+  /// The source conversation, carried with each row because callers open threads with just their people.
+  /// An empty ID denotes a group that cannot safely be answered.
+  final String? gmGroup;
   final String address;
   final String? name;
   final String? photo;
@@ -24,12 +30,27 @@ class Person {
   /// contacts, so what is sorted and hushed for someone unknown is for it too.
   final String? business;
 
+  /// Whether [other] says everything this does: every field above.
+  bool same(Person other) => address == other.address && name == other.name && photo == other.photo && business == other.business && gmGroup == other.gmGroup;
+
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
 
   factory Person.from(Map m) =>
-      Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?);
+      Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?, gmGroup: m['gmGroup'] as String?);
 }
+
+bool isGmPlaceholder(String address) => address.trim().toLowerCase().endsWith('@rcs.google.com');
+
+/// A group notice can name just its latest writer. Never treat that writer as the recipient.
+String? gmGroupOf(List<Person> people) {
+  if (people.any((p) => isGmPlaceholder(p.address))) return '';
+  if (!people.any((p) => p.gmGroup != null)) return null;
+  final id = people.first.gmGroup;
+  return id != null && people.every((p) => p.gmGroup == id) ? id : '';
+}
+
+const gmGroupUnavailable = "Can't verify this group. Open the conversation in Google Messages.";
 
 /// One conversation as the list shows it, read from the map the native side (or the link to the phone) answers with.
 class Conversation {
@@ -106,19 +127,40 @@ class Conversation {
   /// The group of friends this conversation is (lib/friends/groups.dart), by its id; null for any other.
   final String? groupId;
 
+  /// Whether [o] is this conversation with nothing in it changed: every field above, and everyone in it. What a list read
+  /// again is held against ([sameConversations]), so a field left out here would be one the list never hears change:
+  /// test/ui/chat/perf_audit6_list2_test.dart reads the fields from this file.
+  bool same(Conversation o) =>
+      id == o.id &&
+      date == o.date &&
+      snippet == o.snippet &&
+      unread == o.unread &&
+      error == o.error &&
+      archived == o.archived &&
+      pinned == o.pinned &&
+      muted == o.muted &&
+      heard == o.heard &&
+      blocked == o.blocked &&
+      draft == o.draft &&
+      encrypted == o.encrypted &&
+      name == o.name &&
+      groupId == o.groupId &&
+      people.length == o.people.length &&
+      people.indexed.every((p) => p.$2.same(o.people[p.$1]));
+
   /// What the conversation is called: its name where it was given one, else its people.
-  String get title => name ?? peopleTitle(people);
+  String get title => name ?? (people.length == 1 && gmGroupOf(people) != null ? 'Group chat' : peopleTitle(people));
 
   /// A conversation by its people: the one person, or a group's first names.
   static String peopleTitle(List<Person> people) => people.isEmpty ? 'Unknown' : people.map((p) => people.length > 1 ? p.label.split(' ').first : p.label).join(', ');
   /// More than one other person, or a group of friends (which may have no one else in it yet).
-  bool get group => people.length > 1 || groupId != null;
+  bool get group => people.length > 1 || groupId != null || gmGroupOf(people) != null;
 
   factory Conversation.from(Map m) => Conversation(
         id: (m['id'] as num).toInt(),
         date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt()),
         people: [for (final p in (m['people'] as List? ?? const [])) Person.from(p as Map)],
-        // A reply (GMFB-93) by its answer, not the quote over it (lib/dm_reply.dart).
+        // A reply (GMFB-93) by its answer, not the quote over it (lib/chat/dm_reply.dart).
         snippet: dmReplyShown((m['snippet'] as String?) ?? ''),
         unread: m['unread'] == true,
         error: m['error'] == true,
@@ -149,7 +191,7 @@ class Attachment {
   /// ending is asked instead (GMFB-60: a sound.ogg and a photo.heic that came so were each a file's row).
   bool get _untyped => type.isEmpty || type.endsWith('/octet-stream');
 
-  /// A picture: drawn as one, or as a file's row where this device can't read it (lib/ui/thread.dart).
+  /// A picture: drawn as one, or as a file's row where this device can't read it (lib/ui/chat/thread.dart).
   bool get isImage => type.startsWith('image/') || (_untyped && FileKind.drawsAsPicture(name ?? ''));
 
   /// Sound: a voice message (android Voice.kt records them) or a sound's file, drawn with a player.
@@ -158,7 +200,7 @@ class Attachment {
   /// The endings an untyped file is taken as sound by: the common ones, Ogg's among them (.ogg, .oga, .opus).
   static const _sounds = {'ogg', 'oga', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'flac'};
 
-  /// A video: drawn as a picture of where it starts, with a button that plays it (lib/ui/video.dart).
+  /// A video: drawn as a picture of where it starts, with a button that plays it (lib/ui/calls/video.dart).
   bool get isVideo => type.startsWith('video/');
 
   /// The ending a file of this kind goes by, for a player that tells the kind by it: the name's own where it has a
@@ -178,6 +220,10 @@ class Attachment {
 
   /// One of Uplink's stickers (android Sender.sendSticker names them so): drawn small, on the page.
   bool get isSticker => isImage && (name ?? '').split('/').last.startsWith('ghost-sticker');
+
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/friends/perf_audit6_dm_test.dart fails until it is).
+  bool same(Attachment other) => id == other.id && type == other.type && name == other.name;
 }
 
 /// A lot of conversations, and the row of Android's list the next lot starts at: null at the end.
@@ -202,6 +248,15 @@ List<Conversation> mergeConversations(List<Conversation>? old, List<Conversation
     return byDate != 0 ? byDate : b.id.compareTo(a.id);
   });
   return all;
+}
+
+/// Whether [a] and [b] are the same conversations in the same order, with nothing in any of them changed.
+bool sameConversations(List<Conversation> a, List<Conversation> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i]) && !a[i].same(b[i])) return false;
+  }
+  return true;
 }
 
 /// sending, sent, delivered, failed, received, and for a picture message the carrier has announced that is not here:
@@ -271,6 +326,29 @@ class Message {
   /// What the message is known by across the kinds.
   String get key => '$kind:$id';
 
+  /// Whether [other] says everything this does: a conversation read again keeps the messages it had, so that only the
+  /// rows of those that changed are drawn (lib/ui/chat/thread.dart). Each field is here, and a new one belongs here too
+  /// (test/friends/perf_audit6_dm_test.dart fails until it is).
+  bool same(Message other) =>
+      id == other.id &&
+      kind == other.kind &&
+      address == other.address &&
+      body == other.body &&
+      date == other.date &&
+      outgoing == other.outgoing &&
+      state == other.state &&
+      attachments.length == other.attachments.length &&
+      attachments.indexed.every((a) => a.$2.same(other.attachments[a.$1])) &&
+      edited == other.edited &&
+      original == other.original &&
+      encrypted == other.encrypted &&
+      notice == other.notice &&
+      why == other.why &&
+      missing == other.missing &&
+      via == other.via &&
+      read == other.read &&
+      listEquals(reactions, other.reactions);
+
   factory Message.from(Map m) => Message(
         id: (m['id'] as num).toInt(),
         kind: m['kind'] as String,
@@ -324,6 +402,18 @@ class MmsStatus {
         waiting: (m['waiting'] as num?)?.toInt() ?? 0,
       );
 
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/friends/perf_audit6_dm_test.dart fails until it is).
+  bool same(MmsStatus other) =>
+      dataOn == other.dataOn &&
+      carrier == other.carrier &&
+      sim == other.sim &&
+      allowed == other.allowed &&
+      maxBytes == other.maxBytes &&
+      (lastSend?.same(other.lastSend) ?? other.lastSend == null) &&
+      (lastDownload?.same(other.lastDownload) ?? other.lastDownload == null) &&
+      waiting == other.waiting;
+
   /// What would stop one going, in a line; null where nothing is seen to.
   String? get obstacle => !sim
       ? 'There is no SIM for texts'
@@ -353,6 +443,10 @@ class MmsAttempt {
   final DateTime at;
   final bool ok;
   final String detail;
+
+  /// Whether [other] says everything this does.
+  bool same(MmsAttempt? other) => other != null && at == other.at && ok == other.ok && detail == other.detail;
+
   factory MmsAttempt.from(Map m) => MmsAttempt(at: DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()), ok: m['ok'] == true, detail: (m['detail'] as String?) ?? '');
   /// The attempt in a line, with its time to the minute.
   String get line => '${ok ? 'worked' : 'failed'}: $detail (${at.toIso8601String().substring(0, 16).replaceFirst('T', ' ')})';
@@ -418,6 +512,20 @@ class SmsStatus {
   /// The app can run: the default, or beside Google Messages.
   bool get usable => isDefault || beside;
 
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too, as in the other
+  /// answers that Settings compares with the last ones (test/ui/settings/perf_audit6_settings2_test.dart fails until it is).
+  bool same(SmsStatus other) =>
+      battery == other.battery &&
+      isDefault == other.isDefault &&
+      contacts == other.contacts &&
+      notifications == other.notifications &&
+      phone == other.phone &&
+      gmInstalled == other.gmInstalled &&
+      bridge == other.bridge &&
+      sms == other.sms &&
+      gmDefault == other.gmDefault &&
+      bubbles == other.bubbles;
+
   factory SmsStatus.from(Map m) => SmsStatus(
         isDefault: m['isDefault'] == true,
         contacts: m['contacts'] == true,
@@ -453,6 +561,22 @@ class E2eState {
 
   /// The same record with [friend] changed, and everything else as it is.
   E2eState withFriend(String friend) => E2eState(address: address, state: state, verified: verified, changed: changed, safety: safety, person: person, hasGhost: hasGhost, declined: declined, plain: plain, friend: friend, id: id, otherIds: otherIds);
+
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/ui/chat/perf_audit6_thread_test.dart fails until it is).
+  bool same(E2eState other) =>
+      address == other.address &&
+      state == other.state &&
+      verified == other.verified &&
+      changed == other.changed &&
+      safety == other.safety &&
+      (person == null ? other.person == null : other.person != null && person!.same(other.person!)) &&
+      hasGhost == other.hasGhost &&
+      declined == other.declined &&
+      plain == other.plain &&
+      friend == other.friend &&
+      id == other.id &&
+      listEquals(otherIds, other.otherIds);
 
   /// A different key arrived from someone already exchanged with.
   final bool changed;
@@ -537,6 +661,20 @@ class Arriving {
   /// RCS is worth talking about: the app being left keeps RCS chats, and is still on the phone.
   bool get rcsLikely => oldHasRcs && oldInstalled;
 
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(Arriving other) =>
+      old == other.old &&
+      oldLabel == other.oldLabel &&
+      oldInstalled == other.oldInstalled &&
+      oldHasRcs == other.oldHasRcs &&
+      texts == other.texts &&
+      recentTexts == other.recentTexts &&
+      pictures == other.pictures &&
+      lastReceived == other.lastReceived &&
+      samsungChats == other.samsungChats &&
+      sideloaded == other.sideloaded &&
+      android == other.android;
+
   factory Arriving.from(Map m) => Arriving(
         old: m['old'] as String?,
         oldLabel: m['oldLabel'] as String?,
@@ -568,6 +706,18 @@ class UpdateState {
   /// The oldest version still let on, where apk.json names one its own release meets (lib/net/required_version.dart).
   final String? required;
 
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(UpdateState other) =>
+      phase == other.phase &&
+      current == other.current &&
+      available == other.available &&
+      progress == other.progress &&
+      error == other.error &&
+      auto == other.auto &&
+      canInstall == other.canInstall &&
+      source == other.source &&
+      required == other.required;
+
   factory UpdateState.from(Map m) => UpdateState(
         phase: (m['phase'] as String?) ?? 'idle',
         current: (m['current'] as String?) ?? '',
@@ -583,8 +733,10 @@ class UpdateState {
 
 /// What a notification or another app asked to open.
 class OpenRequest {
-  const OpenRequest({this.thread, this.addresses = const [], this.body, this.computers = false, this.pairing, this.inbox, this.circle, this.add, this.relay});
+  const OpenRequest({this.homeWidget, this.thread, this.addresses = const [], this.body, this.computers = false, this.pairing, this.inbox, this.circle, this.add, this.relay});
   final int? thread;
+
+  final String? homeWidget;
 
   /// A chat on Signal or Telegram (`network:chat`), from its notification (lib/inbox/alerts.dart).
   final String? inbox;
@@ -633,6 +785,7 @@ class OpenRequest {
                                   ? 'share'
                                   : 'conversation';
   factory OpenRequest.from(Map m) => OpenRequest(
+        homeWidget: m['homeWidget'] as String?,
         thread: (m['thread'] as num?)?.toInt(),
         addresses: [for (final a in (m['addresses'] as List? ?? const [])) a as String],
         body: m['body'] as String?,
@@ -659,6 +812,9 @@ class Computer {
 
   /// How it is connected now: local, relay, or null when it is not.
   final String? via;
+
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(Computer other) => id == other.id && name == other.name && mode == other.mode && relay == other.relay && since == other.since && seen == other.seen && via == other.via;
 
   factory Computer.from(Map m) => Computer(
         id: (m['id'] as String?) ?? '',
@@ -793,14 +949,25 @@ class VoicePlayback {
 
 /// The native side (android/.../MainActivity.kt): Android's SMS database, sending, the SMS role.
 class Sms {
-  Sms._();
+  Sms._() {
+    // This singleton lives for the process. Trim already-loaded attachments
+    // on pressure even if the user never opens another message.
+    MemoryPolicy.constrained.addListener(_trimParts);
+  }
   static final Sms instance = Sms._();
 
   static SmsCalls _calls = const _ChannelCalls();
   static const _events = EventChannel('ghost_messaging/events');
 
   /// The Mac sets this to its link to the phone before anything is drawn (lib/desktop/remote.dart).
-  static set calls(SmsCalls calls) => _calls = calls;
+  static set calls(SmsCalls calls) {
+    if (identical(_calls, calls)) return;
+    // A part number only identifies a file within its source. Old completions
+    // are ignored by part() after the matching future leaves the cache.
+    instance._parts.removeWhere((id, _) => id > 0);
+    instance._partFiles.clear();
+    _calls = calls;
+  }
 
   /// These screens are not on the Android phone: no texts here, so what only the phone can do is not offered. True on
   /// a computer and on an iPhone, paired or not.
@@ -810,14 +977,13 @@ class Sms {
   // ignore: unnecessary_getters_setters
   static SmsCalls get calls => _calls;
 
-  /// An iPhone of its own (lib/standalone; Matt, 2026-11-15: "roll a version of the app that works without sms"):
+  /// An iPhone of its own (lib/standalone):
   /// no phone to ask, so the routes, the relay server's directory, friends by username and calls run here, as they do
   /// on the phone. Set before anything is drawn.
   static bool standalone = false;
 
-  /// A computer of its own ([standalone]) with a phone linked for its texts (lib/desktop/desk_texts.dart; Matt,
-  /// 2026-12-11: "linking a phone should be a secondary optional step that you can do just to sync things over the
-  /// network and sync SMS"): everything is the computer's, and the phone's texts are laid beside its conversations.
+  /// A computer of its own ([standalone]) with a phone linked for its texts (lib/desktop/desk_texts.dart): everything
+  /// is the computer's, and the phone's texts are laid beside its conversations.
   /// Set before anything is drawn.
   static bool phoneTexts = false;
 
@@ -825,9 +991,9 @@ class Sms {
   /// (linked the old way, or [phoneTexts]); not on a device of its own with none.
   static bool get texts => !standalone || phoneTexts;
 
-  /// An Android phone that passed texts by (lib/first_start.dart) and is not (yet) the texting app (Matt, 2026-11-20:
-  /// "rework the onboarding on mobile so that SMS is not required"): Android is asked for no conversations, which it
-  /// would refuse without the texting app's permissions; friends' chats, circles and the networks go on as ever.
+  /// An Android phone that passed texts by (lib/first_start.dart) and is not (yet) the texting app: Android is asked
+  /// for no conversations, which it would refuse without the texting app's permissions; friends' chats, circles and
+  /// the networks go on as ever.
   static bool textsOff = false;
 
   /// What these screens ask of is a paired Android phone (a computer, or an iPhone paired with one): the routes,
@@ -836,8 +1002,7 @@ class Sms {
 
   /// Whether the app's own network (the routes, friends by username, the directory) runs here, under this install's
   /// identity: the phone, an iPhone of its own, a computer of its own, and a computer paired with a phone that has
-  /// taken the phone's identity for its friends and circles (lib/desktop/own_calls.dart; Matt, 2026-11-18: "I want
-  /// desktop to be able to run standalone for internal friends and circles ... even if the desktop is linked").
+  /// taken the phone's identity for its friends and circles (lib/desktop/own_calls.dart).
   static bool get ownNetwork => !paired || _calls is OwnNetworkCalls;
 
   /// A paired computer whose Settings › Me and friends are the phone's, asked across the link: one that has not taken
@@ -853,7 +1018,7 @@ class Sms {
   /// A computer's window rather than a phone's screen: the sizes a window is read at (smaller bubbles and dock).
   static bool get computer => remote && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux || browserWide);
 
-  /// A page in a browser (lib/web; Matt: "the full web client"): a device of its own ([standalone]) that has no folder
+  /// A page in a browser (lib/web): a device of its own ([standalone]) that has no folder
   /// to keep files in, no helper programs, nothing native behind the app's channels and, in this first version, no
   /// calls unless its build has them. Screens leave out what would need one of those ([callsHere], and each place that asks this). Set before
   /// anything is drawn; false on every phone and computer.
@@ -865,16 +1030,16 @@ class Sms {
   static String browserName = 'Browser';
 
   /// Whether a voice or video call can be made or joined here: on every phone and computer; in a browser where its
-  /// build has them ([browserCalls]), through the page's own WebRTC (lib/voice/call_sound.dart plays what arrives).
+  /// build has them ([browserCalls]), through the page's own WebRTC (packages/uplink_voice/lib/call_sound.dart plays what arrives).
   static bool get callsHere => !browser || browserCalls;
 
   /// Calls in a browser (GMFB-30, GMFB-51): lib/web/app.dart sets this as the page starts, on in every build unless it
-  /// left them out (`tool/build-web.mjs --no-calls`, which says `--dart-define=GHOST_WEB_CALLS=false`). Off, a browser
+  /// left them out (`tool/build/build-web.mjs --no-calls`, which says `--dart-define=GHOST_WEB_CALLS=false`). Off, a browser
   /// offers no way into a call.
   static bool browserCalls = false;
 
   /// Files spaces in a browser (GMFB-30; docs/OPEN_NETWORK.md part 6): lib/web/app.dart sets this as the page starts,
-  /// on in every build unless it left them out (`tool/build-web.mjs --no-files`, which says
+  /// on in every build unless it left them out (`tool/build/build-web.mjs --no-files`, which says
   /// `--dart-define=GHOST_WEB_FILES=false`). Off, a browser offers no Files space.
   static bool browserFiles = false;
 
@@ -891,7 +1056,7 @@ class Sms {
     final calls = _calls;
     // The phone itself, straight by its channel or behind what keeps its friends by username (lib/standalone/overlay.dart):
     // everything. Missing the second hid Add an attachment, Stickers and the microphone on every Android phone from
-    // 71d8d197e (Matt, 2026-11-15: "Im missing the button to send picture and videos to people").
+    // 71d8d197e.
     if (calls is _ChannelCalls || calls is PhoneSide) return true;
     return calls is CapableCalls && (calls as CapableCalls).caps.contains(what);
   }
@@ -900,7 +1065,7 @@ class Sms {
   final changes = StreamController<int>.broadcast();
 
   /// A conversation marked read from here, once the phone has done it: the list reads its row again
-  /// (lib/conversation_feed.dart). Not said on [changes], which an open conversation answers by reading itself and
+  /// (lib/chat/conversation_feed.dart). Not said on [changes], which an open conversation answers by reading itself and
   /// marking itself read again; and beside Google Messages the phone says nothing of a conversation read, since
   /// Android's own database is not written.
   final reads = StreamController<int>.broadcast();
@@ -989,6 +1154,9 @@ class Sms {
     } catch (_) {}
   }
 
+  /// Android added, removed or resized a launcher widget.
+  final widgetsChanged = StreamController<void>.broadcast();
+
   /// The person's choices were changed from Android's side (a chat background someone shared): read them again.
   final prefsChanged = StreamController<void>.broadcast();
 
@@ -1025,6 +1193,7 @@ class Sms {
       if (m['type'] == 'changed') changes.add((m['thread'] as num?)?.toInt() ?? -1);
       if (m['type'] == 'open') opens.add(OpenRequest.from(m));
       if (m['type'] == 'update' && !StoreBuild.on) updates.add(_heardUpdate(UpdateState.from(m)));
+      if (m['type'] == 'widgets') widgetsChanged.add(null);
       if (m['type'] == 'prefs') prefsChanged.add(null);
       if (m['type'] == 'leaveCall') leaveCall.add(null);
       if (m['type'] == 'ringAction' && m['do'] is String) ringAction.add(m['do'] as String);
@@ -1055,10 +1224,12 @@ class Sms {
   }
 
   /// Friends by username (lib/friends/buddies.dart): the list, kept where the phone works out each one's sealing key
-  /// (android Buddies.kt). Nothing on a computer, which speaks through its phone.
-  Future<void> buddiesKeep(String json) async {
+  /// (android Buddies.kt). Nothing on a computer, which speaks through its phone. [quiet]: whoever keeps it has the
+  /// routes read again and the screens told itself, so the choices aren't said to have changed ([prefsChanged]) too,
+  /// which did both a second time.
+  Future<void> buddiesKeep(String json, {bool quiet = false}) async {
     if (!ownNetwork) return;
-    await _calls.invokeMethod('buddiesKeep', {'json': json});
+    await _calls.invokeMethod('buddiesKeep', {'json': json, if (quiet) 'quiet': true});
   }
 
   /// The list [buddiesKeep] kept, as JSON; an empty list on a computer that speaks through its phone.
@@ -1070,7 +1241,7 @@ class Sms {
   /// This phone's signature over [message], r then s.
   Future<Uint8List> netSign(List<int> message) async => (await _calls.invokeMethod('netSign', {'message': Uint8List.fromList(message)})) as Uint8List;
 
-  // --- an Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts") ----------
+  // --- an Uplink account (lib/account)
 
   /// This install's identity's private key, 32 bytes, for an account's sealed backup: an account made on an install
   /// that had its own key keeps that key, and a new device signing in gets it back. Asked only to seal it.
@@ -1163,8 +1334,8 @@ class Sms {
   /// far (lib/standalone/chats.dart textIn). [mid]: the message's own name, as for [netTextOut]. The time it is kept at
   /// here (news is never kept at or before what has been read), which its copy for the account's other devices says so
   /// every device holds it at the same moment; null where the store doesn't say (the phone's own, for a number).
-  Future<int?> netTextIn(String address, String body, int at, {bool fresh = true, String? mid}) async {
-    final kept = await _calls.invokeMethod('netTextIn', {'address': address, 'body': body, 'at': at, 'fresh': fresh, 'mid': ?mid});
+  Future<int?> netTextIn(String address, String body, int at, {bool fresh = true, String? mid, String? score}) async {
+    final kept = await _calls.invokeMethod('netTextIn', {'address': address, 'body': body, 'at': at, 'fresh': fresh, 'mid': ?mid, 'score': ?score});
     return kept is num ? kept.toInt() : null;
   }
 
@@ -1209,15 +1380,15 @@ class Sms {
   /// What the phone lets the app do now, and Android asked to make it the default texting app.
   Future<SmsStatus> status() async => SmsStatus.from(await _calls.invokeMethod('status') as Map);
 
-  /// The app was started with no screen (android MainActivity.startScreenless; Matt, 2026-12-07: "I don't see stuff
-  /// like "new message from tintin" with a message preview"): a closed phone's look found something held for it at the
-  /// relay, and the app runs to take it and say who wrote and what. Nobody opened it, so it says it is put away
+  /// The app was started with no screen (android MainActivity.startScreenless): a closed phone's look found something
+  /// held for it at the relay, and the app runs to take it and say who wrote and what. Nobody opened it, so it says
+  /// it is put away
   /// (lib/main.dart), asks the person nothing, and counts no opening (lib/analytics). False again once a screen shows it.
   static bool noScreen = false;
 
   /// Asks the phone whether this start has a screen ([noScreen]); it has wherever that can't be asked.
   Future<bool> hasScreen() async {
-    if (remote || !PlatformInfo.isAndroid) return true;
+    if (remote || NativeClient.current != NativeClient.android) return true;
     try {
       return await _calls.invokeMethod<bool>('screen') ?? true;
     } catch (_) {
@@ -1269,9 +1440,9 @@ class Sms {
   Future<List<Conversation>> conversations() async =>
       [for (final c in (await _calls.invokeMethod<List>('conversations')) ?? const []) Conversation.from(c as Map)];
 
-  /// Conversations, the newest first, a lot at a time (Matt, 2026-11-13: "see if we can load by most recent first so
-  /// that things are faster"): [limit] of them from the [offset]th row of Android's list. [pinned] adds what heads
-  /// the screen however old it is, for the first lot: the pinned ones, and the newest few unread ones (android
+  /// Conversations, the newest first, a lot at a time: [limit] of them from the [offset]th row of Android's list.
+  /// [pinned] adds what heads the screen however old it is, for the first lot: the pinned ones, and the newest few
+  /// unread ones (android
   /// Store.conversationsPage). [archived]: the archived ones alone, all at once.
   Future<ConversationPage> conversationsPage({int limit = 0, int offset = 0, bool pinned = false, bool archived = false, bool localOnly = false}) async {
     final answer = (await _calls.invokeMethod<Map>('conversationsPage', {'limit': limit, 'offset': offset, 'pinned': pinned, 'archived': archived, if (localOnly) 'localOnly': true})) ?? const {};
@@ -1304,8 +1475,17 @@ class Sms {
 
   /// Sends [body] to [addresses], with [attachments] (content addresses) as a picture message; answers the
   /// conversation it went into.
-  Future<int> send(List<String> addresses, String body, {List<String> attachments = const []}) async =>
-      ((await _calls.invokeMethod('send', {'addresses': addresses, 'body': body, 'attachments': attachments})) as num).toInt();
+  Future<int> send(List<String> addresses, String body, {List<String> attachments = const [], int? thread}) async {
+    if (addresses.any(isGmPlaceholder)) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+    return ((await _calls.invokeMethod('send', {'addresses': addresses, 'body': body, 'attachments': attachments, 'thread': ?thread})) as num).toInt();
+  }
+
+  /// No recipient list, queued SMS, or fallback to an older phone's address-based send.
+  Future<void> sendGmGroup(int thread, String conv, String body, {List<String> attachments = const []}) async {
+    if (conv.trim().isEmpty) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+    final accepted = await _calls.invokeMethod('sendGmGroup', {'thread': thread, 'conv': conv, 'body': body, 'attachments': attachments});
+    if (accepted != thread) throw PlatformException(code: 'group', message: gmGroupUnavailable);
+  }
 
   /// Sends one of the app's stickers (lib/stickers.dart) as a picture message: [picture] is its bytes, [name] its
   /// pack and number.
@@ -1351,8 +1531,16 @@ class Sms {
   Future<void> retryDownload(Message m) => _calls.invokeMethod('retryDownload', {'id': m.id});
   // Deleted beside Google Messages, a conversation or text may be one Uplink only leaves out: that list is kept on the
   // account too (lib/kept_lists.dart).
-  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then((_) => KeptLists.instance.changed());
-  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then((_) => KeptLists.instance.changed());
+  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then(_wentAway);
+  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then(_wentAway);
+
+  /// Moves as texts or conversations were deleted from here, which a phone's own store says nothing of on [changes]: the
+  /// page they were on draws itself again, and what was made of them elsewhere is made again (lib/topics/topic_suggestions.dart).
+  final deletions = ValueNotifier<int>(0);
+  void _wentAway(Object? _) {
+    deletions.value++;
+    KeptLists.instance.changed();
+  }
 
   /// Coming from another texting app: what can be seen (null where Android will not say), and the ways out.
   Future<Arriving> arriving() async {
@@ -1370,7 +1558,7 @@ class Sms {
   Future<void> openAppInfo() => _calls.invokeMethod('openAppInfo');
   Future<void> openDefaultApps() => _calls.invokeMethod('openDefaultApps');
   Future<void> openRcsOff() => _calls.invokeMethod('openRcsOff');
-  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then((_) => KeptLists.instance.changed());
+  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then(_wentAway);
   Future<void> editMessage(Message m, String body) => _calls.invokeMethod('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
   /// Archives [thread], or brings it back out, then says so on [changes], as a change to its flags is said: Android's
   /// own store says nothing of it (MainActivity's `archive`), and Messages, the archive and the conversation's settings
@@ -1590,34 +1778,152 @@ class Sms {
   final _photos = <String, Future<Uint8List?>>{};
   Future<Uint8List?> photo(String uri) => _photos[uri] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': uri});
 
+  /// Lets go of the picture at [uri], which [photo] read for a message being written: the whole file is held until
+  /// then. Answers what was read of it. Never for a contact's face, which is drawn all over the app.
+  Future<Uint8List?>? dropPhoto(String uri) => _photos.remove(uri);
+
+  /// The files of messages drawn while they are being sent (lib/ui/chat/thread.dart), by the numbers their rows know them
+  /// by: where each is, and whether its name says it is no picture. No more than that stays of one once its row goes.
+  final _drafts = <int, ({String uri, bool notPicture})>{};
+
+  /// What [partToDraw] read the start of, by the same numbers.
+  final _heads = <int, Future<Uint8List?>>{};
+
+  /// The file at [uri], of a message drawn before the phone has it: what the composer read of it ([holdPart]), and
+  /// otherwise read only as [part] or [partToDraw] is asked for it, since a document's row draws nothing of it and it
+  /// may be a gigabyte. Kept until [dropPart].
+  void holdDraft(int id, String uri, {bool notPicture = false}) {
+    _drafts[id] = (uri: uri, notPicture: notPicture);
+    if (_photos[uri] case final read?) holdPart(id, read);
+  }
+
+  bool isDraft(int id) => _drafts.containsKey(id);
+
+  /// A draft's file, read from where it is; none for any other number.
+  Future<Uint8List?>? _readDraft(int id) {
+    final draft = _drafts[id];
+    return draft == null ? null : _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri});
+  }
+
+  /// The bytes to draw the picture [id] from: [part]'s. Of a draft whose name says it is no picture, its first ones
+  /// alone, unless they begin a picture after all: they are refused as the whole file would be, and the row shows its
+  /// name in the picture's place.
+  Future<Uint8List?> partToDraw(int id) {
+    final draft = _drafts[id];
+    if (draft == null || !draft.notPicture) return part(id);
+    return _heads[id] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri, 'head': 64}).then((b) => b != null && beginsPicture(b) ? part(id) : b);
+  }
+
+  /// Whether [partToDraw] may give the start of [id] alone, so what is opened or saved is to be asked of [part].
+  bool drewStart(int id) => _drafts[id]?.notPicture ?? false;
+
+  /// Lets go of what was read of a draft's file, its row gone; asked for once more ([part]: a menu that was open on the
+  /// row), it is read again. Answers what its row was drawn from.
+  Future<Uint8List?>? dropPart(int id) {
+    final whole = _parts.remove(id);
+    return _heads.remove(id) ?? whole;
+  }
+
+  /// What a picture's file starts with, and where: JPEG, PNG, GIF, WebP, BMP, an icon, HEIC or AVIF, and TIFF. The kinds
+  /// Flutter reads itself, and the common ones the system's reader takes from it.
+  static const _pictures = [
+    (0, [0xFF, 0xD8]),
+    (0, [0x89, 0x50, 0x4E, 0x47]),
+    (0, [0x47, 0x49, 0x46, 0x38]),
+    (8, [0x57, 0x45, 0x42, 0x50]),
+    (0, [0x42, 0x4D]),
+    (0, [0x00, 0x00, 0x01, 0x00]),
+    (4, [0x66, 0x74, 0x79, 0x70]),
+    (0, [0x49, 0x49]),
+    (0, [0x4D, 0x4D]),
+  ];
+
+  @visibleForTesting
+  static bool beginsPicture(Uint8List head) =>
+      _pictures.any((p) => head.length >= p.$1 + p.$2.length && p.$2.indexed.every((b) => head[p.$1 + b.$1] == b.$2));
+
+  /// What is held in memory by [photo], [part] and [partToDraw], each file counted once, for a test to count
+  /// (test/inbox/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.
+  @visibleForTesting
+  Future<({int files, int bytes})> heldForTest() async {
+    final held = Set<Uint8List>.identity();
+    for (final read in [..._photos.values, ..._parts.values, ..._heads.values]) {
+      unawaited(read.then((b) => b == null ? null : held.add(b), onError: (_) => null));
+    }
+    await null;
+    return (files: held.length, bytes: held.fold(0, (n, b) => n + b.length));
+  }
+
   /// A picture's bytes, kept while it is among the last [_partsKept] asked for: a long conversation's pictures are
   /// read again when scrolled back to, where they once stayed in memory for as long as the app ran.
   final _parts = <int, Future<Uint8List?>>{};
   static const _partsKept = 40;
+
+  /// Keep more on a linked computer, where a miss can require a network round trip.
+  static const _localPartBytes = 16 << 20;
+  static const _remotePartBytes = 48 << 20;
+
+  /// Those read, for as long as anything has them. One no longer kept but still on the screen, or decoded in the image
+  /// cache, is taken from here: read anew it would be another picture to them, decoded again and blinking.
+  final _partFiles = <int, WeakReference<Uint8List>>{};
+
   Future<Uint8List?> part(int id) {
+    if (_partFiles[id]?.target case final still?) _parts[id] ??= Future.value(still);
     final had = _parts.remove(id);
     // An empty file is not there yet either: a picture you send is written as a part first and its bytes after, and
     // read in between it came back empty, was kept, and the message drew as nothing but "Delivered" for as long as
-    // the app was open (Matt, 2026-11-19: "when I'm sending pictures and voice messages sometimes I don't see my
-    // outbound messages just the delivered tag").
-    final bytes = had ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
+    // the app was open.
+    final bytes = had ?? _readDraft(id) ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
     _parts[id] = bytes;
     while (_parts.length > _partsKept) {
       _parts.remove(_parts.keys.first);
     }
     // Not there yet is not kept: a picture you sent can be asked for before its file is (Google Messages tells of the
-    // message before the phone has kept its copy), and was then blank for as long as the app was open (Matt,
-    // 2026-11-16: "the preview of the image I sent never loads").
+    // message before the phone has kept its copy), and was then blank for as long as the app was open.
     bytes.then((b) {
       if (b == null && identical(_parts[id], bytes)) _parts.remove(id);
+      // Not of one being sent (its number is below nothing), which the phone does not have yet.
+      if (b != null && id > 0 && identical(_parts[id], bytes)) _weighParts(id, b);
     }, onError: (_) {
       if (identical(_parts[id], bytes)) _parts.remove(id);
     });
     return bytes;
   }
 
-  /// A picture held here before the phone has it: a message drawn while it is sending (lib/ui/thread.dart).
+  /// The part [id] is here, in [bytes]: those asked for longest ago go when over budget.
+  /// The last of them stays however large it is, and one still being read is left alone.
+  void _weighParts(int id, Uint8List bytes) {
+    _partFiles[id] = WeakReference(bytes);
+    _trimParts();
+  }
+
+  void _trimParts() {
+    final budget = MemoryPolicy.constrained.value
+        ? (remote ? 16 : 8) << 20
+        : remote ? _remotePartBytes : _localPartBytes;
+    var held = 0;
+    for (final part in _parts.keys.toList().reversed) {
+      final size = _partFiles[part]?.target?.length;
+      if (size == null) continue;
+      if (held > 0 && held + size > budget) {
+        _parts.remove(part);
+      } else {
+        held += size;
+      }
+    }
+    _partFiles.removeWhere((_, file) => file.target == null);
+  }
+
+  /// A picture held here before the phone has it: a message drawn while it is sending (lib/ui/chat/thread.dart).
   void holdPart(int id, Future<Uint8List?> bytes) => _parts[id] = bytes;
+
+  /// How many of [part]'s pictures are kept, and their files' bytes in all, for a test to count
+  /// (test/perf/perf_audit6_memory2_test.dart).
+  @visibleForTesting
+  Future<({int pictures, int bytes})> partsHeld() async {
+    final held = [for (final read in [..._parts.values]) (await read)?.length ?? 0];
+    return (pictures: held.length, bytes: held.fold(0, (sum, bytes) => sum + bytes));
+  }
 
   // --- voice messages (android/.../Voice.kt) -------------------------------------------------------------------
 
@@ -1691,7 +1997,7 @@ class Sms {
     }
   }
 
-  /// The video [a] as a file the app's own player opens (lib/ui/video_screen.dart): on the phone android Video.kt's
+  /// The video [a] as a file the app's own player opens (lib/ui/calls/video_screen.dart): on the phone android Video.kt's
   /// videoFile; on a computer a copy of the phone's bytes (lib/desktop/remote.dart videoCopy). Null where it can't be had.
   Future<String?> videoFile(Attachment a) => _calls.invokeMethod<String>('videoFile', {'part': a.id, 'ending': a.ending});
 
@@ -1758,7 +2064,7 @@ class Sms {
 
   /// What files shared in are, asked of the app that shares them without copying them (android MainActivity
   /// "describeFiles"): each one's address, name, size (-1 where the app doesn't say) and type. Addresses this app would
-  /// not copy (its own, a file:// one) are left out. Matt, 2026-11-17: "Finish the missing pieces that went unfinished".
+  /// not copy (its own, a file:// one) are left out.
   Future<List<({String uri, String name, int size, String mime})>> describeFiles(List<String> uris) async => [
         for (final m in (await _calls.invokeMethod<List>('describeFiles', {'uris': uris})) ?? const [])
           if (m is Map)
@@ -1779,7 +2085,9 @@ class Sms {
 
   /// On a computer: the networks' sign-ins its phone holds or can read of the account's (lib/inbox/curl_sync.dart
   /// forComputer; android DartAsk "signins"), for a computer that can't open what the account keeps itself.
-  Future<Map<Object?, Object?>> signInsOfPhone() async => (await _calls.invokeMethod<Map>('signins', {'what': const <String, Object?>{}})) ?? const {};
+  /// [held]: those this computer holds, which the phone then signs in with.
+  Future<Map<Object?, Object?>> signInsOfPhone({Map<String, Object?> held = const {}}) async =>
+      (await _calls.invokeMethod<Map>('signins', {'what': <String, Object?>{if (held.isNotEmpty) 'held': held}})) ?? const {};
 
   /// On a computer: how RCS stands on its phone (lib/gm/rcs_share.dart; android DartAsk "rcs").
   Future<Map<Object?, Object?>> rcsOfPhone() async => (await _calls.invokeMethod<Map>('rcs', {'what': const <String, Object?>{}})) ?? const {};
@@ -1798,8 +2106,7 @@ class Sms {
       Map<String, dynamic>.from((await _calls.invokeMethod<Map>('buddies', {'what': what})) ?? const {});
 
   /// On a paired computer: one of Settings › Me's asks, done by the phone (the 'me' call: android DeskCalls "me",
-  /// answered by the phone's [Me.forComputer]). Matt, 2026-11-14: "on desktop the phone number reads as unknown and is
-  /// not proxying the verification process".
+  /// answered by the phone's [Me.forComputer]).
   Future<Map<String, dynamic>> me(Map<String, Object?> what) async =>
       Map<String, dynamic>.from((await _calls.invokeMethod<Map>('me', {'what': what})) ?? const {});
 

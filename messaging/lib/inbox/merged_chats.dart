@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
+import '../compute/native_compute.dart' show nativeChronology;
+import '../compute/palette.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';
 import '../friends/file_card.dart';
@@ -17,12 +19,16 @@ import '../sms.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
 
-/// One person's chats on several networks as one chat (Matt, 2026-12-09: "he talks to Kevin on Discord, Telegram, Uplink
-/// DMs and Instagram. He wants to mark all of those as the same person, so they show as one DM in the chat list. That DM
-/// gets a dropdown ... for choosing which platform the next message goes out on").
+/// A linked chat sent a file card, but the separate caption was refused.
+/// Retrying the file card as well would deliver duplicate attachments.
+class LinkedCaptionFailed implements Exception {
+  const LinkedCaptionFailed();
+}
+
+/// One person's chats on several networks as one chat.
 ///
 /// It is a network of its own to the screens ([id] 'linked', a chat for each person, by the person's id from
-/// [ChatLinks]), so the list draws its row and lib/ui/inbox_ui.dart its page with the composer every network's chat has.
+/// [ChatLinks]), so the list draws its row and lib/ui/inbox/inbox_ui.dart its page with the composer every network's chat has.
 /// Under that it is its members': a chat on another network, or a conversation with one person kept with the phone's
 /// messages (an Uplink friend's, or a number's texts). It is never in [Inbox.networks], so Settings never lists it;
 /// [Inbox.named] finds it by its id, so whatever finds a chat's network by its id (marking read, a message kept to send
@@ -50,6 +56,9 @@ class MergedChats extends InboxNetwork {
   /// Replaced in a test.
   static Future<void> Function(String address, String words) sendWords = (address, words) async {
     if (isFriend(address) && await Friends.instance.sendText(address, words)) return;
+    // Usernames have no carrier destination. Never hand unsealed words
+    // to the phone when the Uplink route fails or the friendship ends.
+    if (UsernameChats.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
     await Sms.instance.send([address], words);
   };
 
@@ -75,7 +84,7 @@ class MergedChats extends InboxNetwork {
   // --- the conversations with one person kept with the phone's messages, as the list has them ------------------------
 
   /// Each one-person conversation the list holds, by its person's address: told by the list as it reads them
-  /// (lib/ui/conversations.dart), since the phone's store is read there.
+  /// (lib/ui/chat/conversations.dart), since the phone's store is read there.
   final Map<String, Conversation> _texts = {};
 
   /// The list read its conversations: those with one person are kept, by address. Says whether any linked one changed.
@@ -83,7 +92,7 @@ class MergedChats extends InboxNetwork {
     var changed = false;
     final linked = ChatLinks.instance;
     for (final c in conversations) {
-      if (c.people.length != 1 || c.groupId != null) continue;
+      if (c.people.length != 1 || c.group) continue;
       final address = c.people.first.address;
       final had = _texts[address];
       _texts[address] = c;
@@ -144,12 +153,13 @@ class MergedChats extends InboxNetwork {
   bool folds(InboxChat c) => c.network != networkId && foldedInto(ChatLinks.chat(c.network, c.id)) != null;
 
   /// Whether the list leaves out the conversation [c], it being drawn in a person's.
-  bool foldsText(Conversation c) => c.people.length == 1 && c.groupId == null && foldedInto(ChatLinks.text(c.people.first.address)) != null;
+  bool foldsText(Conversation c) => c.people.length == 1 && !c.group && foldedInto(ChatLinks.text(c.people.first.address)) != null;
 
   /// Where a member is: the network's id, 'uplink' for a friend's conversation, 'sms' for texts.
   static String viaOf(String address) {
     if (!address.startsWith('text:')) return address.substring(0, address.indexOf(':'));
-    return isFriend(address.substring(5)) ? 'uplink' : 'sms';
+    final recipient = address.substring(5);
+    return UsernameChats.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
   }
 
   /// What a member's place is called: its network's name, "Uplink", or "Text message".
@@ -164,8 +174,8 @@ class MergedChats extends InboxNetwork {
   /// Whether any of [person]'s chats is called something [query] finds: a search for the name they have on one network
   /// finds the chat they are drawn in.
   bool answers(String person, String query) {
-    final q = query.toLowerCase();
-    return membersOf(person).any((m) => (m.text?.title ?? m.chat!.title).toLowerCase().contains(q));
+    return filterInbox(membersOf(person), query.toLowerCase(),
+        (m) => MatchFields((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
   }
 
   static DateTime _dateOf(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) => m.text?.date ?? m.chat!.date;
@@ -200,21 +210,38 @@ class MergedChats extends InboxNetwork {
     );
   }
 
+  /// How many times every linked person's chats have been walked ([_people]): a test counts by it.
+  @visibleForTesting
+  static int walks = 0;
+
+  /// How many messages have been put together from a member's own ([_as]), counted in debug builds alone: a test counts
+  /// by it.
+  @visibleForTesting
+  static int copies = 0;
+
   /// Each person with two or more chats here, as a chat: those with any member not archived ([archived] false), or
   /// those with every member archived.
   List<InboxChat> _people({required bool archived}) {
+    walks++;
     final out = <InboxChat>[];
     for (final person in ChatLinks.instance.people.keys) {
-      final members = membersOf(person);
-      if (members.length < 2) continue;
-      final all = members.every(_archived);
-      if (all != archived) continue;
-      final c = _chatOf(person, archived ? members : [for (final m in members) if (!_archived(m)) m].ifEmpty(members));
+      final c = _personIn(person, archived: archived);
       if (c != null) out.add(c);
     }
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
+
+  /// [person] as [_people] has them; null where they are not among them.
+  InboxChat? _personIn(String person, {required bool archived}) {
+    final members = membersOf(person);
+    if (members.length < 2 || members.every(_archived) != archived) return null;
+    return _chatOf(person, archived ? members : [for (final m in members) if (!_archived(m)) m].ifEmpty(members));
+  }
+
+  /// The open page asks at each build of it: only that person's chats are walked, not everyone's.
+  @override
+  InboxChat? chatById(String chatId) => chatId.isEmpty ? null : _personIn(chatId, archived: false);
 
   @override
   List<InboxChat> get chats => _people(archived: false);
@@ -302,7 +329,7 @@ class MergedChats extends InboxNetwork {
   /// device once brought down.
   final Map<int, Object> _textFiles = {};
   final Map<int, String> _textPaths = {};
-  final Set<int> _textFetching = {};
+  final Map<int, Future<String?>> _textFetching = {};
 
   /// Reads a part of a text from the phone. Replaced in a test.
   static Future<Uint8List?> Function(int id) readPart = (id) => Sms.instance.part(id);
@@ -334,7 +361,19 @@ class MergedChats extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) {
     final members = membersOf(chatId);
-    final key = [for (final m in members) '${m.address}@${m.network?.stamp ?? identityHashCode(_textMessages[m.address])}'].join('|');
+    // A network's member by its own chat's stamp ([InboxNetwork.stampFor]): by the whole network's, a word in any other
+    // chat there had every message of these put together again, and every row of the open page drawn again (the sixth
+    // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
+    // ([_listIn]), and the list of those left out here, as by another device's word. Two chats of one network go by the
+    // whole of it, as they did: it may not hold both, and each asking would then make both anew.
+    final key = [
+      for (final m in members)
+        '${m.address}@${switch (m.network) {
+          final n? when members.any((o) => o.network == n && o.chatId != m.chatId) => n.stamp,
+          final n? => '${n.stampFor(m.chatId)}/${_listIn(n, m.chatId)}/${identityHashCode(n.localList('deleted_msg_${m.chatId}'))}',
+          null => '${viaOf(m.address)}/${identityHashCode(_textMessages[m.address])}',
+        }}',
+    ].join('|');
     final had = _made[chatId];
     if (had != null && had.$1 == key) return had.$2;
     final all = <InboxMessage>[];
@@ -344,11 +383,20 @@ class MergedChats extends InboxNetwork {
       for (final x in own) {
         final id = '${m.address}$_sep${x.id}';
         _originals[id] = x;
+        assert(() {
+          copies++;
+          return true;
+        }());
         // A text's files are numbered here already (fromText); a network's are numbered here now.
         all.add(_as(x, id: id, via: m.network == null ? (x.via ?? via) : via, address: m.address, renumber: m.network != null));
       }
     }
     // Oldest first, by when each was written; one network's own order kept where two share a moment.
+    final sorted = nativeChronology(all, (x) => x.date.microsecondsSinceEpoch);
+    if (sorted != null) {
+      _made[chatId] = (key, sorted);
+      return sorted;
+    }
     final order = {for (final (i, x) in all.indexed) x.id: i};
     all.sort((a, b) {
       final c = a.date.compareTo(b.date);
@@ -361,8 +409,19 @@ class MergedChats extends InboxNetwork {
   @override
   List<InboxMessage> shownMessages(String chatId) => messagesOf(chatId);
 
+  /// Which list of [chatId]'s messages [n] hands out now; 0 while there are none. It is another once a picture of
+  /// theirs is found on this device, which nobody is told of: [InboxNetwork.stampFor] moves for that only where the
+  /// network holds the chat's messages ([InboxNetwork.touchFile]), and one that holds as many as it may does not, so
+  /// the picture stayed in bones here. Read twice running, by which a network knows a chat that is open and holds it.
+  static int _listIn(InboxNetwork n, String chatId) {
+    n.messagesOf(chatId);
+    final now = n.messagesOf(chatId);
+    return now.isEmpty ? 0 : identityHashCode(now);
+  }
+
   InboxMessage _as(InboxMessage x, {required String id, required String via, required String address, bool renumber = true}) => InboxMessage(
         id: id,
+        localId: x.localId == null ? null : '$address$_sep${x.localId}',
         text: x.text,
         date: x.date,
         mine: x.mine,
@@ -373,6 +432,7 @@ class MergedChats extends InboxNetwork {
             InboxMedia(
                 kind: f.kind,
                 fileId: renumber ? _fileOf(address, f.fileId) : f.fileId,
+                mime: f.mime,
                 path: f.path,
                 name: f.name,
                 size: f.size,
@@ -400,10 +460,10 @@ class MergedChats extends InboxNetwork {
   /// card of files ([FileCard]) as the files it names.
   InboxMessage fromText(String address, Message m) {
     final card = m.attachments.isEmpty ? FileCard.of(m.body, by: m.outgoing ? 'me' : m.address, at: m.date.millisecondsSinceEpoch) : null;
-    InboxMedia media(int key, Object source, {required String kind, String? name, int size = 0, int width = 0, int height = 0}) {
+    InboxMedia media(int key, Object source, {required String kind, String? mime, String? name, int size = 0, int width = 0, int height = 0}) {
       final id = _fileOf(address, key);
       _textFiles[id] = source;
-      return InboxMedia(kind: kind, fileId: id, path: _textPaths[id], name: name, size: size, width: width, height: height);
+      return InboxMedia(kind: kind, fileId: id, mime: mime, path: _textPaths[id], name: name, size: size, width: width, height: height);
     }
 
     return InboxMessage(
@@ -420,11 +480,11 @@ class MergedChats extends InboxNetwork {
               for (final (i, f) in card.files.indexed)
                 // Kept apart from the phone's parts, whose ids are never below zero.
                 media(-(m.id * FileCard.mostFiles + i) - 1, (FileCard.channelOf(card.seed), f),
-                    kind: InboxMedia.kindOf(f.mime), name: f.name, size: f.size, width: f.width, height: f.height),
+                    kind: InboxMedia.kindOf(f.mime), mime: f.mime, name: f.name, size: f.size, width: f.width, height: f.height),
             ]
           : [
               for (final a in m.attachments)
-                media(a.id, a.id, kind: a.isImage ? (a.isSticker ? 'sticker' : 'photo') : a.isVideo ? 'video' : a.isAudio ? 'audio' : 'file', name: a.name),
+                media(a.id, a.id, kind: a.isImage ? (a.isSticker ? 'sticker' : 'photo') : a.isVideo ? 'video' : a.isAudio ? 'audio' : 'file', mime: a.type, name: a.name),
             ],
     );
   }
@@ -437,7 +497,7 @@ class MergedChats extends InboxNetwork {
   }
 
   /// The file of a conversation of texts numbered [id] here, brought to this device: a part read from the phone and
-  /// kept where a conversation's own files are (lib/ui/text_attachment.dart), or a card's file brought down.
+  /// kept where a conversation's own files are (lib/ui/chat/text_attachment.dart), or a card's file brought down.
   Future<String?> _textFile(int id) async {
     final had = _textPaths[id];
     if (had != null) return had;
@@ -475,6 +535,11 @@ class MergedChats extends InboxNetwork {
     }
     return path;
   }
+
+  /// [_textFile], the one bringing waited for by all that ask while it is under way.
+  Future<String?> _bringText(int id) => _textFetching[id] ??= _textFile(id).whenComplete(() {
+        _textFetching.remove(id);
+      });
 
   StreamSubscription<int>? _smsChanges;
 
@@ -554,8 +619,16 @@ class MergedChats extends InboxNetwork {
     // A conversation kept with the phone's messages: to a friend by username as a card of files, then the words; to a
     // number as a picture message with the words.
     if (UsernameChats.isUsername(m.chatId)) {
+      final destination = friendDestination(m.chatId);
       await sendFriendFiles(m.chatId, paths);
-      if (caption.trim().isNotEmpty) await sendWords(m.chatId, caption);
+      if (caption.trim().isNotEmpty) {
+        if (friendDestination(m.chatId) != destination) throw const LinkedCaptionFailed();
+        try {
+          await sendWords(m.chatId, caption);
+        } catch (_) {
+          throw const LinkedCaptionFailed();
+        }
+      }
       return;
     }
     await sendTextFiles(m.chatId, caption, paths);
@@ -580,12 +653,18 @@ class MergedChats extends InboxNetwork {
   @override
   void wantFile(int fileId) {
     if (_textFiles.containsKey(fileId)) {
-      if (_textPaths.containsKey(fileId) || !_textFetching.add(fileId)) return;
-      unawaited(_textFile(fileId).whenComplete(() => _textFetching.remove(fileId)));
+      if (!_textPaths.containsKey(fileId)) unawaited(_bringText(fileId));
       return;
     }
     final f = _files[fileId];
     if (f != null) _member(f.$1)?.network?.wantFile(f.$2);
+  }
+
+  @override
+  Future<String?>? bring(int fileId) {
+    if (_textFiles.containsKey(fileId)) return _bringText(fileId);
+    final f = _files[fileId];
+    return f == null ? null : _member(f.$1)?.network?.bring(f.$2);
   }
 
   @override
