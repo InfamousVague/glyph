@@ -1,3 +1,5 @@
+// Talks to TDLib, Telegram's own C library. This is the device's half of lib/inbox/td_json.dart.
+// lib/inbox/telegram.dart is the client built on it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
@@ -14,7 +16,7 @@ bool _clientClosed(Map<String, Object?> event) =>
     event['@type'] == 'updateAuthorizationState' &&
     (event['authorization_state'] as Map?)?['@type'] == 'authorizationStateClosed';
 
-/// TDLib's JSON client (libtdjson, built by tool/build-tdlib.sh), through its four C functions.
+/// TDLib's JSON client (libtdjson, built by tool/build/build-tdlib.sh), through its four C functions.
 ///
 /// `td_receive` blocks, and TDLib aborts the whole process if it is ever called from two threads at once, so it is
 /// called from ONE isolate for the life of the app ([_Receiver]), whatever clients come and go: each client takes
@@ -148,7 +150,7 @@ class _Receiver {
         final port = ReceivePort();
         final out = StreamController<Map<String, Object?>>.broadcast();
         // What TDLib says is read (JSON) in the receiving isolate, not here: thousands of updates as it starts were
-        // each parsed on the thread that draws (docs/performance-audit.md, finding 2). A map comes across as it is.
+        // each parsed on the thread that draws (docs/reports/performance-audit.md, finding 2). A map comes across as it is.
         port.listen((m) {
           if (m is SendPort) _control.complete(m);
           if (m is Map<String, Object?>) out.add(m);

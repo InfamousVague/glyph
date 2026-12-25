@@ -19,7 +19,8 @@ import java.util.concurrent.Executors
 /**
  * The one screen, Flutter's. Two channels: `ghost_messaging/sms` (calls: the provider, sending, the SMS role,
  * permissions) and `ghost_messaging/events` (a conversation changed; a notification or another app asked for one).
- * Every provider call runs on one background thread, in order.
+ * Every provider call runs on one background thread, in order, but for what the phone's model is asked and what is sent
+ * (Lanes.kt).
  */
 open class MainActivity : FlutterActivity() {
     companion object {
@@ -35,6 +36,12 @@ open class MainActivity : FlutterActivity() {
          * not listened to afresh, so it speaks through the sink the first one was given.
          */
         @Volatile private var sharedEvents: EventChannel.EventSink? = null
+
+        // A new launcher instance can be placed while the cached engine is
+        // already running. Do not start an engine just to service a receiver.
+        internal fun widgetsChanged() {
+            sharedEvents?.success(mapOf("type" to "widgets"))
+        }
 
         /**
          * The app started with no screen, or one already running told to connect again (Matt, 2026-12-07: "I don't see
@@ -106,6 +113,9 @@ open class MainActivity : FlutterActivity() {
 
     private val io = Executors.newSingleThreadExecutor()
 
+    /** Which of these threads a call is answered on, by its name (Lanes.kt). */
+    private val lanes = Lanes(io)
+
     /**
      * Translation (Translate.kt) on a thread of its own: identifying a language, loading a model and translating can
      * take a second or more, and the texts themselves (on [io]) must not wait behind them.
@@ -146,7 +156,7 @@ open class MainActivity : FlutterActivity() {
     private var saveFrom: File? = null
 
     /**
-     * Files shared into the app from another (a Files space's "Add to", lib/ui/files_space/share_in.dart): their content
+     * Files shared into the app from another (a Files space's "Add to", lib/files/ui/share_in.dart): their content
      * addresses, held until Dart asks for them when it was not yet listening.
      */
     private var pendingShared: List<String>? = null
@@ -239,7 +249,7 @@ open class MainActivity : FlutterActivity() {
         MusicSink.register(applicationContext, messenger)
         // Recording a call (CallRecorder.kt, lib/voice/recorder.dart).
         CallRecorder.register(messenger)
-        // A call's picture in picture (CallPip.kt, lib/ui/call_pip.dart; GMFB-64), with what Dart last said set again
+        // A call's picture in picture (CallPip.kt, lib/ui/calls/call_pip.dart; GMFB-64), with what Dart last said set again
         // on this screen.
         CallPip.register(this, messenger)
         if (!screenless) CallPip.apply(this)
@@ -247,7 +257,7 @@ open class MainActivity : FlutterActivity() {
         Scribe.register(applicationContext, messenger)
         // A call's captions: this phone's own voice written out as it is said (LiveCaptions.kt, lib/voice/captions.dart).
         LiveCaptions.register(applicationContext, messenger)
-        // The interface sounds (Sounds.kt, lib/sounds.dart).
+        // The interface sounds (Sounds.kt, lib/app/sounds.dart).
         Sounds.register(messenger)
         // The direct network's core is handed the app's context when Dart starts its first node, and not before
         // (P2pCore.kt): registering the channel it asks through loads nothing.
@@ -255,7 +265,7 @@ open class MainActivity : FlutterActivity() {
         // The local network route hears what is said to a whole Wi-Fi network only while Android is told it listens
         // (LanEar.kt): asked for by Dart as the route opens, and held no longer than it is open.
         LanEar.register(applicationContext, messenger)
-        // The LoRa route's board plugged in by USB (LoraUsb.kt, lib/net/lora/mesh_link_usb.dart): opened only when Dart asks.
+        // The LoRa route's board plugged in by USB (LoraUsb.kt, packages/uplink_routes/lib/lora/mesh_link_usb.dart): opened only when Dart asks.
         LoraUsb.register(applicationContext, messenger)
         LoraUsb.notice(intent)
         // The built-in VPN's tunnel (VpnTunnel.kt, lib/vpn/tunnel.dart): nothing runs until Dart asks for it.
@@ -288,7 +298,7 @@ open class MainActivity : FlutterActivity() {
             }
             override fun onCancel(arguments: Any?) { events = null; dropBubbleEars() }
         })
-        // The interface sounds (Sounds.kt, lib/sounds.dart): a message sent from the bubble sounds as it does in the app.
+        // The interface sounds (Sounds.kt, lib/app/sounds.dart): a message sent from the bubble sounds as it does in the app.
         Sounds.register(messenger)
         P2pCore.register(applicationContext, messenger)
         handleCalls(MethodChannel(messenger, "ghost_messaging/sms"))
@@ -313,17 +323,20 @@ open class MainActivity : FlutterActivity() {
             val timed = android.util.Log.isLoggable("GhostPerf", android.util.Log.VERBOSE)
             fun on(executor: java.util.concurrent.Executor, work: () -> Any?) = executor.execute {
                 val began = android.os.SystemClock.elapsedRealtime()
-                try { val v = work(); main.post { result.success(v) } }
-                catch (e: Exception) {
+                // Answered from the thread it was done on, as Flutter allows (what is told of itself, on [events], is not):
+                // packing up a chat's messages or a picture for Dart held up the thread the app is drawn on.
+                answerOnce(work, result::success) { e ->
                     // What a call could not do goes in the app's own log (Settings › Developer) as well as back to the screen.
                     DevLog.add(applicationContext, "call", "${call.method}: ${e.javaClass.simpleName}: ${e.message ?: ""}")
-                    main.post { result.error("failed", e.message ?: e.toString(), null) }
+                    result.error("failed", e.message ?: e.toString(), null)
                 }
                 if (timed) android.util.Log.v("GhostPerf", "${call.method} ${android.os.SystemClock.elapsedRealtime() - began} ms")
             }
-            fun bg(work: () -> Any?) = on(io, work)
+            fun bg(work: () -> Any?) = on({ lanes.run(call.method, ((call.arguments as? Map<*, *>)?.get("thread") as? Number)?.toLong(), it) }, work)
             if (screenless && call.method in NEEDS_SCREEN) { result.error("no-screen", "Open Uplink first.", null); return@setMethodCallHandler }
             when (call.method) {
+                "homeWidgetKinds" -> bg { GhostWidgets.installed(applicationContext) }
+                "homeWidgetData" -> bg { GhostWidgets.publish(applicationContext, call.arguments as? String); null }
                 "status" -> result.success(status())
                 // Whether this start has a screen: none where the app was started to take what was held ([startScreenless]).
                 "screen" -> result.success(!screenless)
@@ -381,8 +394,13 @@ open class MainActivity : FlutterActivity() {
                 "messages" -> bg { store.messages(call.argument<Number>("thread")!!.toLong(), call.argument<Int>("limit") ?: 300) }
                 "people" -> bg { store.threadPeople(call.argument<Number>("thread")!!.toLong()) }
                 "threadFor" -> bg { store.threadFor(call.argument<List<String>>("addresses")!!) }
+                "sendGmGroup" -> bg {
+                    GmBridge.sendGroup(applicationContext, call.argument<Number>("thread")!!.toLong(),
+                        call.argument<String>("conv")!!, call.argument<String>("body").orEmpty(),
+                        call.argument<List<String>>("attachments").orEmpty())
+                }
                 "send" -> bg {
-                    Sender.send(applicationContext, call.argument<List<String>>("addresses")!!, call.argument<String>("body") ?: "", call.argument<List<String>>("attachments") ?: emptyList())
+                    Sender.send(applicationContext, call.argument<List<String>>("addresses")!!, call.argument<String>("body") ?: "", call.argument<List<String>>("attachments") ?: emptyList(), sourceThread = call.argument<Number>("thread")?.toLong())
                 }
                 // Voice messages (Voice.kt): the microphone is asked for the first time one is recorded.
                 "voiceStart" -> {
@@ -391,11 +409,16 @@ open class MainActivity : FlutterActivity() {
                 }
                 "voiceLevel" -> result.success(Voice.level())
                 "voiceCancel" -> { Voice.cancel(); result.success(null) }
-                "voiceSend" -> bg {
-                    val recorded = Voice.stop() ?: throw IllegalStateException("That was too short to send")
-                    try {
-                        mapOf("thread" to Sender.sendVoice(applicationContext, call.argument<List<String>>("addresses")!!, recorded.first), "millis" to recorded.second)
-                    } finally { recorded.first.delete() }
+                "voiceSend" -> {
+                    // The microphone stops now, not once what is still being sent has gone.
+                    val stopped = java.util.concurrent.FutureTask { Voice.stop() }
+                    io.execute(stopped)
+                    bg {
+                        val recorded = stopped.get() ?: throw IllegalStateException("That was too short to send")
+                        try {
+                            mapOf("thread" to Sender.sendVoice(applicationContext, call.argument<List<String>>("addresses")!!, recorded.first), "millis" to recorded.second)
+                        } finally { recorded.first.delete() }
+                    }
                 }
                 "voicePlay" -> { Voice.play(applicationContext, call.argument<Number>("part")!!.toLong()); result.success(null) }
                 "voicePause" -> { Voice.pause(); result.success(null) }
@@ -419,16 +442,17 @@ open class MainActivity : FlutterActivity() {
                         words to ((l["at"] as? Number)?.toLong() ?: System.currentTimeMillis())
                     }
                     Notifier.chat(applicationContext, call.argument<Number>("thread")!!.toLong(), call.argument<String>("who") ?: "", call.argument<String>("body") ?: "",
-                        lines = lines, unread = call.argument<Number>("unread")?.toInt() ?: 0, picture = call.argument<ByteArray>("picture"))
+                        lines = lines, unread = call.argument<Number>("unread")?.toInt() ?: 0, picture = call.argument<ByteArray>("picture"),
+                        callsign = call.argument<ByteArray>("callsign"))
                     null
                 }
                 "cancelChat" -> bg { Notifier.seen(applicationContext, call.argument<Number>("thread")!!.toLong()); null }
                 "markRead" -> bg {
                     val t = call.argument<Number>("thread")!!.toLong()
                     // Read, its notification goes; a bubble of it stays on the side of the screen (Notifier.seen).
-                    store.markRead(t); Notifier.seen(applicationContext, t); null
+                    store.markRead(t); Notifier.putAway(applicationContext, t); null
                 }
-                "deleteThread" -> bg { val t = call.argument<Number>("thread")!!.toLong(); store.deleteThread(t); Notifier.cancel(applicationContext, t); null }
+                "deleteThread" -> bg { val t = call.argument<Number>("thread")!!.toLong(); store.deleteThread(t); Notifier.putAway(applicationContext, t, deleted = true); null }
                 "deleteMessage" -> bg { store.deleteMessage(call.argument<String>("kind")!!, call.argument<Number>("id")!!.toLong()); null }
                 "editMessage" -> bg {
                     store.editMessage(call.argument<String>("kind")!!, call.argument<Number>("id")!!.toLong(), call.argument<String>("body") ?: "")
@@ -447,7 +471,12 @@ open class MainActivity : FlutterActivity() {
                     GmWeb.renameGroup(t, name)
                 }
                 "draft" -> bg { store.draft(call.argument<Number>("thread")!!.toLong()) }
-                "setDraft" -> bg { store.setDraft(call.argument<Number>("thread")!!.toLong(), call.argument<String>("text") ?: ""); null }
+                "setDraft" -> bg {
+                    val t = call.argument<Number>("thread")!!.toLong(); val text = call.argument<String>("text") ?: ""
+                    // Put away as they are sent, words are here alone until what is being sent before them has gone (Lanes).
+                    if (text.isBlank() && store.hasDraft(t)) lanes.allSent()
+                    store.setDraft(t, text); null
+                }
                 "setBlocked" -> bg { store.setBlocked(call.argument<String>("address")!!, call.argument<Boolean>("blocked") ?: true); Bus.changed(-1); null }
                 "update" -> { Updater.restore(applicationContext); result.success(Updater.state.toMap(applicationContext)) }
                 "updateCheck" -> { Updater.check(applicationContext, install = call.argument<Boolean>("install") ?: false); result.success(null) }
@@ -495,7 +524,7 @@ open class MainActivity : FlutterActivity() {
                 "friendSet" -> bg { E2e.setFriend(applicationContext, call.argument<String>("address")!!, call.argument<String>("state") ?: ""); Bus.prefsChanged(); Bus.changed(-1); null }
                 "netTextOut" -> bg { Friends.storeOut(applicationContext, call.argument<String>("address")!!, call.argument<String>("body")!!) }
                 "netTextState" -> bg { Friends.setRow(applicationContext, (call.argument<Number>("id")!!).toLong(), call.argument<String>("state")!!); null }
-                "netTextDrop" -> bg { Friends.dropRow(applicationContext, (call.argument<Number>("id")!!).toLong()); null }
+                "netTextDrop" -> bg { lanes.allSent(); Friends.dropRow(applicationContext, (call.argument<Number>("id")!!).toLong()); null }
                 "netTextIn" -> bg { Friends.storeIn(applicationContext, call.argument<String>("address")!!, call.argument<String>("body")!!, (call.argument<Number>("at") ?: 0).toLong()); null }
                 "e2eMine" -> bg { if (E2e.hasIdentity(applicationContext)) E2e.myFingerprint(applicationContext) else null }
                 "e2eOffer" -> bg {
@@ -511,7 +540,7 @@ open class MainActivity : FlutterActivity() {
                 "e2ePlainSeen" -> bg { E2e.plainSeen(applicationContext, call.argument<String>("address")!!); Bus.changed(-1); null }
                 "e2eVerify" -> bg { E2e.setVerified(applicationContext, call.argument<String>("address")!!, call.argument<Boolean>("verified") ?: true); null }
                 "e2eReset" -> bg { E2e.reset(applicationContext); Bus.changed(-1); null }
-                // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"):
+                // An Uplink account (lib/account):
                 // this phone's key to seal into its backup, a restored key put in its place, the account's words kept
                 // in the Keystore-sealed vault (AccountVault.kt), and a clean restart once a device has signed in.
                 "identityExport" -> bg { E2e.exportScalar(applicationContext) }
@@ -536,16 +565,19 @@ open class MainActivity : FlutterActivity() {
                         result.success(false)
                     } else {
                         result.success(true)
-                        Handler(Looper.getMainLooper()).postDelayed({
+                        fun restart() {
+                            // Not while a text that has come is being said (InTurn): it would go without its notification.
+                            if (InTurn.texts.busy) { main.postDelayed(::restart, 50); return }
                             startActivity(again)
                             android.os.Process.killProcess(android.os.Process.myPid())
-                        }, 250)
+                        }
+                        main.postDelayed(::restart, 250)
                     }
                 }
                 "blockedNumbers" -> bg { store.blockedNumbers() }
-                // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos
-                // having a frame from the first minute of the video"): a tenth of the way in, at least a second, never
-                // past the first minute; at most 480 across. Null where Android can't read it.
+                // A frame of the video at `path` as a PNG, for its preview in a Files space: a tenth of the way in,
+                // at least a second, never past the first minute; at most 480 across. Null where Android can't read
+                // it.
                 "videoFrame" -> bg {
                     val path = call.argument<String>("path")
                     if (path == null) null else try {
@@ -636,8 +668,8 @@ open class MainActivity : FlutterActivity() {
                 }
                 "cancelInbox" -> bg { Notifier.cancelInbox(applicationContext, call.argument<String>("key")!!); null }
                 "keepNetworks" -> { NetworksService.keep(applicationContext, call.argument<List<String>>("names").orEmpty(), call.argument<Boolean>("calls") ?: false); result.success(null) }
-                // Uplink's own lists of what was deleted beside Google Messages, kept on the account too (lib/kept_lists.dart).
-                "hiddenLists" -> bg { mapOf("threads" to store.hiddenThreads().mapKeys { it.key.toString() }, "msgs" to store.hiddenMessages().toList()) }
+                // Uplink's own lists of what was deleted beside Google Messages, kept on the account too (lib/chat/kept_lists.dart).
+                "hiddenLists" -> bg { mapOf("threads" to store.hiddenThreads().mapKeys { it.key.toString() }, "msgs" to store.hiddenMessages().toList(), "phone" to store.phoneName()) }
                 "addHiddenLists" -> bg {
                     val threads = (call.argument<Map<String, Number>>("threads") ?: emptyMap()).mapNotNull { (k, v) -> k.toLongOrNull()?.let { it to v.toLong() } }.toMap()
                     val added = store.addHidden(threads, call.argument<List<String>>("msgs") ?: emptyList())
@@ -660,18 +692,18 @@ open class MainActivity : FlutterActivity() {
                 "shareFile" -> bg { shareFile(File(call.argument<String>("path")!!), call.argument<String>("name"), call.argument<String>("mime")); null }
                 "copyPicture" -> bg { copyPicture(File(call.argument<String>("path")!!), call.argument<String>("name")) }
                 "sharedFiles" -> { result.success(pendingShared ?: emptyList<String>()); pendingShared = null }
-                // What files shared in are, read before any is copied, so the "Add … to" sheet can name them (Matt,
-                // 2026-11-17: "Finish the missing pieces that went unfinished"): copying waits for a space to be chosen.
+                // What files shared in are, read before any is copied, so the "Add … to" sheet can name them: copying
+                // waits for a space to be chosen.
                 "describeFiles" -> bg { describeFiles(call.argument<List<String>>("uris") ?: emptyList()) }
                 // A bubble's conversation is its own (Bubbles.showing, kept as it comes and goes from the screen): the
                 // app's open conversation and the keyboard's colour stay the app's.
                 "setOpenThread" -> if (bubble) {
                     val t = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (t >= 0) io.execute { Notifier.seen(applicationContext, t) }
+                    if (t >= 0) io.execute { Notifier.putAway(applicationContext, t, redraw = false) }
                     result.success(null)
                 } else {
                     openThread = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.seen(applicationContext, t) } }
+                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.putAway(applicationContext, t, redraw = false) } }
                     // Ghost Keyboard wears the open conversation's colour (AccentSync.now).
                     AccentSync.nowChanged(this)
                     result.success(null)
@@ -715,7 +747,7 @@ open class MainActivity : FlutterActivity() {
                 "systemPalette" -> result.success(systemPalette())
                 // Coming from another texting app (Arriving.kt): what can be seen of it, and the ways out of its traps.
                 "arriving" -> bg { Arriving.state(applicationContext) }
-// A link pressed in a message (lib/links.dart): the phone's browser, and only for a web address.
+// A link pressed in a message (lib/chat/links.dart): the phone's browser, and only for a web address.
                 "openLink" -> result.success(Arriving.openLink(this, call.argument<String>("url") ?: ""))
                 // Summaries of unread conversations by the phone's own model (Summaries.kt).
                 "summaryStatus" -> bg { Summaries.status(this) }
@@ -734,7 +766,7 @@ open class MainActivity : FlutterActivity() {
                 "openRcsOff" -> result.success(Arriving.openRcsOff(this))
                 "deleteThreads" -> bg {
                     val threads = (call.argument<List<Number>>("threads") ?: emptyList()).map { it.toLong() }
-                    for (t in threads) { store.deleteThread(t); Notifier.cancel(applicationContext, t) }
+                    for (t in threads) { store.deleteThread(t); Notifier.putAway(applicationContext, t, deleted = true) }
                     Bus.changed(-1)
                     threads.size
                 }
@@ -752,7 +784,8 @@ open class MainActivity : FlutterActivity() {
                     val path = raw.removePrefix("image:").takeIf { raw.startsWith("image:") }
                     val bare = path == null && addresses.size == 1 && E2e.isOn(applicationContext, addresses[0])
                     val text = BackgroundWire.text(if (path != null) "image" else raw, bare = bare)
-                    Sender.send(applicationContext, addresses, text, if (path != null) listOf(Uri.fromFile(java.io.File(path)).toString()) else emptyList())
+                    Sender.send(applicationContext, addresses, text,
+                        if (path != null) listOf(Uri.fromFile(java.io.File(path)).toString()) else emptyList(), sourceThread = thread)
                     Backgrounds.sent(applicationContext, thread, raw)
                     null
                 }
@@ -771,7 +804,7 @@ open class MainActivity : FlutterActivity() {
                     else if (call.argument<String>("key")?.startsWith("bubble_") == true) AccentSync.nowChanged(this)
                     result.success(null)
                 }
-                // Paired computers (Desk.kt, docs/desktop.md): the list, a pairing being made, and how each connects.
+                // Paired computers (Desk.kt, docs/app/desktop.md): the list, a pairing being made, and how each connects.
                 "deskList" -> bg { Desk.list() }
                 "deskAddresses" -> bg { Desk.addresses() }
                 "deskState" -> result.success(Desk.state())
@@ -897,7 +930,7 @@ open class MainActivity : FlutterActivity() {
         if (!bubble) CallPip.leaving(this)
     }
 
-    /** In and out of picture in picture: Dart draws the call's picture alone while in (lib/ui/call_pip.dart). */
+    /** In and out of picture in picture: Dart draws the call's picture alone while in (lib/ui/calls/call_pip.dart). */
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (!bubble) CallPip.changed(isInPictureInPictureMode)
@@ -925,6 +958,10 @@ open class MainActivity : FlutterActivity() {
 
     private fun openRequest(intent: Intent?, fresh: Boolean = false): Map<String, Any?>? {
         intent ?: return null
+        GhostWidgets.target(this, intent)?.let {
+            setIntent(Intent(intent).removeWidgetAction())
+            return mapOf("homeWidget" to it)
+        }
         val thread = intent.getLongExtra(Notifier.EXTRA_THREAD, -1)
         if (thread >= 0) return mapOf("thread" to thread)
         // A Signal or Telegram message's notification (Notifier.inbox): its chat.
@@ -935,9 +972,9 @@ open class MainActivity : FlutterActivity() {
         // before it does anything with a code that came from outside the app.
         intent.data?.let { link -> if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "pair") return mapOf("pair" to link.toString()) }
         // A circle's invite link (https://satellite.im/join/#c.…) opened here: the app raises the circle's invite, with Join
-        // and Not now (lib/ui/circles/circle_invite_card.dart). Matt, 2026-11-17: "Finish the missing pieces that went
-        // unfinished". A shared text holding one is still a text to send, as any shared text is.
-        // The invite page's Open in Uplink (site/join): ghostmsg://join/#c.…, the https link's words.
+        // and Not now (lib/ui/circles/circle_invite_card.dart). A shared text holding one is still a text to send, as
+        // any shared text is. The invite page's Open in Uplink (website/public/join): ghostmsg://join/#c.…, the
+        // https link's words.
         intent.data?.let { link ->
             if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "join") {
                 setIntent(Intent(intent).setData(null))
@@ -960,7 +997,7 @@ open class MainActivity : FlutterActivity() {
         }
         intent.data?.let { link ->
             // A relay's link (ghostmsg://relay?a=…, what the QR code of a relay hosted from someone's app holds): the app
-            // asks whether to use it, and what it means, before anything changes (lib/ui/relay_host_section.dart).
+            // asks whether to use it, and what it means, before anything changes (lib/ui/network/relay_host_section.dart).
             if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "relay") {
                 setIntent(Intent(intent).setData(null))
                 if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
@@ -985,12 +1022,12 @@ open class MainActivity : FlutterActivity() {
                 if ((link.fragment ?: "").startsWith("c.")) return mapOf("circle" to link.toString())
                 // A blend's invite (https://satellite.im/join/#b.…; lib/circles/blend.dart): the app's, which asks which of
                 // this phone's circles to bring in. It went on to a browser as a space's link, where the page said it
-                // was not a space (Matt, 2026-11-29: "ways to send blend invites cleanly").
+                // was not a space.
                 if ((link.fragment ?: "").startsWith("b.")) return mapOf("circle" to link.toString())
                 // Any other /join link is a space's. With the filter verified as an App Link (assetlinks.json; Matt,
                 // 2026-11-17: invites texted to contacts open the app straight away) Android no longer offers the
                 // browser for it, and the app has no page for a space's link opened from outside yet: it goes on to a
-                // browser, where the space opens as it always did (site/join). The App Link fragment is not matched by
+                // browser, where the space opens as it always did (website/public/join). The App Link fragment is not matched by
                 // a filter, so this is the one place the two are told apart. Where the app was opened only for the
                 // link, it steps back out of the way rather than staying behind the browser.
                 openInBrowser(link)

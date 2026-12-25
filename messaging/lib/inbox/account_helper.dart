@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import '../platform_info.dart';
 import '../files/received_file.dart';
 
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart';
+import '../chat/reactions.dart' show bareEmoji;
+import '../desktop/profile.dart';
 import '../sms.dart';
 import '../l10n/words.dart';
 import 'cookie_paste.dart';
@@ -15,9 +17,11 @@ import 'discord_voice.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
+import 'sign_in_page.dart';
 import 'signal.dart' show signalReactions;
+import 'synced_sign_in.dart';
 import 'workspaces.dart';
 import '../plugins/workspace_access.dart';
 
@@ -31,7 +35,7 @@ abstract class HelperLink {
   Future<void> close();
 }
 
-/// One of the services reached by an account helper (sidecar/ACCOUNT_HELPERS.md): what it is called, which helper
+/// One of the services reached by an account helper (native/bridges/ACCOUNT_HELPERS.md): what it is called, which helper
 /// runs it, and how the person signs in (the cookies of a browser signed in to it).
 @immutable
 class HelperService {
@@ -53,22 +57,33 @@ class HelperService {
     this.workspaces = false,
     this.workspaceFeatures = WorkspaceFeature.values,
     this.sharesPresence = false,
+    this.byCode = false,
+    this.page,
   });
 
+  /// Signs in with a code its phone app scans, as its own login page does (native/bridges/discord/PROTOCOL.md): Discord's.
+  /// The helper makes the session for itself, so it stays on this device ([AccountHelper.heldSignIn]). A browser's sign-in
+  /// is still taken, as another way.
+  final bool byCode;
+
+  /// Its own sign-in page, shown in the app where the app can ([SignInPage.here]): Messenger's, Instagram's, X's and
+  /// Slack's. A browser's sign-in is still taken, as another way.
+  final SignInPage? page;
+
   /// What its workspaces offer beyond their channels (lib/inbox/workspaces.dart): Slack's everything; Discord's servers
-  /// their channels alone for now (sidecar/discord/PROTOCOL.md, Servers).
+  /// their channels alone for now (native/bridges/discord/PROTOCOL.md, Servers).
   final List<WorkspaceFeature> workspaceFeatures;
 
   /// Its helper can show the person online in the service while they are online in Uplink ([onlineInUplink];
-  /// sidecar/slack `active`): Slack's.
+  /// native/bridges/slack `active`): Slack's.
   final bool sharesPresence;
 
-  /// Its helper keeps several workspaces at once, and says each chat's (sidecar/slack/PROTOCOL.md, Workspaces): Slack's.
+  /// Its helper keeps several workspaces at once, and says each chat's (native/bridges/slack/PROTOCOL.md, Workspaces): Slack's.
   /// Each is a face on the navigation rail, opened as a circle is (lib/inbox/workspaces.dart).
   final bool workspaces;
 
   /// The service keeps threads, and its helper says a reply in one as a message that quotes the thread's first message
-  /// and nothing else as a quote (Slack's: sidecar/slack/README.md, Threads). So here a message's quote is the thread
+  /// and nothing else as a quote (Slack's: native/bridges/slack/README.md, Threads). So here a message's quote is the thread
   /// it is in ([InboxMessage.thread]), and a reply that quotes a message goes into that message's thread.
   final bool threads;
 
@@ -77,7 +92,7 @@ class HelperService {
   final bool people;
 
   /// Its sign-in asks for a passcode beside the cookies: X's, which opens the keys of its encrypted chats (X Chat;
-  /// sidecar/twitter/README.md). Never kept: the helper keeps the keys it opens.
+  /// native/bridges/twitter/README.md). Never kept: the helper keeps the keys it opens.
   final bool passcode;
 
   /// The network's id in the app ("messenger"), and its name as people know it.
@@ -99,7 +114,7 @@ class HelperService {
   final List<String> optional;
 
   /// The helper uses none of the site's cookies but the [needed] ones (Discord's, whose sign-in is its token alone:
-  /// sidecar/discord/session.go), so no other is taken though [optional] names none.
+  /// native/bridges/discord/session.go), so no other is taken though [optional] names none.
   final bool onlyNeeded;
 
   /// The names of the cookies taken from a sign-in, pasted or held, and so shared with the account's devices: the
@@ -114,13 +129,17 @@ class HelperService {
   /// Something more this service's sign-in does that the person should know first, added to the warning.
   final String also;
 
-  /// What the person is told before signing in, and in its Settings. None of these services allows other apps.
-  String get warning =>
-      '$name doesn\'t support or allow other apps. Uplink signs in as you, with the session of a browser signed in to your account, through the open-source $library library, and behaves as the website does. $name may ask you to confirm it\'s you, sign that session out, or restrict accounts it finds using unofficial apps.${also.isEmpty ? '' : ' $also'}';
+  /// What the person is told before signing in, and in its Settings. None of these services allows other apps. [codeWarning]
+  /// is the same for a sign-in with a code ([byCode]), whose session is no browser's, and [pageWarning] for one on the
+  /// service's own page in the app ([page]).
+  String get warning => _warns('the session of a browser signed in to your account');
+  String get codeWarning => _warns('a session of its own that you approve on your phone');
+  String get pageWarning => _warns('the sign-in you make on $name\'s own page');
+  String _warns(String session) =>
+      '$name doesn\'t support or allow other apps. Uplink signs in as you, with $session, through the open-source $library library, and behaves as the website does. $name may ask you to confirm it\'s you, sign that session out, or restrict accounts it finds using unofficial apps.${also.isEmpty ? '' : ' $also'}';
 }
 
-/// Facebook Messenger, Instagram and LinkedIn (Matt, 2026-11-20: "Let's do the feasible ones but skip X and google
-/// voice").
+/// Facebook Messenger, Instagram and LinkedIn.
 const messengerService = HelperService(
   id: 'messenger',
   name: 'Messenger',
@@ -130,8 +149,9 @@ const messengerService = HelperService(
   cookieSite: 'messenger.com or facebook.com',
   needed: ['xs', 'c_user', 'datr'],
   optional: ['sb', 'fr', 'wd', 'presence', 'oo', 'dpr'],
+  page: messengerPage,
   copyFrom: 'any request to www.messenger.com (or www.facebook.com)',
-  // sidecar/messenger: encrypted chats need a device of their own on the account (README, "End-to-end encrypted chats").
+  // native/bridges/messenger: encrypted chats need a device of their own on the account (README, "End-to-end encrypted chats").
   also: 'To read end-to-end encrypted chats Uplink is added to your account as another device, which Messenger lists among your devices; encrypted messages from before you sign in stay in Messenger.',
 );
 const instagramService = HelperService(
@@ -143,6 +163,7 @@ const instagramService = HelperService(
   cookieSite: 'instagram.com',
   needed: ['sessionid', 'csrftoken', 'ds_user_id'],
   optional: ['mid', 'ig_did', 'rur', 'shbid', 'shbts', 'datr', 'dpr'],
+  page: instagramPage,
   copyFrom: 'any request to www.instagram.com',
 );
 const linkedInService = HelperService(
@@ -158,9 +179,9 @@ const linkedInService = HelperService(
   copyFrom: 'any request to www.linkedin.com/voyager',
 );
 
-/// Discord, X and Slack (Matt, 2026-11-21: "Implement the discord one Twitter and slack"): helpers on mautrix-discord's
-/// discordgo, mautrix-twitter's twittermeow and mautrix-slack's Slack client (sidecar/discord, sidecar/twitter,
-/// sidecar/slack). Discord's and Slack's sign-in is a token, not only cookies: it rides in the cookies as `token`, read
+/// Discord, X and Slack: helpers on mautrix-discord's
+/// discordgo, mautrix-twitter's twittermeow and mautrix-slack's Slack client (native/bridges/discord, native/bridges/twitter,
+/// native/bridges/slack). Discord's and Slack's sign-in is a token, not only cookies: it rides in the cookies as `token`, read
 /// from a pasted request by [tokenIn] (Discord's authorization header, Slack's xoxc- token) or synced by the extension.
 const discordService = HelperService(
   id: 'discord',
@@ -170,17 +191,18 @@ const discordService = HelperService(
   signInUrl: 'https://discord.com/channels/@me',
   cookieSite: 'discord.com',
   needed: ['token'],
-  // The helper takes the token and uses no cookie (sidecar/discord/session.go).
+  // The helper takes the token and uses no cookie (native/bridges/discord/session.go).
   onlyNeeded: true,
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
-  // Each server the account is in is a workspace on the rail, its text channels under their categories (Matt,
-  // 2026-12-09). Its direct messages are the account's, so they stay among the conversations. The rest of what a Slack
-  // workspace offers is there (sidecar/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
+  byCode: true,
+  // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
+  // messages are the account's, so they stay among the conversations. The rest of what a Slack
+  // workspace offers is there (native/bridges/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
   // and signing in to each server on its own (one token is every server).
   people: true,
   workspaces: true,
-  // Which servers are in Uplink is chosen on its settings page (Matt, 2026-12-10).
+  // Which servers are in Uplink is chosen on its settings page.
   workspaceFeatures: [WorkspaceFeature.search, WorkspaceFeature.people, WorkspaceFeature.newChannel, WorkspaceFeature.topic, WorkspaceFeature.pins, WorkspaceFeature.emoji, WorkspaceFeature.chooseSynced],
 );
 const xService = HelperService(
@@ -191,9 +213,10 @@ const xService = HelperService(
   signInUrl: 'https://x.com/messages',
   cookieSite: 'x.com',
   needed: ['auth_token', 'ct0'],
-  // What the helper names (sidecar/twitter/session.go): twid names the account, wanted but not needed. Not tried
+  // What the helper names (native/bridges/twitter/session.go): twid names the account, wanted but not needed. Not tried
   // against x.com with the rest of the site's cookies left out (the extension's audit, 2026-12-11, L5).
   optional: ['twid'],
+  page: xPage,
   copyFrom: 'any request to x.com/i/api',
   passcode: true,
   also: 'X\'s messages are end-to-end encrypted (X Chat): Uplink asks for your 4-digit X Chat passcode once, to open their keys. X locks X Chat after a few wrong passcodes.',
@@ -206,9 +229,10 @@ const slackService = HelperService(
   signInUrl: 'https://app.slack.com/client',
   cookieSite: 'slack.com',
   needed: ['d', 'token'],
-  // What the helper names beside them (sidecar/slack/session.go). Not tried against slack.com with the rest of the
+  // What the helper names beside them (native/bridges/slack/session.go). Not tried against slack.com with the rest of the
   // site's cookies left out (the extension's audit, 2026-12-11, L5).
   optional: ['d-s', 'b'],
+  page: slackPage,
   copyFrom: 'any request to your workspace\'s slack.com/api (one with a token in it)',
   also: 'Each workspace is signed in with its own token, and its admins may sign the session out.',
   people: true,
@@ -222,8 +246,29 @@ const slackService = HelperService(
   sharesPresence: true,
 );
 
-/// A network reached by an account helper: Messenger, Instagram or LinkedIn. The helper (sidecar/messenger,
-/// sidecar/instagram, sidecar/linkedin) runs as a child process and speaks sidecar/ACCOUNT_HELPERS.md; this class is
+/// A sign-in with a code, as it stands ([AccountHelper.codeSignIn]): what its screen shows (lib/ui/inbox/inbox_signin_code.dart).
+class CodeSignIn {
+  const CodeSignIn({this.qr, this.who, this.approved = false, this.check, this.error, this.again = true});
+
+  /// What to draw as the code, until it is scanned; null while the service is asked for one.
+  final String? qr;
+
+  /// Scanned, by a phone signed in to this account: its username ('' where the service did not say).
+  final String? who;
+
+  /// Approved on the phone.
+  final bool approved;
+
+  /// The page of the service's check that a person is there, to be opened in the person's browser.
+  final String? check;
+
+  /// Why it came to nothing; [again] is whether another code should be offered at once.
+  final String? error;
+  final bool again;
+}
+
+/// A network reached by an account helper: Messenger, Instagram or LinkedIn. The helper (native/bridges/messenger,
+/// native/bridges/instagram, native/bridges/linkedin) runs as a child process and speaks native/bridges/ACCOUNT_HELPERS.md; this class is
 /// the same for all three, told apart by [service].
 ///
 /// Signing in is the cookies of a browser signed in to the account, pasted as a copied request ([signIn]), after the
@@ -345,7 +390,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Chats whose older messages have all come, and those being asked for now.
   final Set<String> _exhausted = {};
-  final Set<String> _loading = {};
+  final _loading = <(String, bool, int), Future<void>>{};
 
   /// Attachments by the number the screens know them by, and their files once brought down.
   final Map<int, Map<String, Object?>> _pointers = {};
@@ -363,8 +408,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// The cookies are with the service, being checked.
   bool get signingIn => _busy;
 
+  /// The sign-in with a code under way, or what became of it; null where none was begun ([beginCode]).
+  CodeSignIn? get codeSignIn => _code;
+  CodeSignIn? _code;
+
+  /// Which one it is: the helper gives it back with what it says, so the end of one is not taken for the next one's.
+  int _codeTry = 0;
+
   /// A service's own folder on this device: under the app's files on the phone, the desktop store's on a computer.
-  static String _dirOf(HelperService s) => PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${s.id}' : '${DeskStore.defaultDir().path}/${s.id}';
+  static String _dirOf(HelperService s) => PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${s.id}' : '${DeskProfile.current.dataDir.path}/${s.id}';
 
   /// Deletes what a service no longer offered kept on this device: its helper's session and the chats kept here.
   static Future<void> forget(HelperService s, {String? folder}) async {
@@ -374,7 +426,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     } catch (_) {}
   }
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${service.id}' : '${DeskStore.defaultDir().path}/${service.id}');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${service.id}' : '${DeskProfile.current.dataDir.path}/${service.id}');
   File get _file => File('$_dir/chats.json');
 
   /// A start under way: asked again meanwhile (a synced sign-in switching the plugin on while the app's own start is
@@ -390,16 +442,23 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   Future<void> _start(AppState app) async {
     _app = app;
-    if (soon) return;
+    // Switched on again while it runs: a second helper would be a second connection with the same sign-in.
+    if (soon || _link != null) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error(service.helper) ?? 'The ${service.name} helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
+    // Started meanwhile by its own watch ([_startAgain]).
+    if (_link != null) return unawaited(link.close());
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -458,6 +517,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     for (final w in waiting) {
       if (!w.isCompleted) w.completeError(StateError('${service.name} isn\'t running'));
     }
+    if (_code != null && _code!.error == null) _codeFailed(_codeStopped);
     _stopped();
   }
 
@@ -496,7 +556,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac, the program's
   /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<HelperLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<HelperLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     final h = service.helper;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
@@ -508,44 +569,49 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await Directory(_dir).create(recursive: true);
     try {
       _sealKey = await HelperSeal.keyFor(service.id, _dir);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await HelperSeal.start(binary, _dir, key: _sealKey), service.id);
     } catch (_) {
       return null;
     }
   }
 
-  /// The sign-in this device holds now, as the cookies (and Discord's and Slack's token) a synced entry carries: read
-  /// back from the helper's own session.json, so a sign-in made before sign-ins were shared, or whose sharing failed,
-  /// still reaches the account's other devices (CurlSync.pull; Matt, 2026-11-27: "if a connection is setup on one
-  /// device but not another on the same account it gets sent over"). Null where it is not signed in, or what the helper
-  /// keeps lacks a cookie the service needs.
-  Future<Map<String, String>?> heldSignIn() async {
+  /// The sign-in this device holds now, whole, as a synced entry carries it: read back from the helper's own session.json,
+  /// so a sign-in made before sign-ins were shared, or whose sharing failed, still reaches the account's other devices
+  /// (CurlSync.pull). Null where it is not signed in, or what the helper keeps lacks a cookie the service needs.
+  Future<SyncedSignIn?> heldSignIn() async {
     if (_state != InboxState.ready) return null;
     try {
-      // A helper of several workspaces keeps a list of sign-ins, one each (Slack's sessions.json): the first is the one a
-      // synced entry carries, as a service has one entry; the rest are added on each device by hand.
+      // A helper of several workspaces keeps a list of sign-ins, one each (Slack's sessions.json).
       final name = await File('$_dir/sessions.json').exists() ? 'sessions.json' : 'session.json';
       final f = File('$_dir/$name');
       if (!await f.exists()) return null;
       final text = HelperSeal.open(await f.readAsBytes(), name: name, key: _sealKey);
       if (text == null) return null;
       final read = jsonDecode(text);
-      final first = read is List ? read.whereType<Map>().firstOrNull : read;
-      if (first is! Map) return null;
-      final m = first.cast<String, Object?>();
-      // Only the cookies the service takes, as a pasted sign-in shares ([cookiesOf]): a helper may keep more of the site's.
-      final named = service.taken;
-      final out = <String, String>{
-        for (final e in ((m['cookies'] as Map?) ?? const {}).entries)
-          if ('${e.value}'.isNotEmpty && (named == null || named.contains('${e.key}'))) '${e.key}': '${e.value}',
-      };
-      final token = m['token'];
-      if (token is String && token.isNotEmpty) out['token'] = token;
-      if (out.isEmpty || cookiesMissing(out, service.needed).isNotEmpty) return null;
-      return out;
+      final all = [for (final one in read is List ? read : [read]) ?_heldOf(one)];
+      if (all.isEmpty) return null;
+      final first = all.first;
+      return SyncedSignIn(first.cookies, agent: first.agent, site: first.site, others: all.sublist(1));
     } catch (_) {
       return null;
     }
+  }
+
+  /// One session as the helper keeps it.
+  SyncedSignIn? _heldOf(Object? session) {
+    // One made here with a code is for this device alone: another signs in with a code of its own.
+    if (session is! Map || session['own'] == true) return null;
+    // Only the cookies the service takes, as a pasted sign-in shares ([cookiesOf]): a helper may keep more of the site's.
+    final named = service.taken;
+    final cookies = <String, String>{
+      for (final e in ((session['cookies'] as Map?) ?? const {}).entries)
+        if ('${e.value}'.isNotEmpty && (named == null || named.contains('${e.key}'))) '${e.key}': '${e.value}',
+    };
+    final token = session['token'], agent = session['agent'], site = session['platform'];
+    if (token is String && token.isNotEmpty) cookies['token'] = token;
+    if (cookies.isEmpty || cookiesMissing(cookies, service.needed).isNotEmpty) return null;
+    return SyncedSignIn(cookies, agent: agent is String ? agent : '', site: site is String ? site : '');
   }
 
   // --- signing in ---------------------------------------------------------------------------------------------------
@@ -562,18 +628,45 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return cookies;
   }
 
-  /// Told of a sign-in made on this device by what was pasted (not one that came synced), so every device on the Uplink
-  /// account is signed in too (CurlSync.share; Matt, 2026-11-21: "if i login to discord or something the curl should
-  /// automatically be applied to all devices using the same ghost messaging account"). Null in a test.
+  /// Told of a sign-in the person made on this device (not one that came synced), so every device on the Uplink account is
+  /// signed in too (CurlSync.share, which reads the rest of it by [heldSignIn]). Null in a test.
   static void Function(String serviceId, Map<String, String> cookies)? onShare;
 
   /// Signs in with the cookies in [pasted] (a copied request, a Cookie header, or the pairs; and [passcode], where the
-  /// service asks for one): only after the person has agreed to the warning (lib/ui/inbox_signin_helper.dart). False,
+  /// service asks for one): only after the person has agreed to the warning (lib/ui/inbox/inbox_signin_helper.dart). False,
   /// with [error] saying why, where it did not. [share] false: a sign-in that came synced from another device, not
   /// told on to [onShare] again.
-  Future<bool> signIn(String pasted, {String? passcode, bool share = true}) async {
+  Future<bool> signIn(String pasted, {String? passcode, bool share = true}) => _signInWith(cookiesOf(pasted), passcode: passcode, share: share);
+
+  /// Signs in with one made on another of the account's devices ([one]), as the browser it was made in; not its
+  /// [SyncedSignIn.others]. Not told on to [onShare]: it came from there.
+  Future<bool> signInSynced(SyncedSignIn one, {String? passcode}) => _signInWith(
+        cookiesOf(jsonEncode(one.cookies)),
+        passcode: passcode,
+        share: false,
+        more: {if (one.agent.isNotEmpty) 'agent': one.agent, if (one.site.isNotEmpty) 'site': one.site},
+      );
+
+  /// Signs in with what the service's own page ended with ([HelperService.page]). The helper then goes by the name of the
+  /// browser the page was in. More than one workspace may have been signed in to on it, each with a token of its own: each
+  /// is signed in here, and one that isn't taken doesn't stop the others.
+  Future<bool> signInFromPage(PageSignIn got, {String? passcode}) async {
+    final more = <String, Object?>{if (got.agent.isNotEmpty) 'agent': got.agent, 'site': ?service.page?.from};
+    if (!service.needed.contains('token')) return _signInWith(got.cookies, passcode: passcode, more: more);
+    var any = false;
+    String? why;
+    for (final token in got.values.values) {
+      (await _signInWith({...got.cookies, 'token': token}, more: more)) ? any = true : why = _error;
+    }
+    if (any && why != null) {
+      _error = why;
+      notifyListeners();
+    }
+    return any;
+  }
+
+  Future<bool> _signInWith(Map<String, String> cookies, {String? passcode, bool share = true, Map<String, Object?> more = const {}}) async {
     if (_link == null) return false;
-    final cookies = cookiesOf(pasted);
     final missing = cookiesMissing(cookies, service.needed);
     final code = passcode?.trim() ?? '';
     if (service.passcode && !RegExp(r'^[0-9]{4}$').hasMatch(code)) {
@@ -603,7 +696,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       return false;
     }
     try {
-      final s = (await _ask('sign_in', {'cookies': cookies, if (service.passcode) 'passcode': code}) as Map?) ?? const {};
+      final s = (await _ask('sign_in', {'cookies': cookies, if (service.passcode) 'passcode': code, ...more}) as Map?) ?? const {};
       if (adding) {
         _busy = false;
         if (s['team'] is String) _takeWorkspace({'id': s['team'], 'name': s['team_name'] ?? '', 'domain': s['team_domain'] ?? '', 'me': s['me'] ?? '', 'my_name': s['name'] ?? ''});
@@ -626,8 +719,83 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
   }
 
+  /// Asks the helper for a code to sign in with ([codeSignIn]), in place of one under way: only after the person has agreed
+  /// to the warning. What comes of it is told as it goes, and ends in [state] `ready` or [CodeSignIn.error].
+  Future<void> beginCode() async {
+    if (_disposed || _state == InboxState.ready) return;
+    final mine = ++_codeTry;
+    if (_link == null) {
+      // Being started again, or not here at all, which has its own words.
+      _code = CodeSignIn(error: _state == InboxState.unavailable && _error != null ? _error! : _codeStopped);
+      return notifyListeners();
+    }
+    _error = null;
+    _code = const CodeSignIn();
+    _state = InboxState.signingIn;
+    notifyListeners();
+    try {
+      if (!await _signOutAgain()) throw StateError(stillSignedIn);
+      // Left, or begun anew, while the helper was told of the sign-out before it.
+      if (_code == null || mine != _codeTry) return;
+      await _ask('link', {'try': mine});
+    } catch (e) {
+      if (_code != null && mine == _codeTry) _codeFailed(_words(e));
+    }
+  }
+
+  /// The person left the code's screen. One whose session has just come still signs in: they approved it.
+  void endCode() {
+    if (_disposed || _code == null) return;
+    _code = null;
+    if (_state == InboxState.signingIn) {
+      _state = _link == null ? InboxState.unavailable : InboxState.signedOut;
+      unawaited(_ask('link_cancel').then((_) {}, onError: (Object _) {}));
+    }
+    notifyListeners();
+  }
+
+  String get _codeStopped => 'The part of Uplink that signs in to {name} stopped. Try again.'.tf({'name': service.name});
+
+  void _codeFailed(String why, {bool again = true}) {
+    _code = CodeSignIn(error: why, again: again);
+    _state = InboxState.signedOut;
+    notifyListeners();
+  }
+
+  /// What the helper says of a sign-in with a code; nothing where the person has left it.
+  void _codeNews(Map<String, Object?> m) {
+    final now = _code;
+    if (now == null || now.error != null || m['try'] != _codeTry) return;
+    if (m['ev'] == 'link_failed') {
+      final why = '${m['error'] ?? ''}'.trim();
+      return _codeFailed(why.isEmpty ? 'The sign-in did not finish. Try again.'.t : why, again: m['again'] != false);
+    }
+    _code = switch (m['ev']) {
+      'qr' => CodeSignIn(qr: m['url'] as String?),
+      'link_scanned' => CodeSignIn(who: '${m['name'] ?? ''}'.trim()),
+      'link_agreed' => CodeSignIn(who: now.who, approved: true),
+      'link_check' => CodeSignIn(who: now.who, approved: true, check: m['url'] as String?),
+      _ => now,
+    };
+    notifyListeners();
+  }
+
   /// An error as the person is shown it: the helper's own words where it gave them.
   static String _words(Object e) => e is StateError ? e.message : '$e';
+
+  /// Signed in to on another of the account's devices, and only the passcode is missing here (X's, which is never kept, so
+  /// it isn't handed on: CurlSync).
+  bool get waitsForPasscode => _waitsForPasscode && _state == InboxState.signedOut;
+  bool _waitsForPasscode = false;
+  set waitsForPasscode(bool waits) {
+    if (_waitsForPasscode == waits) return;
+    _waitsForPasscode = waits;
+    notifyListeners();
+  }
+
+  /// Whether the session here is one of this device's own, made with a code: no browser's, and shared with no device.
+  bool get ownSession => _ownSession && _state == InboxState.ready;
+  bool _ownSession = false;
 
   /// The helper is signed in (its `status` answer, a `sign_in` answer or a `linked` event): takes whose account it is
   /// and asks for the chats.
@@ -642,8 +810,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _conversationV2 = s['conversation_v2'] == true;
     _threadActions = s['thread_actions'] == true;
     _me = (s['me'] as String?)?.trim();
+    _ownSession = s['own'] == true;
     _state = InboxState.ready;
     _error = null;
+    _waitsForPasscode = false;
+    _code = null;
     if (service.workspaces) {
       for (final w in s['workspaces'] as List? ?? const []) {
         if (w is Map) _takeWorkspace(w);
@@ -681,7 +852,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   @override
   Future<void> signOut({bool shared = true}) async {
-    if (shared) onUnshare?.call(service.id);
+    // The sign-in the account keeps is another one, where this device has its own or was only making one.
+    if (shared && !ownSession && _code == null) onUnshare?.call(service.id);
     // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
     signOutWaits = true;
     if (!await _signOutAgain()) await _letGo();
@@ -715,14 +887,19 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Drops everything held of the account in memory, on signing out.
   void _forget() {
     _accessEpoch++;
+    _saveGeneration++;
     sources.purge();
+    _clearTyping();
     _chats.clear();
     _messages.clear();
+    _outgoing.clear();
     _deleted.clear();
     _revokedThreads.clear();
     _threadActions = false;
     _removedTeams.clear();
     _news.clear();
+    _retold.clear();
+    _arrivedOpen.clear();
     _pages.clear();
     _names.clear();
     _avatars.clear();
@@ -738,9 +915,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _channelList.clear();
     _voiceList.clear();
     _presence.clear();
+    _knownThen = 0;
     _typing.clear();
     _account = null;
     _me = null;
+    touch();
   }
 
   // --- what the helper says ---------------------------------------------------------------------------------------
@@ -764,9 +943,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (ev is String && ev.startsWith('voice_')) {
       if (_state == InboxState.ready && (ev == 'voice_avatar' || ev == 'voice_member')) {
         final person = ev == 'voice_avatar' ? m : m['person'];
-        if (person is Map && _keepVoiceFace(person['id'], person['avatar'])) {
+        if (person is Map && _keepFace(person['id'], person['avatar'])) {
           _save();
-          notifyListeners();
+          tellAside(notifyListeners);
         }
       }
       if (ev == 'voice_states') _voiceStatesChanged('${m['team'] ?? ''}');
@@ -776,6 +955,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     switch (m['ev']) {
       case 'clone_wait':
         _cloneHeard.add(m);
+      case 'qr' || 'link_scanned' || 'link_agreed' || 'link_check' || 'link_failed':
+        _codeNews(m);
       case 'linked':
         _signedIn(m);
       case 'unlinked':
@@ -790,11 +971,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _accessEpoch++;
         sources.purge();
         // The service ended the session: what is kept stays to be read, and signing in again carries on.
+        final was = _state;
         _account = null;
         _state = InboxState.signedOut;
         final why = (m['error'] as String?)?.trim() ?? '';
         _error = why.isNotEmpty ? why : '${service.name} signed this session out. Sign in again to carry on.';
         notifyListeners();
+        // Not where the person signs out here, which the helper may answer with the same words.
+        if (was == InboxState.ready && !signOutWaits) _endings.add(this);
       case 'connected':
         if (_state == InboxState.ready) unawaited(_tellOff());
         if (_state == InboxState.ready) unawaited(_listChats());
@@ -809,11 +993,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       case 'chat':
         _takeChat(m);
         _save();
-        notifyListeners();
+        tellAside(notifyListeners);
       case 'name':
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'message':
         if (_take(m)) {
           if ((service.threads || id == 'discord') && !sources.isEmpty) {
@@ -890,6 +1075,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           }
           final c = _chats[chat];
           if (c != null && (c['unread'] as int? ?? 0) != 0) {
+            // A receipt for a previous read can arrive after a newer message.
+            if (m['ts'] case final num at when id == 'slack') {
+              final latest = _slackLatest(chat);
+              if (at < (c['listed_at'] as int? ?? 0) || at < (latest?['ts'] as int? ?? 0)) break;
+            }
             c['unread'] = 0;
             c['mentions'] = 0;
             _readTo(chat, c);
@@ -903,12 +1093,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         final list = _messages[chat] ?? const <Map<String, Object?>>[];
         final upTo = (_find(chat, '${m['id'] ?? ''}')?['ts'] as int?) ?? (m['ts'] as num?)?.toInt();
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
+        var news = false;
         for (final x in list) {
-          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
-          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) x['state'] = kind;
+          if (x['mine'] != true || x['state'] == kind || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) {
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(chat);
+        // Kept, and told to nobody: the screens are given one word, sent, for one brought and one read ([_inboxOf]).
+        // Whoever draws either tells the chat of it here (notifyChat).
+        if (news) _save();
       case 'deleted':
         final route = ('${m['chat']}', '${m['target']}');
         _deleted.add(route);
@@ -925,10 +1120,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _heardTyping('${m['chat'] ?? ''}', '${m['from'] ?? ''}');
       case 'presence':
         final who = '${m['id'] ?? ''}';
-        if (who.isNotEmpty) {
-          _presence[who] = '${m['presence'] ?? ''}';
-          notifyListeners();
-        }
+        if (who.isNotEmpty) _hearPresence({who: '${m['presence'] ?? ''}'});
       case 'thread_sync':
         if (id != 'discord') break;
         final team = '${m['team']}';
@@ -951,6 +1143,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             break;
           }
           c['member'] = false;
+          _typing.remove(chat);
           sources.purge(chat: chat);
           _channelList.remove(_teamOf(chat));
           _save();
@@ -961,6 +1154,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   void _forgetThread(String chat) {
     _revokedThreads.add(chat);
+    _typing.remove(chat);
     _accessEpoch++;
     _channelList.remove(_teamOf(chat));
     _messages.remove(chat);
@@ -978,6 +1172,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   // A new thread lives under a server channel. Its ID, even for a thread
   // started on a message, is never a DM address or a Slack thread timestamp.
+  /// Each network whose service ended its session by itself, as it happens: said by the app's shell.
+  static Stream<AccountHelper> get endings => _endings.stream;
+  static final _endings = StreamController<AccountHelper>.broadcast();
+
   static final _discordParent = RegExp(r'^guild:(\d+):(\d+)$');
   static final _discordId = RegExp(r'^\d{1,20}$');
   final _changingThreads = <(int, String, String?)>{};
@@ -1162,23 +1360,29 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final last = (m['last'] as num?)?.toInt() ?? 0;
     // The newest activity the service itself has named, apart from `last`, which a message sent from here moves by
     // this device's clock.
-    if (last > ((c['listed_at'] as int?) ?? 0)) c['listed_at'] = last;
-    if (m['unread'] is num && chat != _watching) {
+    final newer = last > (c['listed_at'] as int? ?? 0);
+    if (newer) c['listed_at'] = last;
+    if (m['unread'] is num && (chat != _watching || id == 'slack')) {
       var unread = (m['unread'] as num).toInt();
       // Read here, and the service says something waits though nothing in the chat is newer than what was read: it
       // stays read, and the service is told again, once (GMFB-62, Matt, Android 0.12.26: "Every time i tab back into
       // the app Facebook messenger messages are getting marked as unread". Back in front the helper connects again
       // and the service's list is taken; its count stood over what was read here, and Messenger's is partly a guess,
-      // sidecar/messenger's unreadOf).
+      // native/bridges/messenger's unreadOf).
       final readAt = (c['read_at'] as int?) ?? 0;
       if (unread > 0 && last > 0 && last <= readAt) {
         unread = 0;
-        if (_retold[chat] != readAt) {
+        if (_retold[chat] != readAt && (id != 'slack' || _slackReadTarget(chat) != null)) {
           _retold[chat] = readAt;
           unawaited(_tellRead(chat));
         }
       }
       c['unread'] = unread;
+      // Reconnecting can deliver a new unread count without a message event.
+      // Fetch the missing page once for each newer listing of the open chat.
+      if (id == 'slack' && newer && unread > 0 && chat == _watching && _slackReadTarget(chat) == null) {
+        unawaited(load(chat));
+      }
     }
     if (last > ((c['last'] as int?) ?? 0)) c['last'] = last;
     final snippet = (m['snippet'] as String?)?.trim() ?? '';
@@ -1187,14 +1391,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       c['snippet_mine'] = m['snippet_mine'] == true;
       c['snippet_at'] = last;
     }
-    // What a workspace's chat says of itself (sidecar/slack/PROTOCOL.md, Workspaces): which workspace, what kind of chat,
+    // What a workspace's chat says of itself (native/bridges/slack/PROTOCOL.md, Workspaces): which workspace, what kind of chat,
     // a channel's name, topic and what it is for, whether this account is in it, and how many times it is named.
-    // Discord's say more of a channel (sidecar/discord/PROTOCOL.md, Servers): its category and place, whether this
+    // Discord's say more of a channel (native/bridges/discord/PROTOCOL.md, Servers): its category and place, whether this
     // account may write in it, its slowmode, whether it is muted there.
     for (final k in const ['team', 'kind', 'name', 'topic', 'purpose', 'category', 'category_id', 'parent', 'parent_name']) {
       if (m[k] is String) c[k] = m[k];
     }
-    if (m['member'] == false) sources.purge(chat: chat);
+    if (m['member'] == false) {
+      _typing.remove(chat);
+      sources.purge(chat: chat);
+    }
     for (final k in const [
       'archived', 'member', 'can_send', 'nsfw', 'announce', 'thread', 'bot',
       'can_start_thread', 'can_start_private_thread', 'can_browse_threads',
@@ -1214,37 +1421,79 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     for (final k in const ['category_position', 'position', 'slowmode']) {
       if (m[k] is num) c[k] = (m[k] as num).toInt();
     }
-    if (m['mentions'] is num && chat != _watching) c['mentions'] = (m['mentions'] as num).toInt();
+    if (m['mentions'] is num && (chat != _watching || id == 'slack')) {
+      c['mentions'] = id == 'slack' && c['unread'] == 0 ? 0 : (m['mentions'] as num).toInt();
+    }
     final members = <Map<String, Object?>>[];
     for (final p in (m['members'] as List? ?? const [])) {
       if (p is! Map) continue;
       final who = '${p['id'] ?? ''}';
       if (who.isEmpty) continue;
       final name = (p['name'] as String?)?.trim() ?? '';
-      if (name.isNotEmpty) _names[who] = name;
+      if (name.isNotEmpty && name != _names[who]) {
+        _names[who] = name;
+        touch();
+      }
       final handle = _handle(p['handle']);
       if (handle != null) _handles[who] = handle;
       members.add({'id': who, if (name.isNotEmpty) 'name': name, 'handle': ?handle});
     }
     if (members.isNotEmpty) c['members'] = members;
     if (service.workspaces && c['group'] != true && members.length == 1 && m['avatar'] is String && (m['avatar'] as String).isNotEmpty) {
-      _avatars['${members.single['id']}'] = m['avatar'] as String;
+      final who = '${members.single['id']}', face = m['avatar'] as String;
+      if (face != _avatars[who]) {
+        _avatars[who] = face;
+        touch();
+      }
     }
+    // Last: listeners told of a purge above may have read it half taken.
+    touch(chat);
   }
 
-  /// Someone's name, as the helper found it. An empty name never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it; false where it says nothing new. An empty name never stands in for one.
+  bool _takeName(Map m) {
     final who = '${m['id'] ?? ''}';
-    if (who.isEmpty) return;
-    final name = (m['name'] as String?)?.trim() ?? '';
+    if (who.isEmpty) return false;
+    var name = (m['name'] as String?)?.trim() ?? '';
     final handle = _handle(m['handle']);
-    if (handle != null) _handles[who] = handle;
-    if (name.isNotEmpty) {
-      _names[who] = name;
-    } else if (handle != null) {
-      _names.putIfAbsent(who, () => handle);
+    var news = false;
+    if (handle != null) {
+      // In no message and no row by itself; it stands in where there is no name at all.
+      if (_handles[who] != handle) news = true;
+      _handles[who] = handle;
+      if (name.isEmpty && !_names.containsKey(who)) name = handle;
     }
-    if (m['avatar'] is String && (m['avatar'] as String).isNotEmpty) _avatars[who] = m['avatar'] as String;
+    if (name.isNotEmpty && _names[who] != name) {
+      _names[who] = name;
+      // It may show in any chat.
+      touch();
+      news = true;
+    }
+    return _keepFace(who, m['avatar']) || news;
+  }
+
+  /// Keeps [photo] as [who]'s face; false where it is none, or the one held. Of what is kept only the row of a chat of
+  /// two wears it ([_chatRow]): beside a message a face is asked for as it is drawn ([faceOf]).
+  bool _keepFace(Object? who, Object? photo) {
+    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
+    _avatars[who] = photo;
+    for (final e in _chats.entries) {
+      if (_otherIn(e.value) == who) touch(e.key);
+    }
+    return true;
+  }
+
+  /// Who the chat [c] is with where it is one of two, as its service names the people in it.
+  static String? _otherIn(Map<String, Object?> c) {
+    final members = c['members'] as List? ?? const [];
+    return c['group'] != true && members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
+  }
+
+  /// Keeps [name] for [who], where none is held yet. It may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names.containsKey(who)) return;
+    _names[who] = name;
+    touch();
   }
 
   static int _byTime(Map a, Map b) => (a['ts'] as int).compareTo(b['ts'] as int);
@@ -1255,7 +1504,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (chat.isEmpty || accessRevoked(chat)) return false;
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _names.putIfAbsent(from, () => name);
+    if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _learnName(from, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final mid = '${m['id'] ?? ''}';
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
@@ -1299,6 +1548,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         return false;
       }
       // This account's own, sent from here a moment ago and now said back by the service: the one bubble, confirmed.
+      // The event can arrive before the send response. Keep its metadata
+      // immediately, but wait for the response ID to assign it to a row.
+      // Matching on text alone loses identical sends or transformed mentions.
+      final sending = _outgoing[chat];
+      if (sending != null && m['mine'] == true && (m['media'] as List? ?? const []).isEmpty &&
+          sending.pending.any((p) => _threadOf(p) == _threadOf(m) &&
+              (page == null || p['text'] == m['text']))) {
+        sending.echoes.add(mid);
+      }
       if (!workspaceMessaging && m['mine'] == true) {
         final pending = (page?.sending ?? list).where((x) => x['state'] == 'sending' && x['text'] == (m['text'] ?? '')).firstOrNull;
         if (pending != null) {
@@ -1347,7 +1605,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return true;
   }
 
-  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) => x['id'] == messageId).firstOrNull;
+  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) {
+    assert(() {
+      debugLooked++;
+      return true;
+    }());
+    return x['id'] == messageId;
+  }).firstOrNull;
 
   bool get _multiReact => workspaceMessaging;
 
@@ -1370,12 +1634,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final groups = <String, List<Map>>{};
     for (final r in _entries(raw)) {
       final emoji = '${r['emoji'] ?? ''}';
-      if (emoji.isNotEmpty) (groups[emoji] ??= []).add(r);
+      if (emoji.isNotEmpty) (groups[bareEmoji(emoji)] ??= []).add(r);
     }
     return groups.entries.map((group) {
       final users = <String>{};
       var anonymous = 0;
-      var key = group.key;
+      final emoji = '${group.value.first['emoji']}';
+      var key = emoji;
       for (final r in group.value) {
         final from = '${r['from'] ?? ''}';
         if (from.isNotEmpty) users.add(from);
@@ -1383,7 +1648,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         if (r['count'] is int) anonymous += (r['count'] as int) - (from.isEmpty ? 0 : 1);
       }
       return InboxReaction(
-        emoji: group.key, count: users.length + anonymous, mine: users.contains(selfFor(chat)),
+        emoji: emoji, count: users.length + anonymous, mine: users.contains(selfFor(chat)),
         loadNames: () => _reactors(chat, '${m['id']}', key, users),
       );
     }).toList();
@@ -1413,6 +1678,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             final p = await _ask('who', {'who': u, 'team': ?team});
             if (active() && p is Map && p['id'] == u && p['name'] is String) {
               people[u] = _names[u] = p['name'];
+              touch();
             }
           } catch (_) { /* Keep the other names. */ }
         }));
@@ -1433,11 +1699,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final entries = _entries(msg['reactions']);
       final emoji = m['emoji'];
       if (emoji is! String || emoji.isEmpty || from.isEmpty) return;
-      final i = entries.indexWhere((e) => e['from'] == from && e['emoji'] == emoji);
+      // What is given here is said again by the network, which may write the same emoji otherwise ([bareEmoji]).
+      final bare = bareEmoji(emoji);
+      bool same(Map e) => bareEmoji('${e['emoji']}') == bare;
+      final i = entries.indexWhere((e) => e['from'] == from && same(e));
       if (m['remove'] == true) {
         if (i < 0 && from == selfFor('${m['chat']}')) return; // Echo of a local removal.
         // A Discord history row can represent both me and unnamed people.
-        final index = i >= 0 ? i : entries.indexWhere((e) => e['emoji'] == emoji &&
+        final index = i >= 0 ? i : entries.indexWhere((e) => same(e) &&
             (e['count'] ?? 0) > (e['from'] == '' ? 0 : 1));
         if (index < 0) return;
         final row = entries[index];
@@ -1446,6 +1715,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         } else {
           entries.removeAt(index);
         }
+        // One kept from before may be here in both writings.
+        entries.removeWhere((e) => e['from'] == from && same(e));
       } else if (i < 0) {
         entries.add({'from': from, 'emoji': emoji, if (m['key'] != null) 'key': m['key']});
       }
@@ -1615,7 +1886,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final r = await _ask('open', {'who': contact.id, 'team': ?team});
     final chat = r is Map ? '${r['id'] ?? ''}' : '';
     if (chat.isEmpty || _disposed || generation != _faceGeneration || _state != InboxState.ready || hiddenFromDirectory.contains(chat)) return null;
-    if (contact.name.isNotEmpty) _names.putIfAbsent(chat, () => contact.name);
+    if (contact.name.isNotEmpty) _learnName(chat, contact.name);
     return chat;
   }
 
@@ -1717,6 +1988,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (broadcast) 'broadcast': true,
   };
 
+  final _outgoing = <String, ({Set<Map<String, Object?>> pending, Set<String> echoes})>{};
+
   Future<void> _send(
     String chatId,
     String text, {
@@ -1744,6 +2017,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       'state': 'sending',
       'quote': ?quote,
     };
+    local['local_id'] = local['id'];
+    final sending = workspaceMessaging ? _outgoing.putIfAbsent(chatId, () => (pending: {}, echoes: {})) : null;
+    sending?.pending.add(local);
     _messages.putIfAbsent(chatId, () => []).add(local);
     final c = _chats.putIfAbsent(chatId, () => {'unread': 0, 'last': 0});
     if (!_inThread(local)) c['last'] = now;
@@ -1754,14 +2030,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       // Said back by the service already (its `message` event came first): that took this bubble's place.
       if (local['state'] == 'sending') {
         final sent = '${r['id'] ?? ''}';
-        // The same message twice, once from here and once said back: the one from here goes.
-        if (sent.isNotEmpty && _messages[chatId]!.any((x) => !identical(x, local) && x['id'] == sent)) {
-          _messages[chatId]!.remove(local);
-        } else {
-          if (sent.isNotEmpty) local['id'] = sent;
-          local['ts'] = (r['ts'] as num?)?.toInt() ?? local['ts'];
-          local['state'] = 'sent';
+        final echo = sent.isEmpty ? null : _find(chatId, sent);
+        if (echo != null && !identical(echo, local)) {
+          local.addAll(echo);
+          _messages[chatId]!.remove(echo);
+          sending?.echoes.remove(sent);
         }
+        if (sent.isNotEmpty) local['id'] = sent;
+        local['ts'] = (r['ts'] as num?)?.toInt() ?? local['ts'];
+        local['state'] = 'sent';
       }
       if (workspaceMessaging) _messages[chatId]?.sort(_byTime);
       _error = null;
@@ -1769,9 +2046,16 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       sendFailed();
       local['state'] = 'failed';
       _error = _words(e);
+    } finally {
+      if (sending != null && identical(sending, _outgoing[chatId])) {
+        sending.pending.remove(local);
+        if (sending.pending.isEmpty) _outgoing.remove(chatId);
+        // What came back for it was left out until now; where it is given up on (above), nobody is told.
+        touch(chatId);
+      }
     }
     _save();
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   @override
@@ -1858,6 +2142,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         }
         if (!service.threads || quote == null) _chats.putIfAbsent(chatId, () => {'unread': 0, 'last': 0})['last'] = ts;
+        touch(chatId);
         _error = null;
       } catch (e) {
         // The helper's own words: "Instagram files can't be sent from here yet".
@@ -1867,7 +2152,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       }
     }
     _save();
-    notifyListeners();
+    // In this chat alone ([touch], above).
+    tellAside(notifyListeners);
   }
 
   /// Copies a file that was sent into this network's folder; the path of the copy, or [path] itself if it could not be.
@@ -1905,20 +2191,34 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null || (service.workspaces && _off.contains(_teamOf(chatId, c)))) return null;
-    return _chatRow(chatId, c);
+    return _rowOf(chatId, c);
   }
 
+  /// [chatId]'s row, kept until something it is made from changes, or its mute runs out, which nothing tells of.
+  InboxChat _rowOf(String chatId, Map<String, Object?> c) =>
+      keptRow(chatId, () => _chatRow(chatId, c), holds: (row) => row.muted == _mutedThere(chatId, c));
+
+  /// How many chat rows have been made ([_chatRow]), counted in a test (test/plugins/perf_audit6_networks_test.dart).
+  @visibleForTesting
+  static int debugChatRows = 0;
+
+  /// How many kept messages have been made into the screens' own ([_inboxOf]), and how many were looked at to find one
+  /// by its id, counted in a test (test/inbox/perf_audit6_inboxcore_test.dart).
+  @visibleForTesting
+  static int debugMade = 0, debugLooked = 0;
+
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    assert(() {
+      debugChatRows++;
+      return true;
+    }());
     final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
     // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
-    // words nor its time (Matt, 2026-12-07: a Slack channel stood over newer Uplink conversations, its line a reply
-    // under an older message). Its time is its newest message of its own, or the newest the service named.
+    // words nor its time. Its time is its newest message of its own, or the newest the service named.
     final last = service.threads ? msgs.reversed.where((m) => !_inThread(m)).firstOrNull : msgs.lastOrNull;
     // The newest words: the last message kept, unless the service's own line for the chat is newer.
     final lastAt = (last?['ts'] as int?) ?? 0;
     final fromService = ((c['snippet_at'] as int?) ?? 0) > lastAt && '${c['snippet'] ?? ''}'.isNotEmpty;
-    final members = (c['members'] as List? ?? const []);
-    final one = members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
     return InboxChat(
       network: id,
       id: chatId,
@@ -1927,10 +2227,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       snippet: fromService ? '${c['snippet']}' : (last == null ? '${c['snippet'] ?? ''}' : _snippet(last)),
       unread: (c['unread'] as int? ?? 0) + _unreadReplies(chatId).length,
       group: c['group'] == true,
-      avatar: (one == null || c['group'] == true ? null : _avatars[one]) ?? (c['avatar'] as String?),
+      avatar: _avatars[_otherIn(c)] ?? (c['avatar'] as String?),
       lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
       // Muted in the service (a Discord channel, its category or its server muted there): no notification from
-      // Uplink, nothing counted on the rail (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+      // Uplink, nothing counted on the rail.
       muted: _mutedThere(chatId, c),
     );
   }
@@ -1941,7 +2241,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final off = service.workspaces ? _off : const <String>{};
     final out = <InboxChat>[
       for (final e in _chats.entries)
-        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _chatRow(e.key, e.value),
+        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _rowOf(e.key, e.value),
     ];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
@@ -1987,12 +2287,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           final result = await _ask('who', {'who': who, 'team': ?team});
           if (_disposed || _state != InboxState.ready || generation != _faceGeneration || _off.contains(team)) return;
           if (result is! Map || result['id'] != who || _avatars.containsKey(who)) return;
-          final picture = result['avatar'];
-          if (picture is! String || picture.isEmpty) return;
-          _avatars[who] = picture;
+          if (!_keepFace(who, result['avatar'])) return;
           _faceRetry.remove(who);
           _save();
-          notifyListeners();
+          tellAside(notifyListeners);
         } catch (_) {
           // Leave initials in place until a later attempt.
         } finally {
@@ -2014,7 +2312,24 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => [for (final m in _messages[chatId] ?? const <Map<String, Object?>>[]) _inboxOf(chatId, m)];
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
+    final held = _messages[chatId] ?? const <Map<String, Object?>>[];
+    final echoes = _outgoing[chatId]?.echoes;
+    // By id, for what is quoted: made once for all of them, where one quotes another. The first of an id, as [_find].
+    Map<Object?, Map<String, Object?>>? byId;
+    Map<String, Object?>? find(String id) {
+      assert(() {
+        if (byId == null) debugLooked += held.length;
+        return true;
+      }());
+      return (byId ??= {for (final m in held.reversed) m['id']: m})[id];
+    }
+
+    return [
+      for (final m in held)
+        if (echoes?.contains(m['id']) != true) _inboxOf(chatId, m, find),
+    ];
+  });
 
   Iterable<Map<String, Object?>> _unreadReplies(String chat) =>
       id != 'slack' ? const [] : (_messages[chat] ?? const <Map<String, Object?>>[]).where((m) => m['unread_reply'] == true);
@@ -2047,8 +2362,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return out;
   }
 
-  /// A message kept here as the screens have it.
-  InboxMessage _inboxOf(String chatId, Map<String, Object?> m) => InboxMessage(
+  /// A message kept here as the screens have it. [find] finds another of [chatId]'s by its id, where many are made.
+  InboxMessage _inboxOf(String chatId, Map<String, Object?> m, [Map<String, Object?>? Function(String id)? find]) {
+    assert(() {
+      debugMade++;
+      return true;
+    }());
+    final quoted = _quoted(chatId, m['quote'], find);
+    return InboxMessage(
+            localId: m['local_id'] as String?,
             id: '${m['id']}',
             text: '${m['text'] ?? ''}',
             date: DateTime.fromMillisecondsSinceEpoch(m['ts'] as int),
@@ -2059,8 +2381,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             media: [for (final a in (m['media'] as List? ?? const [])) _media(a as Map)],
             reactions: _reactions(chatId, m),
             replyTo: (m['quote'] as Map?)?['id']?.toString(),
-            replyText: _quoted(chatId, m['quote'])?.text,
-            replySender: _quoted(chatId, m['quote'])?.sender,
+            replyText: quoted?.text,
+            replySender: quoted?.sender,
             edited: m['edited'] == true,
             pinned: m['pinned'] == true,
             broadcast: m['broadcast'] == true,
@@ -2076,12 +2398,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             cards: InboxCard.listOf(m['cards']),
             cardsOnly: m['cards_only'] == true,
           );
+  }
 
   /// A message as a helper's list gives it (`pins`, `search`, `thread`), as the screens have it, kept nowhere.
   InboxMessage _foundOf(String chatId, Map m) {
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && from.isNotEmpty) _names.putIfAbsent(from, () => name);
+    if (name.isNotEmpty && from.isNotEmpty) _learnName(from, name);
     return _inboxOf(chatId, {
       'id': '${m['id'] ?? ''}',
       'ts': (m['ts'] as num?)?.toInt() ?? 0,
@@ -2131,8 +2454,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   List<InboxWorkspace> get everyWorkspace => service.workspaces && _state == InboxState.ready ? List.unmodifiable(_workspaces.values) : const [];
 
-  // --- which workspaces are in Uplink (WorkspaceFeature.chooseSynced; Matt, 2026-12-10: "allow picking and choosing
-  // which discord servers to sync in uplink from the plugin settings page") ---
+  // --- which workspaces are in Uplink (WorkspaceFeature.chooseSynced)
 
   /// The choice the workspaces switched off are kept under, with the app's choices: their ids, by commas. A workspace
   /// not in it is on, so a new one is.
@@ -2184,7 +2506,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     notifyListeners();
   }
 
-  /// Tells the helper which workspaces are switched off, so nothing of them is passed on (sidecar/discord/PROTOCOL.md,
+  /// Tells the helper which workspaces are switched off, so nothing of them is passed on (native/bridges/discord/PROTOCOL.md,
   /// servers_off). What it passes on all the same (a helper from before) is left out here.
   Future<void> _tellOff() async {
     if (!offers(WorkspaceFeature.chooseSynced) || _state != InboxState.ready) return;
@@ -2281,7 +2603,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   void _dropWorkspace(String team) {
     _accessEpoch++;
     _removedTeams.add(team);
+    _typing.removeWhere((chat, _) => _teamOf(chat) == team);
     _news.removeWhere((chat, _) => _teamOf(chat) == team);
+    _retold.removeWhere((chat, _) => _teamOf(chat) == team);
+    _arrivedOpen.removeWhere((chat) => _teamOf(chat) == team);
     _exhausted.removeWhere((chat) => _teamOf(chat) == team);
     sources.purge(team: team);
     _workspaces.remove(team);
@@ -2340,23 +2665,43 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     };
   }
 
+  /// How many listed channels have been gone through to find a channel by its id ([channelOf]), counted in a test
+  /// (test/ui/workspace/perf_audit6_workspace_test.dart).
+  @visibleForTesting
+  static int debugListedRead = 0;
+
+  static bool _listedRead() {
+    debugListedRead++;
+    return true;
+  }
+
+  static final _listedById = Expando<({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last})>();
+
+  /// The channels of a workspace's [list] by their chat's id: the first of an id and the last, the same map where none
+  /// is listed twice. Worked out at the first look into the list and kept with it: a list in [_channelList] is never
+  /// changed, only put in the place of another.
+  static ({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last}) _byId(List<WorkspaceChannel> list) => _listedById[list] ??= () {
+        final last = <String, WorkspaceChannel>{};
+        for (final ch in list) {
+          assert(_listedRead());
+          last[ch.chatId] = ch;
+        }
+        return (first: last.length == list.length ? last : {for (final ch in list.reversed) ch.chatId: ch}, last: last);
+      }();
+
   @override
   WorkspaceChannel? channelOf(String chatId) {
     final kind = kindOf(chatId);
     if (kind != WorkspaceChatKind.channel && kind != WorkspaceChatKind.private) {
       // One listed but not yet said as a chat (not joined).
       for (final l in _channelList.values) {
-        for (final ch in l.list) {
-          if (ch.chatId == chatId) return ch;
-        }
+        if (_byId(l.list).first[chatId] case final ch?) return ch;
       }
       return null;
     }
     final c = _chats[chatId]!;
-    WorkspaceChannel? listed;
-    for (final ch in _channelList[_teamOf(chatId)]?.list ?? const <WorkspaceChannel>[]) {
-      if (ch.chatId == chatId) listed = ch;
-    }
+    final list = _channelList[_teamOf(chatId)]?.list;
+    final listed = list == null ? null : _byId(list).last[chatId];
     final title = '${c['title'] ?? ''}';
     int? number(String k) => (c[k] as num?)?.toInt();
     return WorkspaceChannel(
@@ -2400,6 +2745,21 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       for (final c in (await _ask('channels', {'team': workspace, 'all': all}) as List? ?? const []))
         if (c is Map) WorkspaceChannel.of(c),
     ];
+    // Slack's recent chats can omit joined channels. Give unread channels a live
+    // chat row so history, the sidebar, the rail and read receipts share a count.
+    if (id == 'slack' && !_disposed && _workspaces.containsKey(workspace)) {
+      for (final ch in list) {
+        final chat = ch.chatId;
+        if (!ch.member || ch.archived || _teamOf(chat) != workspace || accessRevoked(chat)) continue;
+        final c = _chats[chat];
+        if (c?['kind'] != null || c?['member'] == false || (ch.unread == 0 && c == null)) continue;
+        _takeChat({
+          'id': chat, 'team': workspace, 'kind': ch.private ? 'private' : 'channel',
+          'name': ch.name, 'title': '#${ch.name}', 'member': true, 'group': true,
+          'unread': ch.unread, 'mentions': ch.mentions, 'last': ch.last?.millisecondsSinceEpoch,
+        });
+      }
+    }
     _channelList[workspace] = (list: list, at: DateTime.now(), all: all);
     notifyListeners();
     return all ? list : [for (final c in list) if (c.member) c];
@@ -2427,12 +2787,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   final Map<String, Future<void>> _voiceReading = {};
   final Set<String> _voiceChanged = {};
 
-  bool _keepVoiceFace(Object? who, Object? photo) {
-    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
-    _avatars[who] = photo;
-    return true;
-  }
-
   /// [workspace]'s voice channels as last read: none until [readVoiceChannels] has been, or where it has none.
   List<DiscordVoiceChannel> voiceChannels(String workspace) => _voiceList[workspace] ?? const [];
 
@@ -2449,11 +2803,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         var changed = false;
         for (final c in channels) {
           for (final p in c.people) {
-            if (_keepVoiceFace(p.id, p.avatar)) changed = true;
+            if (_keepFace(p.id, p.avatar)) changed = true;
           }
         }
         if (changed) _save();
-        notifyListeners();
+        tellAside(notifyListeners);
       } catch (e) {
         debugPrint('${service.id} voice_channels: $e');
       } finally {
@@ -2488,10 +2842,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   WorkspaceMember _member(Map p) {
+    final who = '${p['id'] ?? ''}', name = _names[who], face = _avatars[who], word = _presence[who];
     final m = WorkspaceMember.of(p);
+    if (m.name.isNotEmpty && m.name != _names[m.id] || m.avatar != null && m.avatar != _avatars[m.id]) touch();
     if (m.name.isNotEmpty) _names[m.id] = m.name;
     if (m.avatar != null) _avatars[m.id] = m.avatar!;
     if (m.presence.isNotEmpty) _presence[m.id] = m.presence;
+    if (_names[who] != name || _avatars[who] != face) _untold = true;
+    if (_presence[who] != word && !_disposed) memberPresenceChanges.changed();
     final avatar = m.avatar ?? _avatars[m.id];
     return avatar == m.avatar && m.presence.isNotEmpty ? m : WorkspaceMember.of({...p, 'avatar': avatar, 'presence': m.presence.isNotEmpty ? m.presence : (_presence[m.id] ?? '')});
   }
@@ -2507,13 +2865,41 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (who.isEmpty) return const {};
     final a = await _ask('presence', {'team': workspace, 'who': who.take(50).toList()}) as Map? ?? const {};
     final out = {for (final e in a.entries) '${e.key}': '${e.value}'};
-    _presence.addAll(out);
-    notifyListeners();
+    _hearPresence(out);
     return out;
   }
 
+  /// Keeps who is on, by id, as the service says it. The word already held is no news; a new one changes no chat's
+  /// row, so only who draws it is told ([memberPresenceChanges]).
+  void _hearPresence(Map<String, String> words) {
+    final news = words.entries.any((e) => _presence[e.key] != e.value);
+    _presence.addAll(words);
+    final known = _names.length + _avatars.length;
+    if (_untold || known != _knownThen) {
+      _untold = false;
+      _knownThen = known;
+      notifyListeners();
+    }
+    if (news && !_disposed) memberPresenceChanges.changed();
+  }
+
+  /// A name or a picture came with a list of people or a profile ([_member]) and nobody was told. Chats' rows and lines
+  /// show both, so the network is told with the next word of who is on ([_hearPresence]). Not at once: the box for
+  /// writing asks for people at each letter of a mention.
+  bool _untold = false;
+
+  /// How many names and faces were known at the last word of who is on. Some come where nobody is told: a name with a
+  /// search, with the pins or a page of history, with who reacted. Where more are known at the next word, the network is
+  /// told with it, as [_untold] says.
+  int _knownThen = 0;
+
   @override
   String memberPresence(String who) => _presence[who] ?? '';
+
+  /// Told when what [memberPresence] answers changes, for whoever draws it (the workspace's People page): no chat's
+  /// row has it, so the network's own listeners are not told. Its own, not [presenceChanges]: that one wakes every
+  /// face in the app, and none of them draws this.
+  final PresenceChanges memberPresenceChanges = PresenceChanges();
 
   @override
   Future<String?> directWith(String workspace, String who) async {
@@ -2543,6 +2929,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await _ask('leave', {'to': chatId});
     final c = _chats[chatId];
     if (c != null) c['member'] = false;
+    _typing.remove(chatId);
     sources.purge(chat: chatId);
     _channelList.remove(_teamOf(chatId));
     _save();
@@ -2583,7 +2970,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
-  Future<void> pinMessage(String chatId, String messageId, {bool remove = false}) => _ask('pin', {'to': chatId, 'target': messageId, 'remove': remove});
+  Future<void> pinMessage(String chatId, String messageId, {bool remove = false}) async {
+    // A message menu can outlive its channel membership.
+    if (accessRevoked(chatId) || channelOf(chatId)?.member == false) {
+      throw StateError('Source unavailable.');
+    }
+    await _ask('pin', {'to': chatId, 'target': messageId, 'remove': remove});
+  }
 
   @override
   Future<List<WorkspaceFound>> search(String workspace, String query) async {
@@ -2625,12 +3018,19 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Someone typing in [chat]: said for five seconds after the last time the service said so.
   void _heardTyping(String chat, String who) {
     if (chat.isEmpty || who.isEmpty || who == selfFor(chat) || who == _me) return;
+    if (_chats[chat]?['member'] == false || _revokedThreads.contains(chat) || _removedTeams.contains(_teamOf(chat))) return;
     final names = _typing.putIfAbsent(chat, () => {});
     final already = names.containsKey(who);
     names[who] = DateTime.now();
     if (already) return;
     _typingSweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepTyping());
-    notifyChat(chat);
+    tellAside(() => notifyChat(chat));
+  }
+
+  void _clearTyping() {
+    _typingSweep?.cancel();
+    _typingSweep = null;
+    _typing.clear();
   }
 
   void _sweepTyping() {
@@ -2647,8 +3047,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       _typingSweep?.cancel();
       _typingSweep = null;
     }
-    if (changed.length == 1) notifyChat(changed.single);
-    if (changed.length > 1) notifyListeners();
+    if (changed.length == 1) tellAside(() => notifyChat(changed.single));
+    if (changed.length > 1) tellAside(notifyListeners);
   }
 
   @override
@@ -2683,7 +3083,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     notifyListeners();
     // The account keeps one sign-in of the service: one still signed in, in place of what may be the one let go.
     final held = await heldSignIn();
-    if (held != null) onShare?.call(service.id, held);
+    if (held != null) onShare?.call(service.id, held.cookies);
   }
 
   /// Whether [m] is a reply in a thread, where the service keeps threads ([HelperService.threads]): it leaves its chat's
@@ -2722,9 +3122,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// to a picture had no words to show, and no reply named anyone). Read from the message itself where it is kept
   /// here, as it reads now; else from what the helper sent along (`text`, `from` or `author`, `name`, and `mime` for
   /// one with no words), which is all there is for one older than what is loaded.
-  ({String? text, String? sender})? _quoted(String chatId, Object? quote) {
+  ({String? text, String? sender})? _quoted(String chatId, Object? quote, [Map<String, Object?>? Function(String id)? find]) {
     if (quote is! Map) return null;
-    final held = _find(chatId, '${quote['id'] ?? ''}');
+    final target = '${quote['id'] ?? ''}';
+    final held = find == null ? _find(chatId, target) : find(target);
     var text = '${quote['text'] ?? ''}'.trim();
     if (text.isEmpty && held != null) text = _snippet(held);
     final mime = '${quote['mime'] ?? ''}';
@@ -2741,11 +3142,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// remembered under that number for [fileOf] to bring down.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       kind: InboxMedia.kindOf(mime, sticker: a['sticker'] == true),
       fileId: key,
+      mime: mime.isEmpty ? null : mime,
       path: _files[key],
       name: a['name'] as String?,
       size: (a['size'] as num?)?.toInt() ?? 0,
@@ -2793,7 +3195,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return '${r['next'] ?? ''}';
   }
 
-  void _readThread(String chat, String root, String upto) {
+  void _readThread(String chat, String root, String upto, {bool notify = true}) {
     var changed = false;
     for (final m in _unreadReplies(chat)) {
       if (_threadOf(m) == root && '${m['id']}'.compareTo(upto) <= 0) {
@@ -2801,7 +3203,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         changed = true;
       }
     }
-    if (changed) {
+    if (changed && notify) {
       _save();
       notifyChat(chat);
     }
@@ -2810,6 +3212,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Future<void> readThread(String chat, String root, String upto) async {
     if (id != 'slack' || upto.isEmpty || upto.startsWith('local-')) return;
     _readThread(chat, root, upto);
+    await _tellThreadRead(chat, root, upto);
+  }
+
+  Future<void> _tellThreadRead(String chat, String root, String upto) async {
     try {
       await _ask('thread_read', {'to': chat, 'target': root, 'upto': upto});
     } catch (_) {}
@@ -2822,15 +3228,23 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// oldest kept.
   @override
   Future<void> load(String chatId, {bool older = false}) async {
-    if (_state != InboxState.ready || _loading.contains(chatId) || accessRevoked(chatId)) return;
-    final epoch = accessEpoch;
+    if (_state != InboxState.ready || accessRevoked(chatId)) return;
+    // A background warmup may already be fetching this page. Opening the chat
+    // must wait for that history before choosing the read target.
+    final key = (chatId, older, accessEpoch);
+    return _loading.putIfAbsent(key, () => _loadHistory(chatId, older, accessEpoch).whenComplete(() {
+      _loading.remove(key);
+    }));
+  }
+
+  Future<void> _loadHistory(String chatId, bool older, int epoch) async {
     final held = _messages[chatId] ?? const <Map<String, Object?>>[];
     final timeline = held.where((m) => !_inThread(m));
-    if (!older && timeline.length >= 20) return;
+    final refresh = id == 'slack' && (_chats[chatId]?['unread'] as int? ?? 0) > 0 && _slackReadTarget(chatId) == null;
+    if (!older && !refresh && timeline.length >= 20) return;
     if (older && _exhausted.contains(chatId)) return;
     // Older than the oldest the service itself named (one sent from here and not yet said back has no id of its).
     final oldest = timeline.where((m) => !'${m['id']}'.startsWith('local-') && !'${m['id']}'.startsWith('in-')).firstOrNull;
-    _loading.add(chatId);
     try {
       // The oldest kept, by its id and by its time: a helper pages by whichever its service does.
       final r = (await _ask('history', {'chat': chatId, if(id=='slack') 'paged':true, if (older && oldest != null) ...{'before': '${oldest['id']}', 'before_ts': oldest['ts']}}) as Map?) ?? const {};
@@ -2853,8 +3267,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     } catch (e) {
       _error = _words(e);
       notifyListeners();
-    } finally {
-      _loading.remove(chatId);
     }
   }
 
@@ -2867,8 +3279,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn,
-  /// lib/ui/inbox_ui.dart), the one download is waited for. Without it two downloads of one file ran at once into one
+  /// lib/ui/inbox/inbox_ui.dart), the one download is waited for. Without it two downloads of one file ran at once into one
   /// path, the helper's `.part` file shared between them: the first renamed it into place and the second's rename found
   /// nothing ("rename …/discord/files/330240540.png.part …: no such file or directory"), as Signal's did before
   /// (lib/inbox/signal.dart).
@@ -2884,12 +3299,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final pointer = a['pointer'];
     if (pointer is! Map || pointer.containsKey('local')) return null;
     final ext = switch ('${a['mime'] ?? ''}'.split(';').first) {
@@ -2906,35 +3327,107 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'pointer': pointer, 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = _words(e);
+      touchFile(fileId);
       return null;
     }
+  }
+
+  Iterable<String> unreadInWorkspace(String team) sync* {
+    if (id != 'slack' || !_workspaces.containsKey(team) || !synced(team)) return;
+    for (final chat in shownChats) {
+      final c = _chats[chat.id];
+      if (chat.unread > 0 && _teamOf(chat.id, c) == team && c?['member'] != false &&
+          c?['archived'] != true && !accessRevoked(chat.id)) {
+        yield chat.id;
+      }
+    }
+  }
+
+  /// Explicit read actions include threads. Merely opening a channel only
+  /// reads the timeline and replies displayed there without a parent.
+  Future<void> markWorkspaceRead(String team) => _markSlackChats(unreadInWorkspace(team).toList());
+
+  Future<void> markSlackChatRead(String chat) => _markSlackChats([chat]);
+
+  Future<void> _markSlackChats(List<String> chats) async {
+    if (id != 'slack' || _state != InboxState.ready || _disposed) return;
+    final epoch = accessEpoch;
+    final requests = <Future<void> Function()>[];
+    for (final chat in chats) {
+      final c = _chats[chat];
+      if (c == null || accessRevoked(chat) || c['member'] == false || c['archived'] == true) continue;
+      if (_clearUnread(chat, c)) {
+        final target = _slackReadTarget(chat);
+        requests.add(() => _sendRead(chat, target));
+      }
+      for (final entry in _replyTargets(chat).entries) {
+        _readThread(chat, entry.key, entry.value, notify: false);
+        requests.add(() => _tellThreadRead(chat, entry.key, entry.value));
+      }
+    }
+    if (requests.isEmpty) return;
+    _save();
+    notifyListeners();
+    // Snapshot the targets before yielding. A message arriving while the
+    // workspace is being cleared must still appear as new.
+    final queue = requests.iterator;
+    Future<void> worker() async {
+      while (!_disposed && epoch == accessEpoch && queue.moveNext()) {
+        await queue.current();
+      }
+    }
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+  }
+
+  Map<String, String> _replyTargets(String chat, {bool visibleOnly = false}) {
+    final targets = <String, String>{};
+    for (final m in _unreadReplies(chat)) {
+      final root = _threadOf(m);
+      if (root == null || (visibleOnly && _find(chat, root) != null)) continue;
+      final upto = '${m['id']}';
+      if (upto.compareTo(targets[root] ?? '') > 0) targets[root] = upto;
+    }
+    return targets;
+  }
+
+  /// A reply whose parent isn't loaded is shown directly in the channel.
+  Future<void> markSlackTimelineRead(String chat) async {
+    final replies = _replyTargets(chat, visibleOnly: true);
+    await Future.wait([
+      if (_slackReadTarget(chat) != null) markRead(chat),
+      for (final e in replies.entries) readThread(chat, e.key, e.value),
+    ]);
   }
 
   @override
   Future<void> markRead(String chatId) async {
     final c = _chats[chatId];
-    if (c == null) return;
-    // What came while the chat was on screen was never counted, so nothing said it was still to be read on the
-    // service: it stayed unread there, and came back unread here with the service's next list (GMFB-62).
-    final cameOpen = _arrivedOpen.remove(chatId);
-    if ((c['unread'] as int? ?? 0) == 0 && !cameOpen) return;
-    c['unread'] = 0;
-    c['mentions'] = 0;
-    _readTo(chatId, c);
+    if (c == null || !_clearUnread(chatId, c)) return;
     _save();
     notifyChat(chatId);
     await _tellRead(chatId);
+  }
+
+  bool _clearUnread(String chatId, Map<String, Object?> c) {
+    // What came while the chat was on screen was never counted, so nothing said it was still to be read on the
+    // service: it stayed unread there, and came back unread here with the service's next list (GMFB-62).
+    final cameOpen = _arrivedOpen.remove(chatId);
+    if ((c['unread'] as int? ?? 0) == 0 && !cameOpen) return false;
+    c['unread'] = 0;
+    c['mentions'] = 0;
+    _readTo(chatId, c);
+    return true;
   }
 
   /// Chats a message came in while they were on screen, not yet said to the service as read.
@@ -2961,12 +3454,39 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     c['read_at'] = at;
   }
 
-  /// Tells the service [chatId] is read, up to the newest message of someone else's kept here.
-  Future<void> _tellRead(String chatId) async {
+  // Slack's read cursor may point to our own message, but never to a
+  // provisional ID, a hidden reply, or a page older than the sidebar.
+  Map<String, Object?>? _slackLatest(String chat) {
+    for (final m in (_messages[chat] ?? const <Map<String, Object?>>[]).reversed) {
+      final mid = '${m['id']}';
+      if (_inThread(m) || mid.startsWith('local-') || mid.startsWith('in-')) continue;
+      return m;
+    }
+    return null;
+  }
+
+  String? _slackReadTarget(String chat) {
+    final latest = _slackLatest(chat);
+    final listed = _chats[chat]?['listed_at'] as int? ?? 0;
+    if (latest == null || (latest['ts'] as int) < listed) return null;
+    return latest['id'] as String;
+  }
+
+  bool slackTimelineNeedsRead(String chat) => id == 'slack' &&
+      (_arrivedOpen.contains(chat) || (_chats[chat]?['unread'] as int? ?? 0) > 0) &&
+      _slackReadTarget(chat) != null;
+
+  Future<void> _tellRead(String chatId) {
+    if (id == 'slack') return _sendRead(chatId, _slackReadTarget(chatId));
     final newest = (_messages[chatId] ?? const <Map<String, Object?>>[]).where((m) => m['mine'] != true && !_inThread(m)).lastOrNull;
-    if (id=='slack' && newest==null) return;
+    return _sendRead(chatId, newest?['id'] as String?);
+  }
+
+  Future<void> _sendRead(String chatId, String? upto) async {
     try {
-      await _ask('read', {'to': chatId, if(id=='slack') 'paged':true, 'upto': ?newest?['id']});
+      // Without a local cursor the unpaged Slack operation resolves the
+      // latest channel message. Paged reads with no cursor do nothing.
+      await _ask('read', {'to': chatId, if (id == 'slack' && upto != null) 'paged': true, 'upto': ?upto});
     } catch (_) {}
   }
 
@@ -2997,19 +3517,20 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await super.deleteChat(chatId);
     sources.purge(chat: chatId);
     _messages.remove(chatId);
+    touch(chatId);
     _save();
   }
 
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads what was kept ([_file]) as the helper starts, so the chats are there before it has connected.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
       sources.restore(all['localSources'], id);
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
       });
@@ -3024,20 +3545,93 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// What is kept: every chat, and the newest [_mostKept] messages of each (older ones are the service's to give
-  /// again), so the file does not grow for ever (docs/performance-audit.md, finding 4).
+  /// again), so the file does not grow for ever (docs/reports/performance-audit.md, finding 4).
   String _kept() => jsonEncode({
+        ..._beforeMessages(),
+        'messages': {for (final e in _messages.entries) e.key: _newest(e.value)},
+        ..._afterMessages(),
+      });
+
+  // All of it but the messages, as it stands around them in the file.
+  Map<String, Object?> _beforeMessages() => {
         'chats': _chats,
         if (!sources.isEmpty) 'localSources': sources.encode(),
         if (_workspaces.isNotEmpty) 'workspaces': [for (final w in _workspaces.values) _workspaceJson(w)],
-        'messages': {for (final e in _messages.entries) e.key: e.value.length > _mostKept ? e.value.sublist(e.value.length - _mostKept) : e.value},
+      };
+  Map<String, Object?> _afterMessages() => {
         'names': _names,
         'avatars': _avatars,
         if (_handles.isNotEmpty) 'handles': _handles,
-      });
+      };
+
+  static List<Map<String, Object?>> _newest(List<Map<String, Object?>> list) => list.length > _mostKept ? list.sublist(list.length - _mostKept) : list;
+
+  /// With fewer messages than this a timed write is made in one go.
+  static const _inOneGo = 1000;
+
+  /// About how much of the file is made in one turn of the event loop where there are more, in bytes: a millisecond's
+  /// work on a computer, a few on a phone.
+  static const _aTurn = 32 * 1024;
+
+  /// What [_kept] says, to the byte, made a few chats at a time: some megabytes in one go are several frames missed.
+  ///
+  /// Anything may change between two turns. In the last one, with the list of chats, a chat that has gone is left out,
+  /// and one that is new, or has other messages than when it was made, is made again: so none here is without its row,
+  /// and no row counts a message that is missing. Any other change asked to be saved, and is in the next write. Null
+  /// once [stopped].
+  Future<Uint8List?> _keptInTurns(bool Function() stopped) async {
+    final json = JsonUtf8Encoder();
+    final chats = <String, (int, Object?, List<int>)>{};
+    var made = 0;
+    List<int> chat(String id, List<Map<String, Object?>> list) {
+      final had = chats[id], last = list.lastOrNull;
+      if (had != null && had.$1 == list.length && identical(had.$2, last)) return had.$3;
+      final bytes = json.convert(_newest(list));
+      made += bytes.length;
+      chats[id] = (list.length, last, bytes);
+      return bytes;
+    }
+
+    // Twice: the second time only what came meanwhile is made, so that little of it is left for the last turn.
+    for (final id in [..._messages.keys, ..._messages.keys]) {
+      final list = _messages[id];
+      if (list == null) continue;
+      chat(id, list);
+      if (made < _aTurn) continue;
+      assert(_madeAtOnce(made));
+      made = 0;
+      await Future<void>.delayed(Duration.zero);
+      if (stopped()) return null;
+    }
+
+    final before = json.convert(_beforeMessages()), after = json.convert(_afterMessages());
+    final all = BytesBuilder(copy: false)
+      ..add(before.sublist(0, before.length - 1))
+      ..add(utf8.encode(',"messages":{'));
+    var between = '';
+    _messages.forEach((id, list) {
+      all
+        ..add(utf8.encode('$between${jsonEncode(id)}:'))
+        ..add(chat(id, list));
+      between = ',';
+    });
+    all
+      ..add(utf8.encode('},'))
+      ..add(after.sublist(1));
+    assert(_madeAtOnce(made + before.length + after.length));
+    return all.takeBytes();
+  }
 
   Timer? _saving;
   DateTime? _savingSince;
   Future<void> _writing = Future.value();
+
+  // Raised where what is kept is written at once ([flush]) or let go of ([_forget]): a timed write begun before that
+  // holds something older, and stops.
+  int _saveGeneration = 0;
+
+  // How many timed writes under way are made in turns: not all they are to say has been taken, so [flush] writes it.
+  int _savingInTurns = 0;
 
   /// How long after the last change the file is written, and the longest a first change waits while more keep coming
   /// (a test sets them shorter).
@@ -3046,44 +3640,73 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @visibleForTesting
   static Duration saveWithin = const Duration(seconds: 10);
 
+  /// The most of the file that a timed save has made into JSON in one go, in bytes (characters, where all of it was),
+  /// for a test (test/inbox/perf_audit6_inbox4_test.dart).
+  @visibleForTesting
+  static int debugMadeAtOnce = 0;
+  static bool _madeAtOnce(int made) {
+    if (made > debugMadeAtOnce) debugMadeAtOnce = made;
+    return true;
+  }
+
   /// Written two seconds after the last change, off the frame: the file is written without waiting on it. And no
   /// later than ten seconds after the first, as KeptWriter does: in a busy account something changes more often than
   /// every two seconds, and a chat read was never written, so the app opened again with it unread.
   void _save() {
+    assert(() {
+      KeptWriter.debugSaves++;
+      return true;
+    }());
     final now = DateTime.now();
     _savingSince ??= now;
     final left = saveWithin - now.difference(_savingSince!);
     _saving?.cancel();
     _saving = Timer(left < saveAfter ? (left.isNegative ? Duration.zero : left) : saveAfter, () {
       _savingSince = null;
-      final text = _kept();
+      final generation = _saveGeneration;
+      bool stopped() => generation != _saveGeneration;
+      // Few messages are taken as they stand now; many are in turns, once the write before this one has ended.
+      final text = _messages.values.fold(0, (n, list) => n + list.length) < _inOneGo ? _kept() : null;
+      assert(text == null || _madeAtOnce(text.length));
+      if (text == null) _savingInTurns++;
       _writing = _writing.then((_) async {
-        await KeptWriter.holdForTest?.call();
         try {
+          final bytes = text != null ? utf8.encode(text) : stopped() ? null : await _keptInTurns(stopped);
+          await KeptWriter.holdForTest?.call();
+          if (bytes == null || stopped()) return;
           await _file.parent.create(recursive: true);
           final tmp = File('${_file.path}.tmp');
-          await tmp.writeAsString(text);
-          await tmp.rename(_file.path);
-        } catch (_) {}
+          await tmp.writeAsBytes(bytes);
+          // Asked in the turn that moves it into place, so it never lands on top of what was written at once meanwhile.
+          if (stopped()) {
+            tmp.deleteSync();
+          } else {
+            tmp.renameSync(_file.path);
+          }
+        } catch (_) {
+        } finally {
+          if (text == null) _savingInTurns--;
+        }
       });
     });
   }
 
   /// Writes what is kept now (a test's end, the app going).
   void flush() {
-    if (_saving?.isActive ?? false) {
-      _saving!.cancel();
+    if ((_saving?.isActive ?? false) || _savingInTurns > 0) {
+      _saving?.cancel();
       _saving = null;
       _savingSince = null;
       try {
         _file.parent.createSync(recursive: true);
         _file.writeAsStringSync(_kept());
+        _saveGeneration++;
       } catch (_) {}
     }
   }
 
   /// Asks the helper for [op] for the Discord cloner (lib/discord_clone/cloner.dart: `clone_layout`, `clone_messages`,
-  /// `download`; sidecar/discord/PROTOCOL.md, The Discord cloner) and waits for its answer, as [_ask] does.
+  /// `download`; native/bridges/discord/PROTOCOL.md, The Discord cloner) and waits for its answer, as [_ask] does.
   Future<Object?> askForClone(String op, [Map<String, Object?> args = const {}]) => _ask(op, args);
 
   /// What the helper says of the cloner's work as it goes: `clone_wait`, Discord asking it to wait.
@@ -3118,6 +3741,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   void dispose() {
     _disposed = true;
+    _clearTyping();
     unawaited(_voice.close());
     helperDone();
     onlineInUplink.removeListener(_sayOnline);

@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart';
 import 'hub_link.dart';
 
@@ -24,7 +24,7 @@ Duration whoisAtWithin = const Duration(seconds: 10);
 /// whether that relay passes messages to other relays at all (its hub's hello says so).
 typedef FoundThere = ({String id, String key, Object? home, bool talks});
 
-/// Asks the relay at [url] itself who has the username [name] there (docs/OPEN_NETWORK.md, section 4: "where its own
+/// Asks the relay at [url] itself who has the username [name] there (docs/network/open-network.md, section 4: "where its own
 /// relay doesn't link, the app asks the other relay itself"). A short hub connection under a key made for this one
 /// question and thrown away after it ([stranger], for a test; found in the review of relays that talk, 2026-11-23):
 /// signed in with this account's own key, the relay asked could pass the number of this account's own relay along and
@@ -34,8 +34,7 @@ typedef FoundThere = ({String id, String key, Object? home, bool talks});
 ///
 /// Nothing here waits on a clock but [timeout], for the dial and then for the answer: where none is given, ten seconds
 /// each, or through Tor or the VPN as much longer as that way is given ([dialGiven]). A relay's onion reached cold
-/// through Tor takes 17 to 85 s, and was given up on at ten (found with the live suite, 2026-12-11; Matt: "start on …
-/// anything else you found").
+/// through Tor takes 17 to 85 s, and was given up on at ten (found with the live suite, 2026-12-11).
 Future<FoundThere?> whoisAt(String url, String name, {HubDial? dial, Duration? timeout, NetSigner? stranger}) async {
   final within = timeout ?? dialGiven(url, whoisAtWithin);
   final HubLink link;

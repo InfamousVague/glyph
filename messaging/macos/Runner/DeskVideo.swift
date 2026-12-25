@@ -2,17 +2,16 @@ import AVFoundation
 import Cocoa
 import FlutterMacOS
 
-/// A video in a message, on the Mac (Matt, 2026-11-14: "mp4 files are not loading it just shows up as a string of
-/// text for the filename"): a picture of where it starts and how long it runs, for the conversation to draw. It is
-/// played in the app's own player (lib/ui/video_screen.dart, libmpv), no longer in a window of AVKit's here, which
-/// could not open an .mkv and was not in the app's look (Matt, 2026-11-18: "add support for playing mkv video files
-/// and mp4's within the app in a player themed by glacier UI").
+/// A video in a message, on the Mac: a picture of where it starts and how long it runs, for the conversation to draw.
+/// It is played in the app's own player (lib/ui/calls/video_screen.dart, libmpv), no longer in a window of AVKit's here,
+/// which
+/// could not open an .mkv and was not in the app's look.
 ///
 /// The video is the phone's: the app brings its bytes over the link (lib/desktop/remote.dart) and hands them here.
 /// AVFoundation reads a file, so the bytes are written to this app's own folder in the temporary directory, readable
 /// by this account alone, for as long as they are needed and no longer: until the picture is made. The player's own
 /// copy goes in the same folder (remote.dart videoCopy) and is removed when the player closes. The folder is removed
-/// as the app opens and as it quits, so nothing of a conversation stays on the Mac's disk (docs/desktop.md: the Mac
+/// as the app opens and as it quits, so nothing of a conversation stays on the Mac's disk (docs/app/desktop.md: the Mac
 /// keeps no texts).
 final class DeskVideo {
 
@@ -70,7 +69,7 @@ final class DeskVideo {
     let seconds = CMTimeGetSeconds(asset.duration)
     let millis = seconds.isFinite && seconds > 0 ? Int(seconds * 1000) : 0
     // The video's own size as it plays (one filmed upright is kept on its side): the conversation says how small a
-    // video came (lib/ui/video.dart). The file's size is known to the caller, which holds its bytes.
+    // video came (lib/ui/calls/video.dart). The file's size is known to the caller, which holds its bytes.
     var own = CGSize.zero
     if let track = asset.tracks(withMediaType: .video).first {
       let turned = track.naturalSize.applying(track.preferredTransform)

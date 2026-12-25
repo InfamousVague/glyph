@@ -1,10 +1,8 @@
-/// Uplink's official relays (Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to see all the
-/// offical relay status with pings and pick which relay we want to use, all relays should talk to each other and a
-/// network web should be shown under routes"): the box in Seattle at [backendHost], and one small server in each of
+/// Uplink's official relays: the box in Seattle at [backendHost], and one small server in each of
 /// nineteen other places at `<code>.deepspaceshipping.co` (eight more on 2026-12-06: Seoul, Singapore, then Toronto,
 /// London, Amsterdam, Stockholm, Tel Aviv and Mexico City, Matt: "let's add Canada, UK, Netherlands, and Sweden, and
 /// Israel", "and Mexico"; then Santiago, Madrid and Paris, Matt: "add them", Milan having no small server free), all running relay/ with federation on and every other one kept
-/// linked (`GHOST_FED_KEEP`). Each says at `/mesh` how its links to the others stand (relay/lib/federation.dart mesh).
+/// linked (`GHOST_FED_KEEP`). Each says at `/mesh` how its links to the others stand (services/relay/lib/federation.dart mesh).
 ///
 /// [OfficialRelays] asks every one of them while something listens (the title bar's pill while it is shown, the web on
 /// Settings › Routes), each answer timed: how far each relay is from this device, and which relays are linked to which.
@@ -98,9 +96,8 @@ OfficialRelay? officialRelayAt(String hubUrl) {
   return null;
 }
 
-/// Where what is kept for everyone goes when the relay in use is [hubUrl] (Matt, 2026-12-06: "circles and everything
-/// like files and whatnot should all work as if it's one network"): the box's hub on any of Uplink's relays, since only
-/// the box keeps Files spaces, circle pictures and souls, and [hubUrl] itself on a relay of someone's own.
+/// Where what is kept for everyone goes when the relay in use is [hubUrl]: the box's hub on any of Uplink's relays,
+/// since only the box keeps Files spaces, circle pictures and souls, and [hubUrl] itself on a relay of someone's own.
 String sharedHubFor(String hubUrl) => officialRelayAt(hubUrl) != null ? officialRelays.first.hub : hubUrl;
 
 /// Where this app sends what the box keeps (Files, souls, Stardust, feedback) from the relay [hubUrl]: [sharedHubFor],
@@ -116,8 +113,7 @@ bool? sharedHubAsPage;
 
 /// Whether the app at [hubUrl] is on one of Uplink's relays other than the box: the one nearest to it, since 0.13.26.
 /// Each relay counts Stardust apart, and an account's is kept by the box (its wallet, its badges, the shop): asked of it
-/// over HTTP there (`POST /stardust/souls`, lib/me/me.dart), not taken from the relay the app is on (Matt, 2026-12-10:
-/// "my desktop account says 50 stardust, while the phone app is reporting 0").
+/// over HTTP there (`POST /stardust/souls`, lib/me/me.dart), not taken from the relay the app is on.
 bool soulsKeptElsewhere(String hubUrl) => officialRelayAt(hubUrl)?.home == false;
 
 /// Where the rooms of a connection to [hubUrl] are, for keeping when each was last joined (lib/net/net.dart): where the
@@ -143,7 +139,7 @@ typedef RelayAsk = Future<RelayAnswer?> Function(OfficialRelay relay);
 /// How the official relays stand, asked again while anything listens: every [every] while something shows them all
 /// as they change (the web of relays, open: [closely]), every [everyQuiet] while only the title bar's pill or a row
 /// does, and not at all while the window is out of sight. It was every twenty seconds whatever was shown, for as long
-/// as the app ran: sixty connections a minute for a number in the title bar (docs/performance-audit-2.md, 2026-12-11).
+/// as the app ran: sixty connections a minute for a number in the title bar (docs/reports/performance-audit-2.md, 2026-12-11).
 class OfficialRelays extends ChangeNotifier {
   OfficialRelays({RelayAsk? ask, this.every = const Duration(seconds: 20), this.everyQuiet = const Duration(minutes: 2), bool Function()? outOfSight})
       : _ask = ask,
@@ -157,7 +153,7 @@ class OfficialRelays extends ChangeNotifier {
   final Duration every, everyQuiet;
   final bool Function() _outOfSight;
   Timer? _timer;
-  int _listeners = 0, _close = 0;
+  int _listeners = 0, _close = 0, _glances = 0;
   OfficialRelay? Function()? current;
   Future<void>? _round, _quiet;
   OfficialRelay? _quietRelay;
@@ -167,6 +163,12 @@ class OfficialRelays extends ChangeNotifier {
 
   /// The same news for what shows every relay as it stands: while anything listens here they are asked every [every].
   late final Listenable closely = _Closely(this);
+
+  /// The same news for what shows the relay in use alone (the title bar's pill, closed): [showsAll] stays false for it.
+  late final Listenable glance = _Glance(this);
+
+  /// Whether something in sight shows more of them than the one in use: the map, the pill's card, the VPN's places.
+  bool get showsAll => _listeners > _glances && !_outOfSight();
 
   /// Whether the app's window is hidden or the app put away: nothing is shown, so nothing is asked.
   static bool _windowHidden() {
@@ -247,11 +249,23 @@ class OfficialRelays extends ChangeNotifier {
     if (relay == null) return Future.value();
     if (_round != null) return _round!;
     if (_quiet != null) return _quiet!;
+    return _askAlone(relay);
+  }
+
+  Future<void> _askAlone(OfficialRelay relay) {
     _quietRelay = relay;
     return _quiet = _measure([relay]).whenComplete(() {
       _quiet = null;
       _quietRelay = null;
     });
+  }
+
+  /// Asks the relay in use alone, sooner than [everyQuiet] would: only while something in sight listens, and not where
+  /// it is being asked already.
+  void askInUse() {
+    final relay = current?.call();
+    if (relay == null || _listeners == 0 || _outOfSight() || _round != null || _quiet != null) return;
+    unawaited(_askAlone(relay));
   }
 
   /// Selection can reuse a recent full round. A pill sample alone is
@@ -369,6 +383,24 @@ class _Closely implements Listenable {
   @override
   void removeListener(VoidCallback listener) {
     _relays._looking(-1);
+    _relays.removeListener(listener);
+  }
+}
+
+/// [OfficialRelays.glance]: its listeners are the relays' own, counted as showing no more than the relay in use.
+class _Glance implements Listenable {
+  _Glance(this._relays);
+  final OfficialRelays _relays;
+
+  @override
+  void addListener(VoidCallback listener) {
+    _relays._glances++;
+    _relays.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    _relays._glances--;
     _relays.removeListener(listener);
   }
 }

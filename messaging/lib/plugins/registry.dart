@@ -10,6 +10,8 @@ import 'package:flutter/widgets.dart';
 
 import '../analytics/analytics.dart';
 import '../app_state.dart';
+import '../github/github.dart';
+import '../mcp_images/session.dart';
 import '../sms.dart';
 import '../store_build.dart';
 import 'bundled.dart';
@@ -214,8 +216,7 @@ class BoundText {
 }
 
 /// It tells its listeners when a plugin is installed, replaced or uninstalled while the app runs: the packs from the
-/// Marketplace and in development (lib/plugins/pack; Matt, 2026-11-20: "I would like users to be able to develop and
-/// submit their own plugins to our plugin marketplace"), which come and go after the app has started.
+/// Marketplace and in development (lib/plugins/pack), which come and go after the app has started.
 class PluginRegistry with ChangeNotifier {
   /// Validates [plugins] and throws for a bad id or two of one name: the built-ins' and a test's, which are wrong in
   /// the code. A plugin that comes later goes through [install], which never throws.
@@ -322,7 +323,7 @@ class PluginRegistry with ChangeNotifier {
     if (at < 0) return 'missing';
     final refused = _sectionsRefused(entry, besides: _entries[at]);
     if (refused != null) return refused;
-    _invalidate(id);
+    _invalidate(_entries[at].plugin);
     _entries[at] = entry;
     _changed();
     return null;
@@ -333,7 +334,7 @@ class PluginRegistry with ChangeNotifier {
     if (shippedIds.contains(id)) return false;
     final at = _entries.indexWhere((e) => e.plugin.id == id);
     if (at < 0) return false;
-    _invalidate(id);
+    _invalidate(_entries[at].plugin);
     _entries.removeAt(at);
     _changed();
     return true;
@@ -381,7 +382,11 @@ class PluginRegistry with ChangeNotifier {
   }
 
   final _scopeChanges = <String, int>{};
-  void _invalidate(String id) => _scopeChanges[id] = (_scopeChanges[id] ?? 0) + 1;
+  void _invalidate(GhostPlugin plugin) {
+    final id = plugin.id;
+    _scopeChanges[id] = (_scopeChanges[id] ?? 0) + 1;
+    if (plugin is PackPlugin && plugin.pack.mcp != null) McpImageSession.closeProvider(plugin.pack.mcp!.provider);
+  }
 
   /// Bind a pending action to the current installation and scope. A switch
   /// off and back on invalidates the action even if the final value matches.
@@ -402,7 +407,10 @@ class PluginRegistry with ChangeNotifier {
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
     if (on && plugin.home == FeatureHome.developer && (StoreBuild.on || store.read('dev_mode') != 'on')) return;
-    if (!on) _invalidate(plugin.id);
+    if (!on) {
+      _invalidate(plugin);
+      if (plugin.id == 'github' && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
+    }
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
     try {
       switched?.call(plugin, on);
@@ -631,7 +639,9 @@ class PluginRegistry with ChangeNotifier {
   /// The widgets the plugins that are on put at [slot]; those of [only] alone, where given.
   List<Widget> widgets<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {GhostPlugin? only}) {
     final out = <Widget>[];
-    for (final e in _on(store)) {
+    // Only the few with something for this slot are asked whether they are on: a conversation asks what goes under
+    // every message near the screen at each build.
+    for (final e in _entries.where((e) => e.slots.any((f) => f is WidgetFill<P> && f.slot.name == slot.name) && isOn(e.plugin, store))) {
       if (only != null && !identical(only, e.plugin)) continue;
       for (final fill in e.slots) {
         if (fill is! WidgetFill<P> || fill.slot.name != slot.name) continue;
@@ -650,8 +660,8 @@ class PluginRegistry with ChangeNotifier {
   /// The text rules of the plugins that are on, in order, each with its plugin's choices: the first to answer has the
   /// bubble (shown_store.dart asks them and keeps the answers).
   List<BoundText> textRules(PluginStore store) => [
-        for (final e in _on(store))
-          if (e.text.isNotEmpty)
+        for (final e in _entries)
+          if (e.text.isNotEmpty && isOn(e.plugin, store))
             for (final rule in e.text) BoundText(e.plugin, rule, prefsOf(e.plugin, store)),
       ];
 

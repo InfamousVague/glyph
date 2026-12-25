@@ -1,7 +1,11 @@
+// Who is active in a circle's space right now, whom to invite over, and its gatherings ("meet when enough say yes").
+// Works only from what this device already has. Drawn by lib/ui/circles/live_chat_card.dart.
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../friends/buddies.dart';
 import '../me/me.dart';
-import '../mentions.dart';
-import '../snooze.dart';
+import '../chat/mentions.dart';
+import '../chat/snooze.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart';
 import '../voice/roles.dart';
@@ -38,7 +42,12 @@ class LiveChat {
   static const recent = Duration(minutes: 5);
   static const inviteLimit = 5;
 
+  /// How many spaces were read (test/ui/circles/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int reads = 0;
+
   static LiveChat? read(HangoutRoom room, {Circles? circles, int? now}) {
+    reads++;
     final manager = circles ?? Circles.instance;
     final c = room.channel;
     final circle = manager.circleOf(c);

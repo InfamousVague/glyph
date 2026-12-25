@@ -1,5 +1,4 @@
-/// The Plugins page's colour (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page with a
-/// marketplace like look how ghostmd has"): each plugin's tile, card head and page wear its hue, read from the tokens
+/// The Plugins page's colour: each plugin's tile, card head and page wear its hue, read from the tokens
 /// as Settings' own section colours are (`[data-hue]`, lib/kit/settings_css.dart), so every look settles them as it
 /// settles those (assets/css/app.css: Mist's teal, Lamplight's amber, Dial-Up's ink). Ghost.md's
 /// Market (its lib/market/) wrote its gradients and its white glass in hex; here nothing is: the words on a colour
@@ -8,7 +7,8 @@ library;
 
 import '../../claude/assistant.dart';
 import '../../circles/claude.dart' show ClaudeCircle;
-import '../claude_ui.dart' show ClaudeMark;
+import '../../kit/gradient_fill.dart';
+import '../assistant/claude_ui.dart' show ClaudeMark;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -18,9 +18,9 @@ import '../../art/app_icon.dart';
 import '../../me/me.dart' as me;
 import '../../plugins/networks.dart';
 import '../../plugins/plugin.dart';
-import '../me.dart' show NetworkMark;
+import '../people/me.dart' show NetworkMark;
 import '../dialup/bevel.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../chat/skeleton.dart' show SkeletonPicture;
 
 /// A hue's colours as the page draws them, from tokens that carry it (`t.child(attrs: {'hue': …})`).
 @immutable
@@ -47,7 +47,7 @@ class PluginHues {
     return PluginHues._(
       start: start,
       end: end,
-      // White on the colour, in every look (Matt, 2026-11-17: "make the text on the cards white not black").
+      // White on the colour, in every look.
       on: const Color(0xFFFFFFFF),
       accent: hue,
       wash: t.colorOf('color-mix(in srgb, var(--hue, var(--app-ink)) 14%, transparent)'),
@@ -106,13 +106,13 @@ double _contrast(Color a, Color b) {
   return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
 }
 
-/// A corner of [px] under the look's radius scale (as lib/backgrounds.dart's lookCorner): Dial-Up and Runestone square.
+/// A corner of [px] under the look's radius scale (as lib/appearance/backgrounds.dart's lookCorner): Dial-Up and Runestone square.
 double pluginCorner(Tokens t, double px) => px * t.number('glacier-radius-scale').clamp(0.0, 1.0);
 
 /// The light laid over a coloured surface: a glow from its top start corner, in the page's lighter colour.
 Widget hueGlow(PluginHues c, {required double radius}) => IgnorePointer(
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: GradientBox(
           borderRadius: BorderRadius.circular(radius),
           gradient: RadialGradient(center: const Alignment(-0.8, -0.9), radius: 1.1, colors: [c.light.withValues(alpha: 0.22), c.light.withValues(alpha: 0)]),
         ),
@@ -123,11 +123,12 @@ Widget hueGlow(PluginHues c, {required double radius}) => IgnorePointer(
 /// A plugin's symbol, [size] across in [color]: its icon, or for a network (lib/plugins/networks.dart) the network's
 /// own mark, as Settings › Connections draws it.
 Widget pluginSymbol(GhostPlugin plugin, double size, Color color, {double strokeWidth = 2}) {
+  if (plugin.id == 'github') return NetworkMark(me.networkOf('github'), size: size * 0.92, tint: color);
   if (plugin is NetworkPlugin) {
     final known = me.networks.where((n) => n.id == plugin.network).firstOrNull ?? me.Network(plugin.network, plugin.name, 'blue', plugin.name[0], signIn: false);
     return NetworkMark(known, size: size * 0.92, tint: color);
   }
-  // Claude's own spark, in the colour asked (Matt, 2026-12-01: "make Claude use the right icon").
+  // Claude's own spark, in the colour asked.
   if (plugin.id == 'codex') return ClaudeMark(size: size, color: color, assistant: Assistant.codex);
   if (plugin.id == ClaudeCircle.pluginId) return ClaudeMark(size: size, color: color);
   return AppIcon(plugin.icon, size: size, strokeWidth: strokeWidth, color: color, wash: false);
@@ -183,7 +184,7 @@ class PluginTile extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: GradientBox(
           borderRadius: BorderRadius.circular(radius),
           gradient: c.gradient,
           boxShadow: shadow ? [BoxShadow(color: c.dark.withValues(alpha: 0.22), blurRadius: 14, offset: const Offset(0, 6))] : null,

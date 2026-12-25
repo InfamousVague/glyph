@@ -1,6 +1,5 @@
-/// The chains the Wallet plugin sends on, and the arithmetic of coins and addresses. Monad alone (Matt, 2026-12-10:
-/// "Remove Ethereum from the app since we're operating on monad, it will just confuse users so just support Monad, USDC
-/// monad and Stardust"): MON and USDC on Monad from a connected wallet, MON and Stardust from the built-in one. Nothing
+/// The chains the Wallet plugin sends on, and the arithmetic of coins and addresses. Monad alone: MON and USDC on
+/// Monad from a connected wallet, MON and Stardust from the built-in one. Nothing
 /// here talks to anything: lib/wallet/rpc.dart reads a chain, and lib/wallet/wc/ asks a wallet to sign.
 ///
 /// **Coins are whole numbers.** An amount is its count of the smallest unit (wei for MON: 18 places),
@@ -109,9 +108,6 @@ class WalletChain {
   /// Every chain a card or a kept transfer may name: [all], and the built-in wallet's where it is another.
   static final List<WalletChain> known = [...all, if (!all.contains(OwnChain.chain)) OwnChain.chain];
 
-  /// Monad's main network or its testnet: drawn with Monad's mark.
-  bool get isMonad => this == monad || this == monadTestnet;
-
   static WalletChain? of(int id) {
     for (final c in known) {
       if (c.id == id) return c;
@@ -179,8 +175,7 @@ class WalletAsset {
   /// Stardust, the token ("Stardust", SDUST, 18 places), on [OwnChain.chain]; null where it has no address there.
   static const WalletAsset? stardust = OwnChain.stardustToken == null ? null : WalletAsset._(chain: OwnChain.chain, symbol: 'SDUST', name: 'Stardust', places: 18, contract: OwnChain.stardustToken);
 
-  /// What the built-in wallet holds and sends (Matt, 2026-12-08: "Only stardust and monad so we can fund
-  /// transactions"): MON on its chain, which pays each transfer's fee, and Stardust.
+  /// What the built-in wallet holds and sends: MON on its chain, which pays each transfer's fee, and Stardust.
   static List<WalletAsset> get builtIn => [nativeOf(OwnChain.chain), ?stardust];
 
   /// Everything a card or a kept transfer may name: [all], and the built-in wallet's where they are others.
@@ -214,7 +209,7 @@ class WalletAsset {
 }
 
 /// Where the built-in wallet (lib/wallet/own_wallet.dart) and the Stardust token are: the one place to change when
-/// they move (Matt, 2026-12-08: Stardust on Monad's testnet, "Yes, testnet only"). To go to Monad's main network, set
+/// they move. To go to Monad's main network, set
 /// [chain] to WalletChain.monad and [stardustToken] to the token's address there.
 ///
 /// The stardust-token branch (lib/stardust/stardust_chain.dart, StardustChain.monadTestnet) names the same token and
@@ -223,14 +218,14 @@ abstract final class OwnChain {
   /// Monad's testnet for now.
   static const WalletChain chain = WalletChain.monadTestnet;
 
-  /// The Stardust token (contracts/stardust/src/Stardust.sol) on [chain]: lib/stardust/stardust_chain.dart's
+  /// The Stardust token (UplinkMessenger/contracts src/Stardust.sol) on [chain]: lib/stardust/stardust_chain.dart's
   /// `StardustChain.monadTestnet.token`, written out again because a constant can't read another's field
-  /// (test/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
+  /// (test/wallet/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
   // ignore: unnecessary_nullable_for_final_variable_declarations
   static const String? stardustToken = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
 
-  /// The CirclePass (contracts/stardust/src/CirclePass.sol) on [chain], that paid circles are paid through
-  /// (lib/circles/paid_circle.dart), paid in Stardust v2: deployed 2026-12-09 (contracts/stardust/deployments/monad-testnet.json). Null
+  /// The CirclePass (UplinkMessenger/contracts src/CirclePass.sol) on [chain], that paid circles are paid through
+  /// (lib/circles/paid_circle.dart), paid in Stardust v2: deployed 2026-12-09 (UplinkMessenger/contracts deployments/monad-testnet.json). Null
   /// would mean none: no circle can be made paid, and the screens say so. A test sets its own.
   static String? circlePass = '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05';
 
@@ -239,8 +234,8 @@ abstract final class OwnChain {
   /// (lib/circles/paid_circle.dart, CirclePay.namesPosts).
   static const circlePassesBefore = {'0xa42dd249d9744c80c6354b27045bbae2b0662cb5', '0x0756914af1a02f5bfac391eaedece4d1c57eff05'};
 
-  /// UplinkNames (contracts/stardust/src/UplinkNames.sol) on [chain]: usernames as records anyone can read
-  /// (lib/me/name_chain.dart, docs/onchain_usernames.md): deployed 2026-12-10 (contracts/stardust/deployments/monad-testnet.json).
+  /// UplinkNames (UplinkMessenger/contracts src/UplinkNames.sol) on [chain]: usernames as records anyone can read
+  /// (lib/me/name_chain.dart, docs/payments/onchain-usernames.md): deployed 2026-12-10 (UplinkMessenger/contracts deployments/monad-testnet.json).
   /// Null would mean none: nothing is signed or read, and the relay's word stands alone. A test sets its own.
   static String? names = '0x012a2b1770c26b3134190013f3326D9935745407';
 }

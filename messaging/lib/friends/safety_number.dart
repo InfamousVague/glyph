@@ -4,14 +4,13 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha512;
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
-/// Safety numbers for friends by username (docs/COMPROMISE_RECOVERY.md, stage 0; Matt, 2026-12-05: "Safety numbers
-/// for friends by username are built now", and 2026-12-06: "Start, safety numbers first"). Sixty digits made from both
+/// Safety numbers for friends by username (docs/security/compromise-recovery.md, stage 0). Sixty digits made from both
 /// identity keys, as Signal's are: two people who see the same sixty digits, each on their own phone, hold each
 /// other's real keys, so nobody (the relay, someone who swapped a key on the way) is sitting in the middle. Compared in
 /// person, on a call they trust, or by scanning the other's code. Friends by number have their own thirty digits, over
-/// the phones' SMS keys (android/.../E2e.kt, lib/ui/encryption.dart).
+/// the phones' SMS keys (android/.../E2e.kt, lib/ui/account/encryption.dart).
 ///
 /// Each side's half is thirty digits from its own key and id, by [iterations] rounds of SHA-512 (so finding another key
 /// with the same half costs that many hashes a guess); the two halves are put in order, so both phones show the same

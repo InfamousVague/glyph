@@ -1,4 +1,4 @@
-/// Circle relays in the circle's members list (docs/CIRCLE_RELAYS.md, section 3; lib/circles/circle_relays.dart): the
+/// Circle relays in the circle's members list (docs/network/circle-relays.md, section 3; lib/circles/circle_relays.dart): the
 /// owner or an admin sees each offer waiting, "Ana offered a circle relay: 20 GB, up to 5 MB/s", with Accept and
 /// Decline, quiet above the list as a moved admin's ask is; everyone sees which relays serve the circle, under their
 /// own heading below the people, each named by its host and never by an address. The host, the owner or an admin
@@ -12,15 +12,14 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/relay_offers.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../net/net.dart' show Net;
 import '../../relay_host/hosting.dart';
-import '../common.dart' show Choice, showChoices, toast;
-import '../drawer_head.dart';
+import '../common/common.dart' show Choice, showChoices, toast;
+import '../shell/drawer_head.dart';
 import 'local_relay_switch.dart';
 import 'new_circle.dart' show circlePeople;
 
@@ -60,10 +59,10 @@ List<Widget> circleRelayOffers(Circle c) {
 }
 
 /// Members can offer this device even if nobody else has offered a relay yet.
-List<Widget> circleRelayRows(BuildContext context, Circle c) {
+List<Widget> circleRelayRows(BuildContext context, Circle c, {RelayHosting? localHost}) {
   final t = context.tokens;
   final live = Circles.instance.relaysOf(c);
-  final host = Net.instance.relayHost;
+  final host = localHost ?? Net.instance.relayHost;
   if (live.isEmpty && host == null) return const [];
   return [
     Padding(
@@ -71,7 +70,7 @@ List<Widget> circleRelayRows(BuildContext context, Circle c) {
       child: DrawerHeading(live.isEmpty ? 'Circle relays'.t : 'Circle relays — {count}'.tf({'count': '${live.length}'})),
     ),
     if (host != null) CircleHostRow(circle: c, host: host, offers: RelayOffers.instance),
-    for (final r in live) CircleRelayRow(key: ValueKey('circle-relay-${r.relay}'), circle: c, relay: r),
+    for (final r in live) CircleRelayRow(key: ValueKey('circle-relay-${r.relay}'), circle: c, relay: r, localHost: localHost),
     SizedBox(height: t.space(3)),
   ];
 }
@@ -132,7 +131,7 @@ class CircleRelayOfferCard extends StatelessWidget {
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
             child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
-                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
           ),
         );
     final line = '{host} offered a circle relay: {limits}'.tf({'host': _hostName(circle, offer.by), 'limits': relayLimitsLine(offer.disk, offer.up, offer.down)});
@@ -158,9 +157,10 @@ class CircleRelayOfferCard extends StatelessWidget {
 /// A relay serving the circle: its host's relay, what it gives, and (for its host, the owner or an admin) a press to
 /// withdraw it.
 class CircleRelayRow extends StatelessWidget {
-  const CircleRelayRow({super.key, required this.circle, required this.relay});
+  const CircleRelayRow({super.key, required this.circle, required this.relay, this.localHost});
   final Circle circle;
   final CircleRelay relay;
+  final RelayHosting? localHost;
 
   @override
   Widget build(BuildContext context) {
@@ -173,21 +173,28 @@ class CircleRelayRow extends StatelessWidget {
     void menu() => showChoices(context, title: name, choices: [
           Choice('Withdraw relay', Lucide.unlink, () async {
             // Clear this host's saved selection too, or the next sync offers it again.
-            final host = Net.instance.relayHost;
+            final host = localHost ?? Net.instance.relayHost;
             if (mine && host != null && host.relayId == relay.relay) {
               final problem = await RelayOffers.instance.setLocalCircle(host, roomHashOf(circle), false);
-              if (context.mounted) toast(context, problem?.t ?? 'Relay withdrawn'.t, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
+              if (!context.mounted) return;
+              // The local switch can be saved while disconnected. A signed grant can still be active.
+              final listed = circles.relaysOf(circle).any((r) => r.relay == relay.relay);
+              final result = listed ? 'Hosting switched off for this circle. The relay is still listed.'.t : 'Relay withdrawn'.t;
+              toast(context, problem?.t ?? result, tone: problem == null ? GlacierToastTone.neutral : GlacierToastTone.danger);
               return;
             }
             final ok = await circles.relays.withdraw(circle, relay.relay);
-            if (context.mounted && ok) toast(context, 'Relay withdrawn');
+            if (context.mounted) {
+              toast(context, ok ? 'Relay withdrawn'.t : "Couldn't withdraw the relay. Try again.".t,
+                  tone: ok ? GlacierToastTone.neutral : GlacierToastTone.danger);
+            }
           }, danger: true),
         ]);
     return GlacierPressable(
       onPressed: may ? menu : null,
       semanticLabel: '$name, ${relayLimitsLine(relay.disk, relay.up, relay.down)}',
       builder: (context, s) => Container(
-        decoration: BoxDecoration(color: s.pressed || s.hovered ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
+        decoration: BoxDecoration(color: s.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
         padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), t.space(2)),
         child: Row(children: [
           Container(

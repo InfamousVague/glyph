@@ -22,15 +22,15 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/me.dart' show tidyHandle;
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/net/own_room.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
@@ -220,7 +220,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
       if (from != null) rawFrom[from] = (rawFrom[from] ?? 0) + 1;
     }));
     hub.state.addListener(_bumpIt);
-    // In the app's order (lib/people.dart): friends by username first, which has the hub dialled, each friend watched
+    // In the app's order (lib/friends/people.dart): friends by username first, which has the hub dialled, each friend watched
     // on it for their presence; the routes; then Friends, which hears what came before it listened (_AppPort's early).
     buddies = Buddies(this);
     this.chats = UsernameChats(save: () {}, buddies: () => buddies.all, onRead: (address, at) => friends.noteRead(address, at));
@@ -542,7 +542,7 @@ class LivePort implements FriendsPort {
   @override
   Future<void> dropRow(int id) async => f.chats.dropRow(id);
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async => f.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => f.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
 
   @override
   Listenable get changed => f._bump;

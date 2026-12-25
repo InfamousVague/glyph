@@ -1,13 +1,11 @@
-/// Uplink's VPN (Matt, 2026-12-08: a VPN in the app over WireGuard, its exits the official relays for now and servers
-/// of their own later; "Every connection" signed by the person's wallet; 5 GB a month free for each wallet at 20 Mbit/s;
-/// an account a week old, one wallet to an account; the person picks the relay; a meter of what is used).
+/// Uplink's VPN.
 ///
-/// Three parts, joined only by signed words (relay/lib/vpn_lease.dart says how the server's halves fit):
+/// Three parts, joined only by signed words (services/relay/lib/vpn_lease.dart says how the server's halves fit):
 ///
-/// - **The authority** (`$backendUrl/vpn`, relay/lib/vpn_authority.dart): lists the nodes, and for a connection checks
+/// - **The authority** (`$backendUrl/vpn`, services/relay/lib/vpn_authority.dart): lists the nodes, and for a connection checks
 ///   the wallet's signature and the account and gives a lease signed with its own key. Asked with this account's hub
 ///   key ([NetSigner]), as stardust is (lib/souls/souls_send.dart), under `ghost-vpn v1`.
-/// - **A node** (`<node.api>/join`, relay/lib/vpn_node.dart): takes the lease and lets this device's WireGuard key in.
+/// - **A node** (`<node.api>/join`, services/relay/lib/vpn_node.dart): takes the lease and lets this device's WireGuard key in.
 /// - **The tunnel** (lib/vpn/tunnel.dart): the platform's WireGuard, brought up with the node's answer.
 ///
 /// Turning it on: the nodes (`GET /vpn/nodes`), a challenge (`POST /vpn/challenge`), the wallet's signature over the
@@ -16,7 +14,7 @@
 /// brought back with it. Turning it off ends the lease (`POST /vpn/end`). The wallet signs only the first time: once
 /// the authority has it bound to the account, a new lease is asked with the account's key alone. While on, what is used is asked each minute (`POST /vpn/usage`).
 ///
-/// **More data for Stardust** (Matt, 2026-12-08: "allow for more usage to be purchased with stardust"): `POST
+/// **More data for Stardust**: `POST
 /// /vpn/buy` `{gb, id}`, one of the authority's packs at its price a GB, under a name made here for each buying so one
 /// asked again (its answer lost) is bought once. Bought data is spent after the free month and carries over.
 ///
@@ -35,7 +33,7 @@ import 'package:flutter/services.dart' show PlatformException;
 
 import '../l10n/words.dart';
 import '../me/me.dart' show Me;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart' show Net;
 import '../net/tunnel/tunnel.dart' show Tunnel;
@@ -52,11 +50,11 @@ import 'tunnel.dart';
 const vpnTunnelName = 'Uplink';
 
 /// What a wallet signs for one connection: the authority's [nonce] and everything the lease will be for. The same
-/// words as the authority's (relay/lib/vpn_lease.dart `vpnWalletWords`), letter for letter, or the signature fails.
+/// words as the authority's (services/relay/lib/vpn_lease.dart `vpnWalletWords`), letter for letter, or the signature fails.
 String vpnWalletWords({required String wallet, required String node, required String device, required String hubId, required String nonce}) =>
     'Uplink VPN\n\nConnect this device to the $node relay.\n\nWallet: $wallet\nDevice: $device\nUplink id: $hubId\nNonce: $nonce';
 
-/// What a request to the authority is signed over with the hub key (relay/lib/vpn_lease.dart `vpnAppWords`).
+/// What a request to the authority is signed over with the hub key (services/relay/lib/vpn_lease.dart `vpnAppWords`).
 String vpnAppWords(String path, int time, String bodySha) => 'ghost-vpn v1\nPOST\n$path\n$time\n$bodySha';
 
 /// One node as the authority lists it (`GET /vpn/nodes`): a relay's code and city, where its WireGuard listens and
@@ -533,7 +531,7 @@ class Vpn extends ChangeNotifier {
     // A key of its own for each lease: nothing ties one connection's key to the next.
     final private = NetCrypto.randomBytes(32);
     final device = base64Encode(X25519.publicKey(private));
-    // The wallet signs once (Matt, 2026-12-08: "update the VPN to not need to be signed for every connection"): once
+    // The wallet signs once: once
     // the authority has it bound to this account, a lease is asked for with the account's key alone. Where it says
     // the wallet must sign after all (bound to another, or forgotten), it is asked then, with a new challenge.
     Map<String, dynamic>? j;

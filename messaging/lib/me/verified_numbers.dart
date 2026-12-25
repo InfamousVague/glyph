@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import 'me.dart';
 
-/// The verified-number badge (Matt, 2026-11-19: "add the verfied by number badge as a default feature"): a mark beside
+/// The verified-number badge: a mark beside
 /// someone in a space or a circle who verified a phone number by a code texted to it. Only the relay knows who did
-/// (relay/lib/handles.dart, `badges`), and it says yes or no, never the number; a person's app can't claim it for
+/// (services/relay/lib/handles.dart, `badges`), and it says yes or no, never the number; a person's app can't claim it for
 /// them. Asked for in batches as faces come on screen, kept for a while, and asked again after.
 ///
 /// Someone is known by their id on the hub and, where they said it, their username: a computer paired with a phone
@@ -42,6 +42,9 @@ class VerifiedNumbers extends ChangeNotifier {
     if (byId == false && (u == null || byName == false)) return false;
     return null;
   }
+
+  /// Whether [of] has an answer for [id] that still stands, without asking for one.
+  bool knows(String id) => _fresh('i:$id') != null;
 
   /// Whether this person verified their own number (Settings › Me), for their own messages.
   bool get mine => (Me.instance.number ?? '').isNotEmpty;

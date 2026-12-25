@@ -1,15 +1,54 @@
 import 'dart:async';
 import 'dart:convert';
-import '../aside.dart';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 
-import '../net/crypto.dart' show NetCrypto;
-import '../net/file_seal_async.dart';
+import 'package:uplink_crypto/aside.dart';
+import '../compute/native_compute.dart' show nativeFileDigest, useNativeCompute;
+import 'package:uplink_crypto/file_seal.dart' show SealRun;
+import 'transfer_crypto.dart' show sealFileRun;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/file_seal_async.dart';
 import '../net/hub_carrier.dart' show NetSigner;
+import '../voice/seal_check.dart' show signSeal;
 import 'files_http.dart';
+
+/// Keep a digest paired with exactly the bytes the sealing worker produced.
+/// The browser and small transfers can still provide a plain request body.
+class UploadBody {
+  UploadBody.raw(this.bytes) : _digest = null;
+  UploadBody._(this.bytes, this._digest);
+
+  final Uint8List bytes;
+  final String? _digest;
+
+  static Future<UploadBody> prepare(SealRun run) => runAside(() {
+    final bytes = sealFileRun(run);
+    return UploadBody._(bytes.asUnmodifiableView(), _requestHash(bytes));
+  });
+
+  UploadBody skipping(int count) => count == 0 ? this : UploadBody.raw(Uint8List.sublistView(bytes, count));
+
+  Future<String> get checksum => _digest == null ? FilesApi.bodySha(bytes) : Future.value(_digest);
+}
+
+/// Use the existing Rust SHA-256 reader on the current worker. The last
+/// authentication tag can push a full batch just past the 4 MiB buffer.
+String _requestHash(Uint8List bytes) {
+  if (useNativeCompute) {
+    var offset = 0;
+    final digest = nativeFileDigest((buffer) {
+      final n = (bytes.length - offset).clamp(0, buffer.length);
+      if (n != 0) buffer.setRange(0, n, bytes, offset);
+      offset += n;
+      return n;
+    });
+    if (digest != null) return NetCrypto.hex(digest);
+  }
+  return crypto.sha256.convert(bytes).toString();
+}
 
 /// Why the files server said no: its words, and what it answered (a 409 says where an upload has got to in [have]).
 class FilesError implements Exception {
@@ -27,7 +66,7 @@ class FilesError implements Exception {
   String toString() => message;
 }
 
-/// A Files space's files on the relay (relay/lib/files.dart), spoken to over plain HTTPS: its token on every request,
+/// A Files space's files on the relay (services/relay/lib/files.dart), spoken to over plain HTTPS: its token on every request,
 /// and every write signed with this install's hub key ([NetSigner], the key it is known by in the space's roster).
 class FilesApi {
   FilesApi({required this.base, required this.space, required this.token, required this.signer, FilesHttp? http}) : _http = http ?? defaultFilesHttp();
@@ -53,32 +92,33 @@ class FilesApi {
 
   /// The hex SHA-256 of a body to sign. A blob's piece is 4 MB: hashed on the UI's isolate with pointycastle that was
   /// some 200 ms each, the app frozen for the whole of an upload (GMFB-6, @matt: "The app is super laggy when in a
-  /// voice call and uploading a video to the files"). A large body is hashed on another isolate, with package:crypto;
-  /// in a browser, which has no other isolate, by the browser's own SHA-256 (lib/net/file_seal_async.dart).
+  /// voice call and uploading a video to the files"). A large body is hashed on another isolate, with Rust where enabled;
+  /// in a browser, which has no other isolate, by the browser's own SHA-256 (packages/uplink_crypto/lib/file_seal_async.dart).
   static Future<String> bodySha(List<int> body) async {
     if (body.length < 256 * 1024) return crypto.sha256.convert(body).toString();
     final bytes = body is Uint8List ? body : Uint8List.fromList(body);
     if (kIsWeb) return NetCrypto.hex(await SealAsync.sha256(bytes));
-    return runAside(() => crypto.sha256.convert(bytes).toString());
+    return runAside(() => _requestHash(bytes));
   }
 
   String _path(String rest) => '${base.path.endsWith('/') ? base.path.substring(0, base.path.length - 1) : base.path}/$space$rest';
 
   /// The headers of a request carrying the space's token; with [signBody], signed by this install's hub key too.
-  Future<Map<String, String>> _headers(String method, String path, {List<int>? signBody, bool sayHash = false}) async {
+  Future<Map<String, String>> _headers(String method, String path, {List<int>? signBody, String? preparedHash, bool sayHash = false}) async {
     final headers = {'authorization': 'Ghost $token'};
     if (signBody != null) {
       // Signed over what the relay sees: the method, the path with its query, the time and the body's hash.
       final time = DateTime.now().millisecondsSinceEpoch;
-      final sha = await bodySha(signBody);
+      final sha = preparedHash ?? await bodySha(signBody);
       final words = 'ghost-files v1\n$method\n$path\n$time\n$sha';
-      final sig = await signer.sign(utf8.encode(words));
+      // By the browser itself in one, where signing in Dart holds the page still (lib/voice/seal_check.dart).
+      final sig = await signSeal(signer, utf8.encode(words));
       headers
         ..['x-ghost-key'] = base64Encode(signer.publicKey)
         ..['x-ghost-time'] = '$time'
         ..['x-ghost-sig'] = base64Encode(sig);
-      // A blob's piece says its hash and length up front, so the relay checks the signature before it reads the body
-      // (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"). The words signed are the same as ever, so
+      // A blob's piece says its hash and length up front, so the relay checks the signature before it reads the body.
+      // The words signed are the same as ever, so
       // a relay from before this reads the headers as nothing and checks the signature at the end, as it did.
       if (sayHash) {
         headers
@@ -107,16 +147,16 @@ class FilesApi {
 
   /// One request and its JSON answer. Every way of not reaching the server comes out as a [FilesError] of status 0
   /// (the transport's to say: lib/files/files_http.dart).
-  Future<Map<String, dynamic>> _call(String method, String rest, {List<int>? body, bool sign = false, bool sayHash = false}) async {
+  Future<Map<String, dynamic>> _call(String method, String rest, {List<int>? body, bool sign = false, bool sayHash = false, String? preparedHash}) async {
     final path = _path(rest);
-    final headers = await _headers(method, path, signBody: sign ? (body ?? const []) : null, sayHash: sayHash);
+    final headers = await _headers(method, path, signBody: sign ? (body ?? const []) : null, sayHash: sayHash, preparedHash: preparedHash);
     return _json(await _http.send(method, _url(path), headers, body));
   }
 
   /// Makes the space on the relay, or finds it: [owner] (the space owner's public key, hex) may remove anyone's file.
   /// [rv], from the owner's or an admin's device, says the space's newest roster revision (FilesStore._statement), so the
   /// relay refuses an older roster shown to it later; signed with the rest of the request. [circle], the hash of the
-  /// space's circle's room (relay/lib/circle_relays.dart's roomHashOf), lets the relay add the room the circle's own
+  /// space's circle's room (services/relay/lib/circle_relays.dart's roomHashOf), lets the relay add the room the circle's own
   /// relays give it to the space's limit and place its files' chunks on them; the relay takes it from the owner only.
   Future<FilesInfo> ensure({String owner = '', Map<String, Object?>? rv, String? circle}) async =>
       FilesInfo.from(await _call('PUT', '', body: utf8.encode(jsonEncode({'owner': owner, 'rv': ?rv, 'circle': ?circle})), sign: true));
@@ -151,7 +191,14 @@ class FilesApi {
   }
 
   /// A piece of a blob at [offset] (where it has got to): what it has after.
-  Future<int> put(String blob, int offset, Uint8List bytes) async => ((await _call('PUT', '/blobs/$blob?offset=$offset', body: bytes, sign: true, sayHash: true))['have'] as num).toInt();
+  Future<int> put(String blob, int offset, Uint8List bytes) => putPrepared(blob, offset, UploadBody.raw(bytes));
+
+  Future<int> putPrepared(String blob, int offset, UploadBody piece) async {
+    final hash = await piece.checksum;
+    final response = await _call('PUT', '/blobs/$blob?offset=$offset',
+        body: piece.bytes, sign: true, sayHash: true, preparedHash: hash);
+    return (response['have'] as num).toInt();
+  }
 
   /// Tells the relay [blob] is all there.
   Future<void> done(String blob) => _call('POST', '/blobs/$blob/done', sign: true);
@@ -192,7 +239,7 @@ class FilesApi {
 }
 
 /// What the relay says of a space: how much it holds and may hold, the largest file, and the log's last number.
-/// An upload the relay holds part of and is not finished (relay/lib/files.dart `_info`'s `parts`): its blob's id, the
+/// An upload the relay holds part of and is not finished (services/relay/lib/files.dart `_info`'s `parts`): its blob's id, the
 /// install that started it, its sealed size, how much is there, and when it last moved. Its room is held until it is
 /// finished, removed, or let go by the relay a day after its last piece.
 @immutable
@@ -222,7 +269,7 @@ class FilesInfo {
   /// The newest roster revision the relay has believed for the space (0 from a relay from before rosters).
   final int rv;
 
-  /// Whether the relay puts an entry sent with `?after=` only right there (relay/lib/files.dart): then a signed entry
+  /// Whether the relay puts an entry sent with `?after=` only right there (services/relay/lib/files.dart): then a signed entry
   /// out of its place was moved by the relay (FilesList.read).
   final bool cas;
   factory FilesInfo.from(Map<String, dynamic> m) => FilesInfo(

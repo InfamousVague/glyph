@@ -24,7 +24,7 @@ class InboxAlert {
 }
 
 /// Notifications for new Signal and Telegram messages, and the phone kept connected to them while Uplink is out of
-/// sight (Matt, 2026-11-16, on "Ghost doesn't notify you about Signal messages yet": "Yes, build them").
+/// sight.
 ///
 /// Each signed-in network's list is watched: a chat whose unread count rises, whose newest message is not this
 /// account's and is newer than the watching began, is notified, unless it is muted on the network, looks like spam
@@ -45,7 +45,7 @@ class InboxAlerts {
   final bool Function() inFront;
   final DateTime Function() _now;
 
-  /// The chat on the screen (`network:chat`), set by its page (lib/ui/inbox_ui.dart): not notified while Uplink is in
+  /// The chat on the screen (`network:chat`), set by its page (lib/ui/inbox/inbox_ui.dart): not notified while Uplink is in
   /// front.
   static String? showing;
   static String? showingThread;
@@ -88,6 +88,11 @@ class InboxAlerts {
     }
   }
 
+  /// How many chats' keys ([InboxAlert.key]) have been written out, counted in a test
+  /// (test/plugins/perf_audit6_networks_test.dart).
+  @visibleForTesting
+  static int debugKeys = 0;
+
   /// Looks at [n]'s list as it is now.
   @visibleForTesting
   void check(InboxNetwork n, Inbox inbox) {
@@ -112,13 +117,17 @@ class InboxAlerts {
     // The first look only takes the counts down: what was unread already is not news.
     if (before == null) return;
     for (final c in chats) {
-      final key = '${n.id}:${c.id}';
+      // Its key is written out only for a chat there is something to say of: most looks find none.
       final was = before[c.id] ?? 0;
       if (c.unread == 0) {
-        if (was > 0) cancel(_targets.remove(key) ?? key);
+        if (was > 0) {
+          final key = _keyOf(n, c);
+          cancel(_targets.remove(key) ?? key);
+        }
         continue;
       }
       if (c.unread <= was || c.muted) continue;
+      final key = _keyOf(n, c);
       final event = n is AccountHelper ? n.latestEvent(c.id) : null;
       if ((event?.mine ?? c.lastFromMe) || !(event?.date ?? c.date).isAfter(since)) continue;
       if (event != null && (n.isBlocked(event.senderId) || !n.shownMessages(c.id).any((m) => m.id == event.id))) continue;
@@ -135,6 +144,14 @@ class InboxAlerts {
       final body = event == null ? c.snippet : event.text.isNotEmpty ? event.text : 'A picture or file';
       notify(InboxAlert(key: target, network: n.name, title: c.title, body: body, group: c.group, count: c.unread));
     }
+  }
+
+  static String _keyOf(InboxNetwork n, InboxChat c) {
+    assert(() {
+      debugKeys++;
+      return true;
+    }());
+    return '${n.id}:${c.id}';
   }
 
   /// [c] as it is now is not news: what it holds is not told when it next comes into the list. For a chat the person

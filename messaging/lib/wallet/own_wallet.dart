@@ -1,7 +1,4 @@
-/// The built-in wallet: one made from the person's Uplink account, so nobody needs a wallet app of their own (Matt,
-/// 2026-12-08: "we need a way to generate a wallet from our account so we don't have to use an external account"; the
-/// key "From the account"; "Only stardust and monad so we can fund transactions skip ETH and USDC if we don't need
-/// them").
+/// The built-in wallet: one made from the person's Uplink account, so nobody needs a wallet app of their own.
 ///
 /// **The key.** BIP-32 from the account's seed down m/44'/60'/0'/0/1 ([path]): the account's own key is index 0
 /// (AccountCrypto.ethPath), so this is its sibling, and a signature by either can never stand for the other's. The
@@ -19,8 +16,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../account/account_crypto.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'chains.dart';
 import 'eth_tx.dart';
 import 'rpc.dart';
@@ -29,7 +26,7 @@ import 'wallet.dart' show WalletError;
 /// A transfer the built-in wallet has worked out and not yet sent: what the approval sheet shows, and what is signed
 /// once it is approved.
 class OwnSendQuote {
-  const OwnSendQuote({required this.asset, required this.to, required this.value, required this.tx, required this.fee, required this.held, this.call});
+  const OwnSendQuote({required this.asset, required this.to, required this.value, required this.tx, required this.fee, required this.held, String? call}) : contractCall = call;
   final WalletAsset asset;
 
   /// The person's address it goes to (for a token, not the contract the transaction calls).
@@ -48,7 +45,7 @@ class OwnSendQuote {
 
   /// What a contract call does, where it is one other than a transfer ([OwnWallet.quoteCall]): 'withdraw' (a Stardust
   /// voucher claimed) or 'deposit' (Stardust sent into the app). Null for a transfer.
-  final String? call;
+  final String? contractCall;
 }
 
 class OwnWallet {

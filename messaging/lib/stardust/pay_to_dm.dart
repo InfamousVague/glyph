@@ -1,9 +1,9 @@
-/// Pay to DM me (GMFB-161; docs/tips_and_pay_to_dm.md). Matt's choices, 2026-12-12: the relay holds a stranger's
+/// Pay to DM me (GMFB-161; docs/payments/tips-and-pay-to-dm.md). Matt's choices, 2026-12-12: the relay holds a stranger's
 /// Stardust ("Relay now"), back to them after 7 days unanswered ("Refund after 7 days"), the setting in Settings ›
 /// Privacy, and 5% kept by Uplink of what is kept ("5% fee like CirclePass").
 ///
 /// - **The price.** Someone who wants it sets a price (Settings › Privacy › Pay to DM me); the relay keeps it and
-///   says it to anyone who asks (relay/lib/stardust_hold.dart).
+///   says it to anyone who asks (services/relay/lib/stardust_hold.dart).
 /// - **Paying.** Someone new asking them to be friends sees the price and may pay it: a Transfer to the relay's hold
 ///   wallet (StardustV2.payToReach), whose id goes with the request (Buddy.pay).
 /// - **Landing.** A request whose payment the relay holds, from its sender to this account, is shown at the top of

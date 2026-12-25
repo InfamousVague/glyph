@@ -4,15 +4,15 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../dm_reply.dart' show dmReplyShown;
+import '../me/call_sign.dart';
+import '../chat/dm_reply.dart' show dmReplyShown;
 import '../friends/file_card.dart';
-import '../reactions.dart' show reactionSnippet;
+import '../chat/reactions.dart' show reactionSnippet;
 import '../souls/souls_send.dart' show SoulsCard;
 import '../wallet/pay_card.dart' show walletPreview;
 import 'chats.dart';
 
-/// A friend's notification: what it says, and when it is said (Matt, 2026-12-07: "I don't see stuff like "new message
-/// from tintin" with a message preview or anything I'd like to have better notifications in the app").
+/// A friend's notification: what it says, and when it is said.
 ///
 /// Friends by username are kept in Dart ([UsernameChats]) wherever the app runs, so what their notification says is
 /// worked out here once and said by whatever the device has: an Android phone's own notification (android
@@ -30,7 +30,15 @@ class ChatNotice {
   /// A computer's own notifications, where it has them (a Mac's: lib/desktop/notices.dart): what says a friend's
   /// notification there, and what takes it away once the conversation is read. Null on a phone, whose own side says
   /// them, and on a computer that has none.
-  static void Function(Map<String, Object?> notice)? onComputer;
+  static void Function(Map<String, Object?> notice)? get onComputer => _onComputer;
+  static set onComputer(void Function(Map<String, Object?> notice)? receiver) {
+    if (identical(_onComputer, receiver)) return;
+    _onComputer = receiver;
+    _session++;
+  }
+
+  static void Function(Map<String, Object?> notice)? _onComputer;
+  static int _session = 0;
   static void Function(int thread)? offComputer;
 
   /// How long a friend's message waits for another before the conversation's notification is said ([soon]), and the
@@ -59,17 +67,20 @@ class ChatNotice {
   /// second and drops the rest, the newest among them, so the notification stopped short of the last lines. One
   /// message alone is said [after] after it came; a run of them, that long after its last, and never more than [most]
   /// after its first.
-  void soon(ChatThread t, String body) {
-    if (after == Duration.zero) return _now(t, body);
+  void soon(ChatThread t, String body, {Object? score}) {
+    if (after == Duration.zero) return _now(t, body, score);
     final had = _waiting[t.id];
     had?.timer.cancel();
     final since = had?.since ?? DateTime.now();
     final left = most - DateTime.now().difference(since);
     final wait = left < after ? (left.isNegative ? Duration.zero : left) : after;
+    // A delayed preview belongs to the notification session that received
+    // the message. A new desktop handler must never inherit a queued preview.
+    final session = _session;
     _waiting[t.id] = (
       timer: Timer(wait, () {
         _waiting.remove(t.id);
-        _now(t, body);
+        if (_session == session) _now(t, body, score);
       }),
       since: since,
     );
@@ -77,9 +88,9 @@ class ChatNotice {
 
   /// Says [t]'s notification, where it is still kept, still unread and not muted: read or deleted while it waited,
   /// there is nothing to say.
-  void _now(ChatThread t, String body) {
+  void _now(ChatThread t, String body, Object? score) {
     if (!identical(chats.threads[t.id], t) || t.muted || !t.unread) return;
-    say(of(t, body));
+    say({...of(t, body), 'score': ?CallSign.readScore(score)});
   }
 
   /// [body] as a notification says it, which is how the conversation's line in the list does (lib/ui/
@@ -95,8 +106,7 @@ class ChatNotice {
   /// the first one's place), how many are unread in all, and their own picture where they have one. `body` is what
   /// has just come, for where no line is unread.
   Map<String, Object?> of(ChatThread t, String body) {
-    final unread = [for (final r in t.rows) if (!r.out && r.notice == null && r.at > t.readAt) r];
-    final shown = unread.length > lines ? unread.sublist(unread.length - lines) : unread;
+    final unread = t.notificationRows(lines);
     Uint8List? picture;
     try {
       final kept = chats.buddyAt(t.address)?.picture ?? '';
@@ -108,8 +118,8 @@ class ChatNotice {
       'thread': t.id,
       'who': chats.person(t.address)['name'] as String? ?? t.address,
       'body': words(body),
-      'lines': [for (final r in shown) {'body': words(r.body), 'at': r.at}],
-      'unread': unread.length,
+      'lines': [for (final r in unread.rows) {'body': words(r.body), 'at': r.at}],
+      'unread': unread.total,
       'picture': ?picture,
     };
   }

@@ -3,14 +3,14 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../carrier.dart';
-import '../crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../hub_carrier.dart' show HubCarrier;
-import '../packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'node.dart';
 import 'p2p.dart';
 
-/// The direct route (docs/OPEN_NETWORK.md, section 2): packets straight between this device and the devices of its
+/// The direct route (docs/network/open-network.md, section 2): packets straight between this device and the devices of its
 /// own account and its friends, with no server in between. It comes after the relay's hub (Switchboard.order): a way
 /// through when the relay can't carry something. Who those devices are, and when the node runs, is [P2p]'s; this is
 /// the carrying.

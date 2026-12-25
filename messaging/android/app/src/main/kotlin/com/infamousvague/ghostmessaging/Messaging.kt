@@ -1,3 +1,5 @@
+// Texts and picture messages over the phone's own number: Sender sends them, and the receivers below are woken by
+// Android for what comes in and for how a send went. Bus tells the screen and paired computers that a chat changed.
 package com.infamousvague.ghostmessaging
 
 import android.app.Activity
@@ -70,11 +72,12 @@ object Sender {
         val store = Store(context)
         val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(clean.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(clean)
         val thread = store.threadFor(clean)
         val sub = defaultSub()
         val config = try { smsManager(context, sub).carrierConfigValues } catch (_: Exception) { Bundle() }
         val budget = config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceAtLeast(100 * 1024) - 8 * 1024
-        // A sticker that moves (an animated PNG, tool/sticker_packs.py) goes as it is: made over, it would be its
+        // A sticker that moves (an animated PNG, generators/sticker_packs.py in UplinkMessenger/design) goes as it is: made over, it would be its
         // first drawing alone. It is a still picture to any phone that does not know the kind.
         val png: ByteArray = if (Stickers.moves(picture) && picture.size <= budget) picture else {
             var bitmap = BitmapFactory.decodeByteArray(picture, 0, picture.size) ?: throw IllegalStateException("That sticker could not be read")
@@ -109,6 +112,7 @@ object Sender {
         val store = Store(context)
         val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(clean.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(clean)
         val bytes = file.readBytes()
         require(bytes.size <= voiceBudget(context) + 8 * 1024) { "That recording is too long for a message on this carrier" }
         val thread = store.threadFor(clean)
@@ -125,10 +129,11 @@ object Sender {
      * [plain] sends the words as they are, neither sealed nor marked. Throws where there is no one to send to or the
      * message could not be saved.
      */
-    fun send(context: Context, addresses: List<String>, body: String, attachments: List<String> = emptyList(), plain: Boolean = false): Long {
+    fun send(context: Context, addresses: List<String>, body: String, attachments: List<String> = emptyList(), plain: Boolean = false, sourceThread: Long? = null): Long {
         val store = Store(context)
         val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(clean.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(clean, sourceThread?.let { GmBridge.Db.get(context).groupBinding(it) })
         // A friend by username ("@maya") has no number: never written into the phone's store of texts or handed to Google
         // Messages, from this phone or from a computer paired with it (found in review, 2026-11-23). The app sends to
         // them over the internet (lib/friends/friends.dart) and says so where it can't.
@@ -210,6 +215,7 @@ object Sender {
         val thread = store.threadOfMms(row)
         val to = store.threadPeople(thread).mapNotNull { it["address"] as String? }.filter { it.isNotBlank() }
         require(to.isNotEmpty()) { "No one to send to" }
+        GmGroup.requireOrdinary(to, GmBridge.Db.get(context).groupBinding(thread))
         val stored = store.mmsParts(id)
         val words = newBody ?: stored.filter { it.isText }.joinToString("\n") { String(it.data, Charsets.UTF_8) }
         var pictures = stored.filter { !it.isText && it.contentType != "application/smil" }
@@ -258,7 +264,7 @@ object Sender {
         attachments.forEachIndexed { i, a ->
             // A picture that cannot be made ready stops the message, and says so: it used to be left out without a
             // word, and the message went with nothing in it.
-            val made = try { compressImage(context, Uri.parse(a), budget.coerceAtLeast(40 * 1024)) } catch (e: Throwable) {
+            val made = try { compressImage(context, store.pictureUri(a), budget.coerceAtLeast(40 * 1024)) } catch (e: Throwable) {
                 val why = e.message ?: e.javaClass.simpleName
                 DevLog.add(context, "mms", "picture ${i + 1} of ${attachments.size} couldn't be made ready: $why")
                 throw IllegalStateException("that picture couldn't be read ($why)")
@@ -418,15 +424,20 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             }
         } catch (e: Exception) { Log.e(TAG, "shared background", e) }
         store.setArchived(thread, false)
-        Notifier.incoming(context, thread)
-        // Encryption is on with them and this came without it: said once, as the first one comes (E2e.arrived).
-        try { if (E2e.arrived(context, address, body)) Notifier.plainWhileEncrypted(context, thread) } catch (e: Exception) { Log.e(TAG, "e2e plain", e) }
-        // A paired computer hears of it through the service, which Android may have stopped since: a text arriving is
-        // one of the few moments it lets a stopped app start one again.
-        DeskService.sync(context)
-        Bus.changed(thread)
-        // A sign-in code: Ghost Keyboard, if it is watching, asks for it now (Codes.kt).
-        try { Codes.arrived(context, E2e.read(context, address, body).first) } catch (e: Exception) { Log.e(TAG, "code", e) }
+        // It is kept, and so is what it brought. That it came is said off the thread the app is drawn on (InTurn): whose text
+        // it is can mean reading every contact. Until that has ended the broadcast goes on, so Android neither stops the app
+        // nor hands it the next text.
+        InTurn.texts.take(goAsync()::finish) {
+            Notifier.incoming(context, thread)
+            // Encryption is on with them and this came without it: said once, as the first one comes (E2e.arrived).
+            try { if (E2e.arrived(context, address, body)) Notifier.plainWhileEncrypted(context, thread) } catch (e: Exception) { Log.e(TAG, "e2e plain", e) }
+            // A paired computer hears of it through the service, which Android may have stopped since: a text arriving is
+            // one of the few moments it lets a stopped app start one again.
+            DeskService.sync(context)
+            Bus.changed(thread)
+            // A sign-in code: Ghost Keyboard, if it is watching, asks for it now (Codes.kt).
+            try { Codes.arrived(context, E2e.read(context, address, body).first) } catch (e: Exception) { Log.e(TAG, "code", e) }
+        }
     }
 }
 

@@ -1,3 +1,5 @@
+// Turns an account's recovery words into its seed with the Mac's own CommonCrypto instead of in Dart.
+// Null anywhere but a Mac: the caller then uses AccountCrypto.seedOf. A browser gets lib/account/apple_seed_web.dart.
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';
@@ -5,6 +7,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../platform_info.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 
 typedef _Bytes = Pointer<Uint8>;
 typedef _Native = Int32 Function(Uint32, _Bytes, Size, _Bytes, Size, Uint32, Uint32, _Bytes, Size);
@@ -27,6 +30,10 @@ final _derive = _lookup();
 Uint8List? macAccountSeed(List<String> words) {
   final derive = _derive;
   if (derive == null) return null;
+  assert(() {
+    AccountCrypto.stretches++;
+    return true;
+  }());
   // CommonKeyDerivation.h
   const pbkdf2 = 2, hmacSHA512 = 5, rounds = 2048, length = 64;
   const salt = 'mnemonic';

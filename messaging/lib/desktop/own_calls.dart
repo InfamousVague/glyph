@@ -5,7 +5,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 
 import '../friends/buddies.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import '../standalone/chat_notice.dart';
 import '../standalone/chats.dart';
@@ -15,13 +15,12 @@ import 'platform.dart';
 import 'private_files.dart';
 import 'remote.dart';
 
-/// A computer paired with a phone, with friends and circles of its own (Matt, 2026-11-18: "I want desktop to be able to
-/// run standalone for internal friends and circles please fix that even if the desktop is linked").
+/// A computer paired with a phone, with friends and circles of its own.
 ///
 /// Texts are the phone's, asked across the link ([LinkCalls], [inner]). Friends by username are this computer's: the
 /// phone hands over its identity, its friends and its conversations with them once ([adopt], over the pairing's own
 /// sealed link), and from then on this computer is on the relay server's hub as a device of that identity beside the
-/// phone (relay/lib/hub.dart: a name's devices are each handed what is sent to it), so friends reach it with the phone
+/// phone (services/relay/lib/hub.dart: a name's devices are each handed what is sent to it), so friends reach it with the phone
 /// switched off. What is about an `@username` address, or a conversation kept here, is answered here, as on the phone
 /// ([UsernameOverlay]); the routes' identity and the list of friends are this computer's too.
 class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCalls {
@@ -45,8 +44,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
 
   /// A friend's notification is this computer's to say, where it has any (a Mac: lib/desktop/notices.dart), and to
   /// take away once read. Asked of the link to the phone, as an Android phone asks its own side, both were refused
-  /// ("That is done on the phone."), so a friend's message here came with nothing said (Matt, 2026-12-07: "I don't
-  /// see stuff like "new message from tintin"").
+  /// ("That is done on the phone."), so a friend's message here came with nothing said.
   @override
   Future<void> sayNotice(Map<String, Object?> notice) async => ChatNotice.onComputer?.call(notice);
 
@@ -100,7 +98,12 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     try {
       final f = File('${dir.path}/phone_account.json');
       if (account is Map && '${account['a'] ?? ''}'.isNotEmpty) {
-        f.writeAsStringSync(jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'}));
+        final said = jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'});
+        String? was;
+        try {
+          was = f.readAsStringSync();
+        } catch (_) {}
+        if (was != said) f.writeAsStringSync(said);
       } else if (account is Map && f.existsSync()) {
         // The phone answered, and is in no account now.
         f.deleteSync();
@@ -165,8 +168,11 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
   }
 
   /// Friends by username the phone has and this computer does not, or has as less far along, taken in (asked of the
-  /// phone each time the two connect): the two keep each other's lists, neither losing one the other made.
-  static String mergeBuddies(String mine, String theirs) {
+  /// phone each time the two connect): the two keep each other's lists, neither losing one the other made. Someone taken
+  /// off the list since ([gone], as Buddies.gone has it) is in neither's part of it: the computer's copy of a friend
+  /// removed on the phone made them a friend again there. And of a friend and one blocked, the later stands
+  /// (Buddy.at), a block where it can't be told: a computer that had not heard of it took the phone's block away.
+  static String mergeBuddies(String mine, String theirs, {Map<String, int> gone = const {}}) {
     List<Buddy> read(String j) {
       try {
         return [for (final b in jsonDecode(j) as List) ?Buddy.fromJson(b)];
@@ -175,29 +181,41 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
       }
     }
 
-    int rank(String state) => state == 'yes' ? 2 : 1;
-    final out = <String, Buddy>{for (final b in read(mine)) b.id: b};
+    bool went(Buddy b) => (gone[b.id] ?? -1) >= b.at;
+    bool instead(Buddy b, Buddy had) {
+      if ((b.state == 'blocked') != (had.state == 'blocked')) return b.at != had.at ? b.at > had.at : b.state == 'blocked';
+      return b.state == 'yes' && (had.state == 'asked' || had.state == 'invited');
+    }
+
+    final out = <String, Buddy>{for (final b in read(mine)) if (!went(b)) b.id: b};
     for (final b in read(theirs)) {
       final had = out[b.id];
-      if (had == null || rank(b.state) > rank(had.state)) out[b.id] = b;
+      if (!went(b) && (had == null || instead(b, had))) out[b.id] = b;
     }
     return jsonEncode([for (final b in out.values) b.toJson()]);
   }
 
-  /// The phone's list taken in ([mergeBuddies]).
-  void takeBuddies(String theirs) => _keepBuddyJson(mergeBuddies(_buddyJson, theirs));
+  /// The phone's list taken in ([mergeBuddies]). False, with nothing written and nobody told, where it brings nothing
+  /// that is not held here already.
+  bool takeBuddies(String theirs, {Map<String, int> gone = const {}}) {
+    final merged = mergeBuddies(_buddyJson, theirs, gone: gone);
+    if (merged == _buddyJson) return false;
+    _keepBuddyJson(merged);
+    return true;
+  }
 
   /// This computer's list, for the phone to take in.
   String get buddyJson => _buddyJson;
 
-  /// Takes a new list of friends: held, written to its file, and the screens told the choices changed.
-  void _keepBuddyJson(String json) {
+  /// Takes a new list of friends: held, written to its file, and the screens told the choices changed, unless [quiet]
+  /// (Sms.buddiesKeep).
+  void _keepBuddyJson(String json, {bool quiet = false}) {
     _buddyJson = json;
     keepBuddies(json);
     try {
       _buddyFile.writeAsStringSync(json);
     } catch (_) {}
-    Sms.instance.prefsChanged.add(null);
+    if (!quiet) Sms.instance.prefsChanged.add(null);
   }
 
   @override
@@ -245,7 +263,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         return restart();
       // Friends by username, kept here.
       case 'buddiesKeep':
-        _keepBuddyJson((a['json'] as String?) ?? '[]');
+        _keepBuddyJson((a['json'] as String?) ?? '[]', quiet: a['quiet'] == true);
         return null;
       case 'buddiesKept':
         return _buddyJson;

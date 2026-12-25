@@ -1,6 +1,6 @@
 part of 'account.dart';
 
-/// Starting over with new keys (docs/COMPROMISE_RECOVERY.md; stage 3, the write side): for someone who thinks a device
+/// Starting over with new keys (docs/security/compromise-recovery.md; stage 3, the write side): for someone who thinks a device
 /// of theirs was copied. New recovery words, a new identity made from them, a new password, and a move statement
 /// (lib/net/move_statement.dart) carried to the relay, to friends, to circles, with paired computers forgotten and My
 /// files copied to the new words' drive. Shipped off ([on]) until stage 4.
@@ -24,7 +24,7 @@ part of 'account.dart';
 class Recovery extends ChangeNotifier {
   Recovery(this.account, {RecoveryWorld? world, Duration? again}) : _world = world, _again = again ?? const Duration(minutes: 2);
 
-  /// The switch: the flow is offered only while it is on (stage 4: on for everyone, Matt, 2026-12-07). What [run] does
+  /// The switch: the flow is offered only while it is on (stage 4: on for everyone). What [run] does
   /// for a start already made goes on either way.
   static bool on = true;
 
@@ -207,6 +207,11 @@ class Recovery extends ChangeNotifier {
     }
     account.store.set('acct_pw_auto', '');
     account.store.set('acct_device', number);
+    // What the account's devices keep the same goes into the new account's record from here.
+    if (s['oa'] case final String was) {
+      SharedChoices.moved(account.store, was, keys.address);
+      OwnThings.moved(account.store, was, keys.address);
+    }
     account._keepHere(address: keys.address, mode: 'seed', sealed: sealed);
     await account.port.identityImport(identity.scalar, identity.public);
     s['step'] = 'switched';

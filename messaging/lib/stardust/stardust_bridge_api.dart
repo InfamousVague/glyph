@@ -1,5 +1,5 @@
-/// The relay's side of moving Stardust to the chain and back (relay/lib/stardust_bridge.dart; Matt, 2026-12-08: "merge
-/// the deposit withdraw flow work as well"): linking the built-in wallet, asking for a voucher to withdraw with, and a
+/// The relay's side of moving Stardust to the chain and back (services/relay/lib/stardust_bridge.dart): linking the built-in
+/// wallet, asking for a voucher to withdraw with, and a
 /// code to deposit with. The chain's side, claiming the voucher and sending tokens with the code, is the built-in
 /// wallet's (lib/wallet/own_wallet.dart, [OwnWallet.quoteCall]); lib/ui/wallet/stardust_move.dart joins the two.
 ///
@@ -13,7 +13,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../l10n/words.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart';
 import '../platform_info.dart';
@@ -33,7 +33,7 @@ class StardustMoveError implements Exception {
 
   static StardustMoveError of(String code) => StardustMoveError(code, wordsFor(code));
 
-  /// The words for each refusal, as the relay names them (relay/lib/stardust_bridge.dart, `words`).
+  /// The words for each refusal, as the relay names them (services/relay/lib/stardust_bridge.dart, `words`).
   static String wordsFor(String code) => switch (code) {
     'off' => 'Stardust can\'t be moved to a wallet on this relay yet.'.t,
     'chain_only' => 'Your Stardust is in your wallet already.'.t,
@@ -246,7 +246,7 @@ class StardustBridgeApi {
     return (code: NetCrypto.unhex(code.substring(2)), until: until is int ? until : 0);
   }
 
-  // --- tips and paid first messages (relay/lib/stardust_hold.dart) -----------------------------------------------------
+  // --- tips and paid first messages (services/relay/lib/stardust_hold.dart) -----------------------------------------------------
 
   /// The tips asked by their ids that were paid (`GET /stardust/tips?id=`, at most 50 at a time); a tip missing from
   /// the answer was never paid.
@@ -348,7 +348,7 @@ class StardustV2Info {
   const StardustV2Info({required this.chain, required this.token, this.bridge, this.spender, this.deep, this.hold});
   final int chain;
 
-  /// Tips and paid first messages, where the relay takes them (`hold`; relay/lib/stardust_hold.dart).
+  /// Tips and paid first messages, where the relay takes them (`hold`; services/relay/lib/stardust_hold.dart).
   final StardustHoldInfo? hold;
 
   /// Checksummed.
@@ -371,7 +371,7 @@ class StardustV2Info {
   StardustChain get onChain => stardustChainWith(token: token, bridge: bridge);
 }
 
-/// The relay's hold wallet for tips and paid first messages (GMFB-161; docs/tips_and_pay_to_dm.md), as `GET /stardust`
+/// The relay's hold wallet for tips and paid first messages (GMFB-161; docs/payments/tips-and-pay-to-dm.md), as `GET /stardust`
 /// says it under `v2.hold`: where a tip or a stranger's payment is signed to, what Uplink takes of it, and the limits.
 class StardustHoldInfo {
   const StardustHoldInfo({required this.wallet, required this.feeBps, required this.refundDays, required this.tipMin, required this.tipMax, required this.dmMin, required this.dmMax});

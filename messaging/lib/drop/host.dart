@@ -1,3 +1,5 @@
+// Connects the Drop and Share Location plugins to the account, friends and network, and keeps what has arrived.
+// What arrives is kept in memory for 15 minutes and never written down. The exchange itself is lib/drop/wire.dart.
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import '../account/account.dart';
@@ -6,7 +8,7 @@ import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../platform_info.dart';
 import '../plugins/pack/pack.dart';

@@ -6,18 +6,18 @@ library;
 
 import 'dart:async';
 
-import '../../snooze.dart' show Snoozed;
-import '../thread_aside.dart' show threadMenu;
+import '../../chat/snooze.dart' show Snoozed;
+import '../chat/thread_aside.dart' show threadMenu;
 import 'circle_settings.dart' show SpaceSettingsPage, openCircleSettingsFull;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/sms_space.dart' show smsTexterOf;
 import '../../files/files_store.dart';
+import '../../friends/buddies.dart' show Buddies;
 import '../../plugins/spotify.dart' show SpotifyPlugin;
 import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/channels.dart';
@@ -25,16 +25,16 @@ import '../../sms.dart' show Conversation, Person, Sms;
 import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/voice.dart';
 import '../../kit/settings_kit.dart' show SettingsCallout;
-import '../common.dart';
-import '../community_dashboard.dart';
-import '../watched.dart';
-import '../window_title.dart';
-import '../conversations.dart' show ConversationRow;
+import '../common/common.dart';
+import '../spaces/community_dashboard.dart';
+import '../calls/watched.dart';
+import '../shell/window_title.dart';
+import '../chat/conversations.dart' show ConversationRow;
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupFace;
-import '../files_space/files_screen.dart';
-import '../hangout_screen.dart';
-import '../shell.dart';
+import '../../files/files.dart' show FilesSpaceScreen;
+import '../calls/hangout_screen.dart';
+import '../shell/shell.dart';
 import 'arrange_spaces.dart';
 import 'blend_invite.dart' show showInviteCircle;
 import 'blend_ui.dart' show BlendMark, confirmLeaveBlend, leaveBlend;
@@ -53,7 +53,7 @@ final openCircleSpaceSeed = ValueNotifier<String?>(null);
 
 /// What a circle's space opens as: a voice space its chat with a way into its call, a texting space only its chat (no
 /// Join: HangoutScreen leaves it out for a space with no voice), and a Files space its files page. The files page is
-/// lib/ui/files_space/ (FilesSpaceScreen), its chat a press away at its top.
+/// lib/files/ui/ (FilesSpaceScreen), its chat a press away at its top.
 /// In a browser whose build has no Files spaces (Sms.filesHere), a Files space says so in its page's place
 /// ([FilesNotHere]).
 Widget circleSpacePage(VoiceChannel c, {Key? key}) => c.kind == SpaceKind.files ? (!Sms.filesHere ? FilesNotHere(key: key, channel: c) : FilesSpaceScreen(key: key, channel: c)) : HangoutScreen(key: key, channel: c);
@@ -166,7 +166,7 @@ class CircleScreen extends StatelessWidget implements UsagePage {
     final voice = Voice.instance;
     return ListenableBuilder(
       // All but what is written in the spaces and their being read, which the list in it follows by itself.
-      listenable: Listenable.merge([circles, voice.people, openCircleSpaceSeed, FilesStore.instance, _musicShown]),
+      listenable: Listenable.merge([circles, voice.people, openCircleSpaceSeed, _musicShown]),
       builder: (context, _) {
         final c = circles.bySeed(seed);
         final back = onBack ?? () => Navigator.of(context).maybePop();
@@ -174,20 +174,41 @@ class CircleScreen extends StatelessWidget implements UsagePage {
           // Left meanwhile (here, or on the phone or computer).
           return GhostPage(title: 'Circle', onBack: back, body: const Center(child: Tr('You left this circle.')));
         }
-        // The window is named for the circle while its list is open (lib/ui/window_title.dart).
-        // One for each time this is drawn: every row is drawn again with it, and until the next only the rows of the
-        // spaces something was said in (CircleView.drawnFor).
-        final drawnFor = Object();
-        CircleView view(BuildContext context) => circleView(context, c, onBack: back, drawnFor: drawnFor);
-        return WindowTitle(
-          name: c.name,
-          circle: true,
-          child: CircleList(
-            view: view(context),
-            // During the first replay the roster listener above already
-            // observes room readiness. Don't rescan every thread per packet.
-            list: circles.loadingPeople(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) => CircleSpaceList(view: view(context))),
-          ),
+        // Of the files only how many its Files spaces hold, whether that is still being read, and the circle's own
+        // picture where it came late: the store tells of every piece of a file on its way too, and of one that fails.
+        // Of the friends only the names said here.
+        final shelves = [for (final s in c.spaces) if (s.kind == SpaceKind.files) c.channelOf(s)];
+        return Watched(
+          listenable: Listenable.merge([FilesStore.instance, Buddies.instance]),
+          of: () => [
+            for (final f in shelves) ...[FilesStore.instance.loadingCount(f), FilesStore.instance.heldCount(f)],
+            CircleFulls.cameAfterAll(c),
+            for (final s in c.spaces) ...namesIn(c.channelOf(s)),
+          ],
+          builder: (context) {
+            // The window is named for the circle while its list is open (lib/ui/shell/window_title.dart).
+            // One for each time this is drawn: every row is drawn again with it, and until the next only the rows of the
+            // spaces something was said in (CircleView.drawnFor).
+            final drawnFor = Object();
+            CircleView view(BuildContext context) => circleView(context, c, onBack: back, drawnFor: drawnFor);
+            // The list in it draws the same view first, and makes one of its own once something was said.
+            final first = view(context);
+            CircleView? fresh = first;
+            return WindowTitle(
+              name: c.name,
+              circle: true,
+              child: CircleList(
+                view: first,
+                // During the first replay the roster listener above already
+                // observes room readiness. Don't rescan every thread per packet.
+                list: circles.loadingPeople(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) {
+                  final now = fresh ?? view(context);
+                  fresh = null;
+                  return CircleSpaceList(view: now);
+                }),
+              ),
+            );
+          },
         );
       },
     );
@@ -201,6 +222,15 @@ List<Object?> spokenIn(VoiceChannel channel) {
   return [voice.unreadIn(channel), voice.mentionsIn(channel), voice.lastMessage(channel), for (final th in voice.threadsIn(channel)) ...[th.root, th.count, th.lastAt]];
 }
 
+/// The names a row says of [channel]'s people that this device knows itself, not the space ([Voice.nameOf]): who is in
+/// its call, and who wrote last where the message has no name with it. A friend takes another while the row is on the
+/// screen, and someone in the call becomes known, neither of which the space tells.
+List<String> namesIn(VoiceChannel channel) {
+  final voice = Voice.instance;
+  final last = voice.loadingHistory(channel) ? null : voice.lastMessage(channel);
+  return [for (final id in voice.inChannel(channel)) voice.nameOf(id), if (last != null && last.name.isEmpty) voice.nameOf(last.from)];
+}
+
 /// What plays in the call this device is in, changing only as the song does: the music itself says where it is every
 /// few seconds, and the list is not drawn again for that.
 final _musicShown = _MusicShown();
@@ -208,6 +238,7 @@ final _musicShown = _MusicShown();
 class _MusicShown extends ChangeNotifier {
   _MusicShown() {
     SpotifyMusic.instance.addListener(_look);
+    _look();
   }
   ({String song, String? cover})? now;
   void _look() {
@@ -228,8 +259,13 @@ class _MusicShown extends ChangeNotifier {
   return song == null ? null : (song: song, cover: null);
 }
 
+/// How many times [circleView] ran (test/ui/circles/perf_audit6_circleside_test.dart).
+@visibleForTesting
+int circleViewRuns = 0;
+
 /// [c] as its list draws it, as it stands now.
 CircleView circleView(BuildContext context, Circle c, {required VoidCallback onBack, Object? drawnFor}) {
+  circleViewRuns++;
   final circles = Circles.instance;
   final voice = Voice.instance;
   final wide = AppShell.wideOf(context);
@@ -333,7 +369,7 @@ void showCircleMenu(BuildContext context, Circle c, {Offset? anchor, List<Choice
     // Every space in it read at once, its unread mark gone from the list and the rail.
     Choice('Mark as read', Lucide.checkCheck, () => circles.markRead(c)),
     ?dashboardChoice(context, TldrScope.circle(c)),
-    // In the shell's aside (Matt, 2026-11-29); where there is no shell to hold one, the drawer.
+    // In the shell's aside; where there is no shell to hold one, the drawer.
     Choice('Members', Lucide.users, () {
       final live = AppShellState.live;
       final shell = AppShell.maybeOf(context) ?? (live != null && live.mounted ? live : null);
@@ -342,9 +378,8 @@ void showCircleMenu(BuildContext context, Circle c, {Offset? anchor, List<Choice
     if (circles.can(c, CirclePerm.invite)) Choice('Invite people', Lucide.userPlus, () => showCircleInvite(context, c)),
     if (canEdit) Choice('New space', Lucide.plus, () => openCircleNewSpace(context, c)),
     if (canEdit) Choice('Arrange spaces', Lucide.listTree, () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed)), hint: 'Move, rename or delete them'),
-    // Where a circle's settings are, the dock's cog being the app's (Matt, 2026-11-18: "to manage settings in a given
-    // circle we shoould click the circle name and chevron in the top of the sidebar and replace "about this circle" with
-    // "Circle Settings""). Someone who may change nothing still sees them, read only (circle_settings.dart).
+    // Where a circle's settings are, the dock's cog being the app's. Someone who may change nothing still sees them,
+    // read only (circle_settings.dart).
     ...folders,
     if (anchor == null) Choice('Circle settings', Lucide.settings, () => openCircleSettings(context, c)),
     Choice('Leave circle', Lucide.logOut, () => confirmLeaveCircle(context, c), danger: true),
@@ -393,17 +428,15 @@ void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
     Choice('Open', spaceKindIcon(s.kind), () => openCircleSpace(context, s.channel)),
     // This space alone read, where the circle's menu reads them all (GMFB-140).
     Choice('Mark as read', Lucide.checkCheck, () => Voice.instance.markRead(s.channel)),
-    // Its own settings page (Matt, 2026-12-01: "add a small settings page available for each kind of space make it
-    // accessable via the press and hold / right click menu"): Admins only, to make a call private, is there.
+    // Its own settings page: Admins only, to make a call private, is there.
     if (canEdit && (!s.space.isBlend || host != null))
       Choice('Settings', Lucide.settings, () => push<void>(context, (_) => SpaceSettingsPage(seed: c.seed, spaceSeed: s.seed)), hint: s.kind.hasVoice ? 'Make the call private, and more' : null),
     // A space this circle has opened to blend: one more circle invited (lib/ui/circles/blend_invite.dart), by a press
     // on one of this device's other circles, to a friend, or as a link.
     if (canEdit && host != null && host.roomForMore)
       Choice('Invite a circle', Lucide.plus, () => showInviteCircle(context, circles.bySeed(c.seed) ?? c, s.seed), mark: const BlendMark(size: 18), hint: 'Into this blend'),
-    // Any space of this circle's own opened to other circles (Matt, 2026-11-29: "add to the drawerer for a circle space a
-    // "Open to blend" option"): what Open to blend in its settings does, and straight on to who to invite. No invite is
-    // made until one is sent.
+    // Any space of this circle's own opened to other circles: what Open to blend in its settings does, and straight
+    // on to who to invite. No invite is made until one is sent.
     if (canEdit && !s.space.isBlend)
       Choice('Open to blend', Lucide.plus, () async {
         final ok = await circles.blends.enable(circles.bySeed(c.seed) ?? c, s.seed);

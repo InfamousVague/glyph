@@ -1,7 +1,6 @@
-/// The app's side of the Marketplace on the relay (relay/lib/market.dart; Matt, 2026-11-20: "I would like users to be
-/// able to develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the
-/// store through a review process"): the catalog and the withdrawals anyone may read, the packages and screenshots
-/// they name, a report, and a developer's own submissions, each signed with this install's hub key.
+/// The app's side of the Marketplace on the relay (services/relay/lib/market.dart): the catalog and the withdrawals anyone may
+/// read, the packages and screenshots they name, a report, and a developer's own submissions, each signed with this
+/// install's hub key.
 ///
 /// What it reads is bounded before it is decoded, and nothing it reads is trusted for what it says a plugin is: a
 /// listing is drawn from its package once the package's SHA-256 and approval check out (market_state.dart).
@@ -67,7 +66,7 @@ typedef MarketTransport = Future<({int status, Map<String, String> headers, Uint
 const String _unreachable = 'Couldn\'t reach the Marketplace. Try again in a moment.';
 
 /// The most of each answer that is read: a catalog of 8 MiB, a revoked list of 8 MiB, a package, a screenshot, and
-/// 2 MiB of anything else. The revoked list's limits are the relay's own (relay/lib/market.dart withdrawalsMost), so it
+/// 2 MiB of anything else. The revoked list's limits are the relay's own (services/relay/lib/market.dart withdrawalsMost), so it
 /// never serves a list every app refuses whole: at 1 MiB, some 3,200 withdrawals in, it did, and none reached a device
 /// after (review, 2026-11-20).
 abstract final class MarketReads {

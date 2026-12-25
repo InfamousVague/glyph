@@ -1,12 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/video_tracks.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/calls/video_tracks.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
-/// The app's own video player (lib/ui/video_screen.dart; Matt, 2026-11-15: "id like a video player built with glacier
-/// UI right now it looks like a very old android core system player"), with a stand-in for ExoPlayer that says it has
+/// The app's own video player (lib/ui/calls/video_screen.dart), with a stand-in for ExoPlayer that says it has
 /// a 2:40 video, 1920 by 1080, at 0:42.
 class FakeVideoPlayer extends VideoPlayerPlatform {
   FakeVideoPlayer({this.audioTracks});
@@ -57,8 +56,7 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
   Future<void> selectAudioTrack(int playerId, String trackId) async => calls.add('audio $trackId');
 }
 
-/// A stand-in for whichever engine plays a video (lib/ui/video_engine.dart; Matt, 2026-11-18: "add support for playing
-/// mkv video files and mp4's within the app in a player themed by glacier UI"): a 2:40 video, 16 by 9, that does what
+/// A stand-in for whichever engine plays a video (lib/ui/calls/video_engine.dart): a 2:40 video, 16 by 9, that does what
 /// it is told at once and says so in [calls]. [fails] makes it one that can't be played.
 class FakeVideoEngine extends VideoEngine {
   FakeVideoEngine({this.fails = false, this.why = 'Failed to recognize file format.', this.still = false, this.hangs = false, this.at = const Duration(seconds: 42), this.buffered = Duration.zero, this.buffering = false, this.tracks = const VideoTracks()});
@@ -67,7 +65,7 @@ class FakeVideoEngine extends VideoEngine {
   /// What it says is wrong with one that can't be.
   final String why;
 
-  /// The sounds and subtitles it says it carries (Matt, 2026-11-18: switching audio and subtitles).
+  /// The sounds and subtitles it says it carries.
   final VideoTracks tracks;
 
   /// How far it says it has ready to play, and whether it says it is waiting for more (a streamed file).

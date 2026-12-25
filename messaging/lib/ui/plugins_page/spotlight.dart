@@ -2,13 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../market/listing_plugin.dart';
 import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import 'catalog_art.dart';
 import 'market_parts.dart';
 import 'plugin_art.dart';
@@ -26,7 +25,8 @@ class PluginSpotlight extends StatelessWidget {
     builder: (context, box) {
       final scale = _scale(context);
       final width = box.maxWidth / scale;
-      final lead = _feature(context, cards.first, compact: width < 490, stacked: width < 245);
+      // Each card its own layer, as MarketGrid has them: one that moves draws itself again, not the page.
+      final lead = RepaintBoundary(child: _feature(context, cards.first, compact: width < 490, stacked: width < 245));
       final others = [for (final (i, card) in cards.skip(1).indexed) _smallCard(context.tokens, card, order: i + 1)];
       if (others.isEmpty) return lead;
       if (width >= 860) {
@@ -41,7 +41,7 @@ class PluginSpotlight extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
-                  children: [for (final row in others) Expanded(child: row)],
+                  children: [for (final row in others) Expanded(child: RepaintBoundary(child: row))],
                 ),
               ),
             ],
@@ -158,7 +158,7 @@ class SpotlightGrid extends StatelessWidget {
       final t = context.tokens;
       final min = 253 * _scale(context);
       if (box.maxWidth < min * 2 + 12) {
-        return Column(spacing: 10, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final card in cards) _smallCard(t, card)]);
+        return Column(spacing: 10, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final card in cards) RepaintBoundary(child: _smallCard(t, card))]);
       }
       return MarketGrid(minWidth: min, gap: 12, children: [for (final card in cards) _tile(t, card)]);
     },
@@ -235,7 +235,9 @@ Widget? _source(Tokens t, PluginCard c) => c.plugin.source == PluginSource.built
         child: Builder(builder: (context) => pluginSourceLine(context, c.plugin, labels: true, ink: t.color('app-ink-2'))!),
       );
 
-Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
+Widget _action(Tokens t, PluginCard c, {bool inverse = false}) => Adding(adding: c.adding, added: c.added, color: inverse ? const Color(0xffffffff) : PluginHues.of(t, c.plugin.hue).start, child: _act(t, c, inverse: inverse));
+
+Widget _act(Tokens t, PluginCard c, {bool inverse = false}) {
   final p = c.plugin;
   if (p is StuckPackPlugin) return AppIcon(Lucide.circleAlert, size: 18, color: t.color('app-danger'));
   if (c.added && p.home == FeatureHome.connections) {
@@ -251,7 +253,7 @@ Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
         mainAxisSize: MainAxisSize.min,
         spacing: 5,
         children: [
-          AppIcon(Lucide.circleCheck, size: 15, color: ink, wash: false),
+          AddedMark(size: 15, color: ink),
           Flexible(
             child: Text(
               'Added'.t,
@@ -299,7 +301,6 @@ class _Surface extends StatelessWidget {
       onPressed: card.onOpen,
       onLongPress: card.onMenu,
       builder: (context, state) {
-        final lift = state.hovered && !state.pressed && motion != UiMotion.off;
         final ground = fill ?? t.color('app-paper-2');
         return GlacierFocusRing(
           visible: state.focused,
@@ -307,12 +308,11 @@ class _Surface extends StatelessWidget {
           child: AnimatedContainer(
             duration: motion.time(135),
             curve: Curves.easeOut,
-            transform: Matrix4.translationValues(0, lift ? -2 : 0, 0),
             padding: EdgeInsets.all(padding),
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: state.hovered || state.pressed || card.selected
-                  ? Color.alphaBlend(ink.withValues(alpha: state.pressed || card.selected ? .1 : .05), ground)
+              color: state.pressed || card.selected
+                  ? Color.alphaBlend(ink.withValues(alpha: .1), ground)
                   : ground,
               borderRadius: BorderRadius.circular(radius),
             ),
@@ -320,11 +320,7 @@ class _Surface extends StatelessWidget {
               borderRadius: BorderRadius.circular(radius),
               border: Border.all(
                 width: card.selected ? 2 : 1,
-                color: card.selected
-                    ? ink
-                    : state.hovered
-                    ? ink.withValues(alpha: .3)
-                    : t.color('app-rule'),
+                color: card.selected ? ink : t.color('app-rule'),
               ),
             ),
             child: order == null

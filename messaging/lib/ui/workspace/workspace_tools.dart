@@ -10,15 +10,15 @@ import 'workspace_collections.dart';
 import '../../l10n/words.dart';
 import '../../kit/settings_type.dart';
 import '../../kit/semantic_colors.dart';
-import '../../art/lucide.g.dart';
+import '../../art/app_icon.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/workspace_access.dart';
-import '../common.dart';
-import '../inbox_ui.dart' show InboxChatScreen;
+import '../common/common.dart';
+import '../inbox/inbox_ui.dart' show InboxChatScreen;
 import 'workspace_pages.dart' show WorkspaceButton;
 
 String _result(WorkspaceResult r) => switch (r) {

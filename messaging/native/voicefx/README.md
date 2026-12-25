@@ -1,26 +1,14 @@
-# voicefx
+[![Uplink Voice FX · View the latest CI results](https://raw.githubusercontent.com/UplinkMessenger/Uplink/project-status/voicefx.svg)](https://uplinkmessenger.com/tests/?repo=voicefx)
 
-What Uplink does to the microphone in a call before Opus (Matt, 2026-11-15: "build in like krisp noise
-supression or other fancy noise suppression tools, add a volume slider for input and output volume with
-overboosting"; RNNoise + DeepFilterNet chosen). One C library for every platform, run inside flutter_webrtc's capture
-post-processing hook, 10 ms at a time, in place, on WebRTC's own floats (the 16-bit scale):
+[![Voice FX CI](https://uplinkmessenger.com/ci-badges/voicefx.svg)](https://github.com/UplinkMessenger/voicefx/actions/workflows/test.yml?query=branch%3Amain)
 
-- **Noise**: RNNoise 0.2 (Xiph, BSD-3-Clause; `rnnoise/`, its `COPYING` kept), or DeepFilterNet where built with
-  `VOICEFX_DEEPFILTER` and given its model; else none.
-- **Gain**: 0 to 200%, a soft limiter over full scale.
+Process microphone audio before it reaches the call. The native library handles noise suppression, gain and limiting.
 
-Where it runs:
+**[Audio settings](https://uplinkmessenger.com/docs/calls/)  ·  [C headers](include/)  ·  [Integration guide](GUIDE.md)**
 
-| Platform | Hook | Built by |
-| --- | --- | --- |
-| Android | `AudioProcessingController.capturePostProcessing` (android VoiceFx.kt, JNI in app/src/main/cpp) | the app's CMake |
-| Mac | `AudioManager.capturePostProcessingAdapter` (macos/Runner/VoiceFx.swift) | this folder as a Swift package (Package.swift) |
-| Windows | `FlutterWebRTCPluginSharedInstance()->audio_processing()` (windows/runner/voice_fx.cpp) | the runner's CMake |
+Run the microphone and music tests on macOS with the Xcode command line tools.
 
-`rnnoise/src/os_support.h` is ours: RNNoise 0.2's release leaves it out though vec_neon.h includes it.
-
-Test on this computer: `native/voicefx/test/run.sh` (noise down, gain, the limiter, odd block sizes).
-
-**music_pack** (`music_pack.c`) is not of the microphone: it packs a circle's music without loss, as FLAC frames, where it
-is played from (macos/Runner/MusicLink.swift, windows/runner/spotify_sound.cpp), and lib/voice/flac.dart reads it. Test:
-`native/voicefx/test/run_pack.sh` (bit for bit, and by the Mac's own FLAC decoder).
+```sh
+sh test/run.sh
+sh test/run_pack.sh
+```

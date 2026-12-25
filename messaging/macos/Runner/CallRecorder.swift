@@ -1,3 +1,5 @@
+// Records a call on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, and the two must stay the
+// same: tool/ci/mac_media.test.mjs compares them. Only the Mac records the call's picture too (`#if os(macOS)`).
 import AVFoundation
 import Foundation
 import WebRTC
@@ -9,9 +11,8 @@ import Flutter
 #endif
 
 /// A call's voices, each to a file of its own, and the MP4 made of them, on the Mac and the iPhone (the same file in
-/// macos/Runner and ios/Runner; lib/voice/recorder.dart; Matt, 2026-11-19: "a "record call" plugin where it records the
-/// call to an MP4 with multiple named audio tracks"). As android CallRecorder.kt: 48 kHz mono 16-bit, each held to the
-/// clock, silence where a voice came late or stopped.
+/// macos/Runner and ios/Runner; lib/voice/recorder.dart). As android CallRecorder.kt: 48 kHz mono 16-bit, each held
+/// to the clock, silence where a voice came late or stopped.
 ///
 /// - This device's own voice: the block VoiceFx has just cleaned ([mic], from VoiceFx's capture hook), silence while
 ///   muted.
@@ -68,14 +69,9 @@ final class CallRecorder: NSObject {
     }
 
     private func padLocked(to: Int64) {
-      var gap = to - written
-      guard gap > 0 else { return }
-      let zeros = Data(count: CallRecorder.rate * 2)
-      while gap > 0 {
-        let n = min(gap, Int64(CallRecorder.rate))
-        handle.write(zeros.prefix(Int(n) * 2))
-        gap -= n
-      }
+      // The file is made longer, which reads as silence and is written nowhere: half an hour missed is 173 MB, and this
+      // runs on the sound's own thread, or on the main one at the stop.
+      guard to > written, (try? handle.truncate(atOffset: UInt64(to) * 2)) != nil else { return }
       written = to
     }
 
@@ -305,7 +301,7 @@ final class CallRecorder: NSObject {
         }
       }
       for i in feeds.indices where !feeds[i].done && feeds[i].input.isReadyForMoreMediaData {
-        let data = feeds[i].file.readData(ofLength: rate * 2)
+        let data = autoreleasepool { feeds[i].file.readData(ofLength: rate * 2) }
         if data.isEmpty {
           feeds[i].input.markAsFinished()
           feeds[i].done = true

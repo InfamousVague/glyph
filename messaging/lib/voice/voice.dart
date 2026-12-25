@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import '../analytics/analytics.dart';
-import '../names.dart';
+import '../friends/names.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -12,9 +12,9 @@ import 'package:uplink_voice/recording_video.dart' show RecordedMember;
 
 import '../circles/blend.dart' show BlendKeys;
 import '../circles/circle_keys.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import '../invites/link_relay.dart';
 import '../site.dart';
 import 'whisper_audio.dart';
@@ -26,10 +26,8 @@ export 'package:uplink_voice/media.dart';
 
 part 'whispers.dart';
 
-/// What a space is for (Matt, 2026-11-17: "each space should be able to act as a chat and a voice chat, or just a
-/// texting space. Additionally add full functionality for filesharing in a space when the space is designated a Files
-/// Space"). Every space has its chat room; only a [voice] one has a call, so a [text] or [files] one never shows Join
-/// and never asks the relay who is in a call room it does not have.
+/// What a space is for. Every space has its chat room; only a [voice] one has a call, so a [text] or [files] one
+/// never shows Join and never asks the relay who is in a call room it does not have.
 ///
 /// Carried as `k` wherever a space goes (its JSON, its link, the invite, the phone and computer in step), left out for
 /// [voice], so a space from before kinds is a voice one and an older build reading a newer space just sees a voice
@@ -62,11 +60,7 @@ enum SpaceKind {
   }
 }
 
-/// Voice and video channels (Matt, 2026-11-14: "I'd like to be able to jump in audio chats like discord has always
-/// open voice channels that you can jump in and out at any time and you can see who's connected and also toggle
-/// video on and off, also allow for group chat video and voice calls to hop in the voice and video channel at any time
-/// with the option to call the group. This will be our fist step towards a discord style server please make sure we
-/// stream at lossless quality").
+/// Voice and video channels.
 ///
 /// **A channel** is a room on the relay server's hub, named and opened by a seed only its members hold: a group's
 /// is made from the group's id (16 random bytes the members alone were given), one you make has a seed of its own,
@@ -77,7 +71,7 @@ enum SpaceKind {
 /// **Who is connected** is shown without joining: the hub is asked to say who is in each channel ([VoiceRoute.look]).
 /// Names come from the members themselves, sealed, as they join ([VoiceSession]).
 ///
-/// **The sound and picture** go between the phones directly (WebRTC; lib/voice/rtc.dart), each to each: the hub
+/// **The sound and picture** go between the phones directly (WebRTC; packages/uplink_voice/lib/rtc.dart), each to each: the hub
 /// carries only how to connect. Sound is Opus at its highest: 48 kHz, stereo, 510 kb/s, no discontinuous
 /// transmission ([highestOpus]); video is sent at up to 1080p and 12 Mb/s, holding resolution over frame rate.
 /// That is as close to lossless as a live call carries: Opus at 510 kb/s is beyond what people hear as different
@@ -115,11 +109,11 @@ class VoiceChannel {
 
   /// A circle's admins-only space (CircleSpace.adminsOnly): the circle owner's public key (33 bytes in hex), whose
   /// signed admin list the relay lets into its call; null for any other. Its call's [room] is then bound to that key
-  /// (relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out (Matt, 2026-12-01: "make the relay
-  /// enforce it too"). Not kept in the space's JSON: the circle's list says it.
+  /// (services/relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out. Not kept in the space's JSON: the
+  /// circle's list says it.
   final String? adminsOnlyBy;
 
-  /// Where a circle's space is open to websites (CircleSpace.webOpen; Matt, 2026-12-12): above 0 while it is, and its chat
+  /// Where a circle's space is open to websites (CircleSpace.webOpen): above 0 while it is, and its chat
   /// is sealed with the space's own [key], as a standalone space's is, so a page holding its [link] can read and write it.
   /// 0 where it was once: its link is about, so nothing is ever sealed with that key again. Null for every other space.
   /// Not kept in the space's JSON: the circle's list says it.
@@ -134,7 +128,7 @@ class VoiceChannel {
   //
   // Each is worked out once for a seed and kept ([_derived]): they were derived afresh at every asking, a hash in pure
   // Dart each time, and a list of spaces asks for `room` for every row it draws and a call for every message it
-  // sends (walking an open space spent a twentieth of its time deriving the same room: docs/performance-audit.md,
+  // sends (walking an open space spent a twentieth of its time deriving the same room: docs/reports/performance-audit.md,
   // "Calls").
   Uint8List get _seed => NetCrypto.unhex(seed);
   static final Map<String, Uint8List> _derived = {};
@@ -161,8 +155,18 @@ class VoiceChannel {
   String get chatToken => _hexOf('hangout token');
 
   /// A group's channel, from the group's id.
-  factory VoiceChannel.ofGroup(String groupId, String name) =>
-      VoiceChannel(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId'))), name: name, group: groupId);
+  factory VoiceChannel.ofGroup(String groupId, String name) => VoiceChannel(seed: _seedOf(groupId), name: name, group: groupId);
+
+  /// Hashed once for each group: the list of channels ([Voice.channels]) asks for every group's at each look at it.
+  static String _seedOf(String groupId) => _groupSeeds.putIfAbsent(groupId, () {
+        assert(++groupSeedsMade > 0);
+        return NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId')));
+      });
+  static final Map<String, String> _groupSeeds = {};
+
+  /// How many groups' seeds were hashed, for a test to count (test/circles/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int groupSeedsMade = 0;
 
   /// A new channel of this phone's.
   factory VoiceChannel.make(String name, {String owner = '', SpaceKind kind = SpaceKind.voice}) => VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: name, mine: true, owner: owner, kind: kind);
@@ -177,9 +181,8 @@ class VoiceChannel {
   /// circle are not carried.
   Map<String, Object> toJson() => {'s': seed, 'n': name, if (mine) 'm': 1, if (owner.isNotEmpty) 'o': owner, if (kind != SpaceKind.voice) 'k': kind.wire};
 
-  /// A link anyone can open in a browser to hop in, as a guest or signed up (site/join; Matt, 2026-11-14: "Make the
-  /// voice hangouts possible to share via a link so people can join to talk anonymously or sign up through the
-  /// browser similar to a zoom meeting"). The seed is in the part after the #, which a browser never sends to any
+  /// A link anyone can open in a browser to hop in, as a guest or signed up (website/public/join). The seed is
+  /// in the part after the #, which a browser never sends to any
   /// server, so the link opens the channel and the relay still can't read it. Whoever has it is in, as with a
   /// meeting link.
   ///
@@ -246,27 +249,27 @@ abstract class SessionRoute {
   void detach();
 }
 
-/// A route that knows read-only rooms (relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
+/// A route that knows read-only rooms (services/relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
 /// the circle's admin list (`ro`), and told when that list changes. The hub's route is one; a test's may be.
 abstract class ReadOnlyRoute {
   Future<List<String>> joinReadOnly(String room, String token, Map<String, Object?> ro);
   void anchor(String room, Map<String, Object?> grants);
 }
 
-/// A route whose relay hands a room's packet to one in it alone (relay/lib/hub.dart `toRoomOne`), as `takesOne` says:
+/// A route whose relay hands a room's packet to one in it alone (services/relay/lib/hub.dart `toRoomOne`), as `takesOne` says:
 /// what a newcomer is told of who is here goes to them alone, not to the whole room from everyone in it.
 abstract class OneRoute {
   bool get takesOne;
   void sendTo(String room, String to, Uint8List bytes);
 }
 
-/// A route whose relay keeps admins-only rooms (relay/lib/hub.dart: a circle's admins-only call, which only the owner
+/// A route whose relay keeps admins-only rooms (services/relay/lib/hub.dart: a circle's admins-only call, which only the owner
 /// and the admins they signed come into). Where it doesn't (a relay from before), such a call is joined as any other.
 abstract class AdminsOnlyRoute {
   bool get takesAdminsOnly;
 }
 
-/// A route with reactions as packets of their own (relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
+/// A route with reactions as packets of their own (services/relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
 /// even where only some may post (a read-only space), and nothing but a reaction is taken from one.
 abstract class ReactionRoute {
   /// Whether the relay takes them now; where not, a reaction goes as an ordinary kept packet.
@@ -414,8 +417,7 @@ class MendTimes {
 /// never offer each other at once. What is said (offers, answers, ways to connect, and each member's name, muted
 /// and video) is sealed with the channel's key and sent to the room, naming who it is for where it is for one.
 ///
-/// **Mending** (Matt, 2026-11-23: "add better reconnect logic to calls it seems like they can get hung up if one person
-/// leaves or a new person joins everyone needs to re connect"). A call used to be set up once, as each came in, and
+/// **Mending**. A call used to be set up once, as each came in, and
 /// never again: a connection that broke later, an answer that never arrived, or this device's own connection to the
 /// relay dropping for a moment (everyone else is told it went and lets go of it, and it was never offered to again)
 /// left people in the call who could not hear each other until they left and came back. Now:
@@ -462,7 +464,7 @@ class VoiceSession extends ChangeNotifier {
   /// screen's sound and the music's, which follow it (lib/voice/screen_sound.dart, lib/voice/spotify.dart).
   bool mayGoDirect(String id) => directWith?.call(id) ?? true;
 
-  /// Opus as the settings ask (lib/voice/voice_settings.dart).
+  /// Opus as the settings ask (packages/uplink_voice/lib/voice_settings.dart).
   final int kbps;
   final bool stereo;
 
@@ -697,8 +699,7 @@ class VoiceSession extends ChangeNotifier {
   /// The join each other member's last offer came from ('j'): a new one is another of their devices, or them again.
   final Map<String, Object?> _offerJoin = {};
 
-  // --- recording (Matt, 2026-11-19: "a "record call" plugin where it records the call to an MP4 with multiple named
-  // audio tracks") ---------------------------------------------------------------------------------------------------
+  // --- recording ---------------------------------------------------------------------------------------------------
   // Said in 'me', which every build reads only the fields it knows of: 'rs' this build shows recording and asks, 'r'
   // the recording this device makes, 'ry' and 'rn' the recordings this device's person let their voice be in, or not.
   // A voice is in a recording only once its own device said yes: lib/voice/recorder.dart taps nobody else.
@@ -743,7 +744,7 @@ class VoiceSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- captions (Matt, 2026-11-19: "Live captions") ------------------------------------------------------------------
+  // --- captions ------------------------------------------------------------------
   // Each device writes out its own voice, where anyone in the call wants captions ('cw' in their state), and says the
   // words in the call's room ('cap': the words, and whether the line is done). An older build ignores both.
 
@@ -794,7 +795,7 @@ class VoiceSession extends ChangeNotifier {
   }
 
   /// Answers whether this device's voice may be in the recording [id]; its picture too where the recording takes
-  /// pictures, since that is what was then asked ("voice and video", lib/ui/recording_ui.dart).
+  /// pictures, since that is what was then asked ("voice and video", lib/ui/calls/recording_ui.dart).
   void answerRecording(String id, bool yes) {
     (yes ? agreed : declined).add(id);
     (yes ? declined : agreed).remove(id);
@@ -814,6 +815,7 @@ class VoiceSession extends ChangeNotifier {
   Future<void> join({bool withVideo = false}) async {
     video = withVideo;
     _gone = false;
+    if (media case final QuietMedia m) m.quiet = _silent;
     _step(JoinStep.microphone);
     await media.start();
     // Left while the microphone was starting (Leave pressed on "Connecting…", which is on the screen from the first
@@ -922,10 +924,12 @@ class VoiceSession extends ChangeNotifier {
       await whispers._gate(MicRoute.room);
       whispers._blocked = false;
     }
-    notifyListeners();
+    // dispose starts this asynchronous cleanup too. By the time the media
+    // stops, ChangeNotifier may already have released all its listeners.
+    if (hasListeners) notifyListeners();
   }
 
-  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/keys.dart).
+  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/app/keys.dart).
   void setMuted(bool on, {bool quiet = false}) {
     if (!on && locked) return;
     if (on != muted && !quiet) Sounds.instance.play(on ? UiSound.mute : UiSound.unmute);
@@ -1174,6 +1178,12 @@ class VoiceSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether [id] sends only silence: their microphone is off, by the last they said ([QuietMedia]). Not known while
+  /// the relay is lost or a key of the call's is awaited ([_keyWanted]), when they may have unmuted unheard; nor in
+  /// another app's call ([SessionRoute]), where whoever is only deafened is said to be muted too, and a music bot that
+  /// is plays on.
+  bool _silent(String id) => !_lost && !_keyWanted && route is! SessionRoute && (members[id]?.muted ?? false);
+
   /// How the connection to [id] stands: true through, false finding its way, null none or failed. Media that can't say
   /// counts a connection there is as through.
   bool? _up(String id) {
@@ -1266,8 +1276,7 @@ class VoiceSession extends ChangeNotifier {
   /// Those whose connection this device offered through the relay alone.
   final Set<String> _relayed = {};
 
-  /// An offer to [id]: through the relay alone first where there is one (Matt, 2026-11-21: "Try to negotiate over the
-  /// relay first"), [relayOnly] said for a second try.
+  /// An offer to [id]: through the relay alone first where there is one, [relayOnly] said for a second try.
   Future<void> _offer(String id, {bool? relayOnly, bool again = false}) async {
     _offered.add(id);
     _awaiting[id] = DateTime.now();

@@ -1,6 +1,4 @@
-/// Claude in a circle (Matt, 2026-12-01: "add the ability to add claude to a Circle so users in that circle (if they
-/// have permission) can mention @claude and then ask a question and claude will reply the admin of the server should be
-/// able to set the anthropic api key").
+/// Claude in a circle.
 ///
 /// **Whose key, and whose device.** A circle's spaces are sealed end to end, so the relay can't read a question, and
 /// can't answer one. Claude answers from one device instead: the device of an owner or admin who turned it on and gave
@@ -41,11 +39,11 @@ import 'dart:typed_data' show BytesBuilder;
 import 'package:flutter/foundation.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../claude/assistant.dart';
 import '../claude/openai.dart';
 import '../me/me.dart';
-import '../net/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import '../platform_info.dart';
 import '../sms.dart';
 import '../voice/hangout.dart';
@@ -184,7 +182,7 @@ class AssistantCircle {
   CirclePerm get permission => assistant.isCodex ? CirclePerm.codex : CirclePerm.claude;
   List<ClaudeModel> get models => assistant.isCodex ? Assistant.codexModels : ClaudeCircle.models;
 
-  Map<String, Object?> _of(Circle c) => c.manifest.plugins[pluginId] ?? const {};
+  Map<String, Object?> _of(Circle c) => c.manifest.pluginOf(pluginId) ?? const {};
 
   /// Whether [c] has Claude on.
   bool on(Circle c) => c.manifest.pluginOn(pluginId) == true;
@@ -197,7 +195,7 @@ class AssistantCircle {
 
   /// The answering device itself (`hd`): an id that device made for itself and keeps alone. An account is one
   /// identity on all its devices, so [hostOf] names the account, and both of Matt's Macs took it for themselves and
-  /// answered every question (Matt, 2026-12-01: "I did that and it still didn't work"). Null where the circle names
+  /// answered every question. Null where the circle names
   /// none (set up before it was said), where any device of the answering account answers, as before.
   String? deviceOf(Circle c) {
     final d = _of(c)['hd'];
@@ -364,9 +362,6 @@ class ClaudeHost extends ChangeNotifier {
   /// The end of a key, for a row that says which one is kept without showing it.
   static String endOf(String key) => key.length <= 4 ? key : key.substring(key.length - 4);
 
-  /// Whether [key] could be an Anthropic API key.
-  static bool looksLikeKey(String key) => RegExp(r'^sk-ant-[A-Za-z0-9_\-]{16,}$').hasMatch(key.trim());
-
   Map<String, String> _headers(String key) => assistant.isCodex ? OpenAI.headers(key) : {'x-api-key': key, 'anthropic-version': version, 'content-type': 'application/json'};
 
   /// Asks Anthropic whether [key] is good; throws a [ClaudeError] where it is not.
@@ -442,6 +437,7 @@ class ClaudeHost extends ChangeNotifier {
     final c = Circles.instance.circleOf(room.channel);
     final me = Circles.instance.signer?.id;
     if (c == null || me == null || config.hostOf(c) != me) return;
+    if (!Circles.instance.agentModeOf(room.channel).allowsAgents) return;
     final at = now().millisecondsSinceEpoch;
     final claude = config.idOf(c);
     for (final m in fresh) {
@@ -472,6 +468,7 @@ class ClaudeHost extends ChangeNotifier {
     final key = await keyFor(c.seed);
     if (key == null) return;
     final circle = Circles.instance.bySeed(c.seed) ?? c;
+    if (!Circles.instance.agentModeOf(room.channel).allowsAgents) return;
     // "@Claude fix …" from the owner in the space set for it: Uplink's code changed on this computer (claude_fix.dart).
     if (await (fixer ?? ClaudeFixer.of(assistant)).take(room, circle, m, me: Circles.instance.signer?.id ?? '', say: (words) => say(room, circle, m, words))) return;
     final String words;

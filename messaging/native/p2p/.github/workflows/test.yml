@@ -3,10 +3,11 @@
 # The ML-KEM tests read test/vectors/ml_kem_768.json two folders up, where the app keeps this crate (native/p2p), so
 # the crate is checked out at native/p2p and that one folder of the app's repository beside it.
 # The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
-name: test
+name: P2P
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -32,6 +33,7 @@ jobs:
         with:
           persist-credentials: false
           repository: UplinkMessenger/Uplink
+          ref: 4e7cd1f3eba072c0070157e6fce09c2e270ea9eb
           path: app
           sparse-checkout: test/vectors
       - name: The vectors, where the tests look for them
@@ -44,3 +46,5 @@ jobs:
           rustc --version
       - name: The core's tests
         run: cargo test --release --locked
+      - name: Verify the release library builds
+        run: cargo build --locked --release

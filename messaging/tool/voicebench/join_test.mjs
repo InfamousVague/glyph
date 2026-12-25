@@ -1,4 +1,4 @@
-// The join page (site/join) end to end (Matt, 2026-11-14: "Make the voice hangouts possible to share via a link so
+// The join page (website/public/join) end to end (Matt, 2026-11-14: "Make the voice hangouts possible to share via a link so
 // people can join to talk anonymously or sign up through the browser similar to a zoom meeting").
 //
 //   PLAYWRIGHT=<path to playwright's index.mjs> node tool/voicebench/join_test.mjs
@@ -16,11 +16,11 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const site = join(here, '../../site');
+const site = join(here, '../../website/public');
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 
 const port = 18000 + Math.floor(Math.random() * 900);
-const relay = spawn('dart', ['run', 'bin/relay.dart', '--port', String(port), '--data', mkdtempSync(join(tmpdir(), 'jointest-'))], { cwd: join(here, '../../relay'), stdio: ['ignore', 'pipe', 'inherit'] });
+const relay = spawn('dart', ['run', 'bin/relay.dart', '--port', String(port), '--data', mkdtempSync(join(tmpdir(), 'jointest-'))], { cwd: join(here, '../../services/relay'), stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((done) => relay.stdout.on('data', (d) => { if (String(d).includes('listening')) done(); }));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png' };
 const server = createServer((req, res) => {

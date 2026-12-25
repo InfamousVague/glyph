@@ -1,5 +1,4 @@
-/// Recording a call (Matt, 2026-11-19: "I'd like to have a "record call" plugin where it records the call to an MP4
-/// with multiple named audio tracks"): one MP4 per recording, its first track everyone mixed (what a player plays by
+/// Recording a call: one MP4 per recording, its first track everyone mixed (what a player plays by
 /// itself), then one track per person, each named for them.
 ///
 /// **Whose voice.** A call is a mesh, so each other person's sound already comes to this device on its own; the native
@@ -14,10 +13,10 @@
 ///
 /// **On the device.** While the call runs each voice goes to a file of its own, kept in step with the others by the
 /// clock (silence where someone came late, left or dropped out), so a crash loses only the file at the end. Stopping
-/// mixes them, has the platform encode each as AAC into one MP4, and names the tracks (lib/voice/mp4_names.dart). The
+/// mixes them, has the platform encode each as AAC into one MP4, and names the tracks (packages/uplink_voice/lib/mp4_names.dart). The
 /// recording stays on the device unless everyone agreed to the announced circle destination.
 ///
-/// **With video** (GMFB-42, lib/voice/recording_video.dart), on a Mac or a Windows PC, where its maker chose so at the start: one track
+/// **With video** (GMFB-42, packages/uplink_voice/lib/recording_video.dart), on a Mac or a Windows PC, where its maker chose so at the start: one track
 /// of video after the voices, the cameras and shared screens of those who said yes to voice and video. The native half
 /// encodes it to a file of its own while the call runs (the frames can't be kept as they are, as the voices are), and
 /// the stop copies it into the MP4 beside the voices without encoding it again.
@@ -28,21 +27,22 @@ import 'dart:convert';
 import 'dart:io';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
+import '../compute/native_compute.dart' show nativeMixPcm;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:uplink_voice/recording.dart';
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../desktop/private_files.dart' show PrivateFiles;
 import 'channels.dart';
 import '../plugins/record_call.dart' show RecordCallPlugin, RecordDestination;
 import '../plugins/scribe.dart' show ScribePlugin;
-import 'mp4_merge.dart';
-import 'mp4_names.dart';
-import 'plugin_note.dart';
-import 'recording_video.dart';
+import 'package:uplink_voice/mp4_merge.dart';
+import 'package:uplink_voice/mp4_names.dart';
+import 'package:uplink_plugin_sdk/plugin_note.dart';
+import 'package:uplink_voice/recording_video.dart';
 import 'scribe.dart';
 import 'voice.dart';
 
@@ -91,7 +91,7 @@ class _Taking {
   bool video = false;
 
   /// The picture's file while it is made: video alone, put into the MP4 at the stop. An MP4 on Windows, where Media
-  /// Foundation's writer goes by the name's ending and lib/voice/mp4_merge.dart reads it.
+  /// Foundation's writer goes by the name's ending and packages/uplink_voice/lib/mp4_merge.dart reads it.
   String get videoPart => !kIsWeb && PlatformInfo.isWindows ? '$dir/video.mp4' : '$dir/video.mov';
 
   /// What the native half was last told to draw ([VideoLayout.signature]), and the telling still on its way.
@@ -122,12 +122,12 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   static const _channel = MethodChannel('ghost/recorder');
 
-  /// Whether this platform records calls: a phone, a Mac or iPhone, and Windows (windows/runner/call_recorder.cpp;
-  /// Matt, 2026-11-21: "my friend is not able to see plugins added for recording calls on his pc"); not a browser.
+  /// Whether this platform records calls: a phone, a Mac or iPhone, and Windows (windows/runner/call_recorder.cpp);
+  /// not a browser.
   static bool get supported => !kIsWeb && (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isIOS || PlatformInfo.isWindows);
 
   /// Whether this device can put the call's cameras and shared screens in a recording: a Mac (GMFB-42,
-  /// lib/voice/recording_video.dart). Everywhere else a recording is the voices, as before.
+  /// packages/uplink_voice/lib/recording_video.dart). Everywhere else a recording is the voices, as before.
   static bool get videoSupported => supported && RecordingVideo.supported;
 
   /// Whether the recording being made takes video.
@@ -213,11 +213,17 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final given = folderForTest;
     if (given != null) return given;
     if (!kIsWeb && PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files/recordings');
-    return Directory('${DeskStore.defaultDir().path}/recordings');
+    return DeskProfile.current.subdir('recordings');
   }
 
   // Keep raw media in temporary storage under an application-private directory.
-  static Directory get _scratch => Directory('${(folderForTest ?? Directory.systemTemp).path}/uplink-recording-work');
+  static Directory get _scratch {
+    final given = folderForTest;
+    if (given != null) return Directory('${given.path}/uplink-recording-work');
+    final profile = DeskProfile.current;
+    final base = profile.isolated ? profile.cacheDir : Directory.systemTemp;
+    return Directory('${base.path}/uplink-recording-work');
+  }
   static final _partsName = RegExp(r'^rec[0-9a-f]+\.parts$');
   static final _active = <String, RandomAccessFile>{};
 
@@ -401,10 +407,10 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     _follow(s);
     meter.clear();
     mix.clear();
-    // Twenty times a second: the meters move as the voices do.
+    // Twenty times a second: the meters move as the voices do without blocking the UI isolate.
     _metering = Timer.periodic(const Duration(milliseconds: 50), (_) {
       final now = _now;
-      if (now != null) meter.read(_files(now));
+      if (now != null) unawaited(meter.readAsync(_files(now)));
     });
     return null;
   }
@@ -492,7 +498,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
 
   /// Tells the native half what the recording's picture is made of now, where that has changed: who has a tile, whose
   /// camera or screen may be drawn in it (only with their yes to voice and video), and where each goes
-  /// (lib/voice/recording_video.dart). The tiles' backs and names go as a picture painted here.
+  /// (packages/uplink_voice/lib/recording_video.dart). The tiles' backs and names go as a picture painted here.
   void _picture(VoiceSession s, _Taking t) {
     final media = s.media;
     final pictures = media is PictureMedia ? media as PictureMedia : null;
@@ -543,7 +549,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     savedTo = null;
     _metering?.cancel();
     _metering = null;
-    meter.clear();
+    await meter.clearAsync();
     await _watch?.cancel();
     _watch = null;
     final s = Voice.instance.session;
@@ -580,7 +586,9 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       final mix = '${t.dir}/mix.pcm';
       // The mix as its faders, mutes and solos were moved while it recorded; each voice's own track as recorded.
       final moved = [for (final k in keys) this.mix.points(k)];
-      await runAside(() => mixPcm(paths, mix, gains: moved));
+      await runAside(() {
+        if (!nativeMixPcm(paths, mix, gains: moved)) mixPcm(paths, mix, gains: moved);
+      });
       folder().createSync(recursive: true);
       final out = '${folder().path}/${t.id}.mp4';
       final names = ['Everyone', for (final k in keys) t.names[k]!];
@@ -639,7 +647,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   static Future<bool> makeMp4(List<String> inputs, String out, List<String> names, {required String work, String? video}) async {
     var pictured = false;
     if (!kIsWeb && PlatformInfo.isWindows) {
-      // Windows makes each voice an AAC file of its own; they are put together here (lib/voice/mp4_merge.dart).
+      // Windows makes each voice an AAC file of its own; they are put together here (packages/uplink_voice/lib/mp4_merge.dart).
       final parts = <String>[];
       for (final (i, p) in inputs.indexed) {
         final part = '$work/track$i.m4a';

@@ -1,3 +1,5 @@
+// What a plugin will be able to do, shown before it is added, and again when an update asks for more.
+// Opened by lib/ui/market/market_flows.dart. Nothing is installed until this returns true.
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -5,13 +7,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/plugin.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import '../plugins_page/plugins_page.dart' show pluginsHere;
 
@@ -96,7 +97,14 @@ class MarketConsent extends StatefulWidget {
 }
 
 class _MarketConsentState extends State<MarketConsent> {
-  late final Future<Color?>? hue = widget.pack.icon == null ? null : pluginIconHue(widget.pack.icon!);
+  Future<Color?>? _iconHue() => widget.pack.icon == null ? null : pluginIconHue(widget.pack.icon!);
+  late Future<Color?>? hue = _iconHue();
+
+  @override
+  void didUpdateWidget(MarketConsent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pack.icon != widget.pack.icon) hue = _iconHue();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -129,7 +137,9 @@ class _MarketConsentState extends State<MarketConsent> {
     return FutureBuilder<Color?>(
       future: hue,
       builder: (context, snapshot) {
-        final source = snapshot.data ?? PluginHues.of(t, widget.plugin.hue).accent;
+        // A pending FutureBuilder can retain an earlier plugin's resolved icon.
+        final iconColor = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
+        final source = iconColor ?? PluginHues.of(t, widget.plugin.hue).accent;
         final hsl = HSLColor.fromColor(source);
         final accent = hsl.withLightness(t.isDark ? .81 : .35).toColor();
         final onAccent = onColour(const Color(0xffffffff), const Color(0xff101014), [accent], least: 4.5);
@@ -283,8 +293,6 @@ class _MarketConsentState extends State<MarketConsent> {
                     fg.withValues(
                       alpha: state.pressed
                           ? .16
-                          : state.hovered
-                          ? .08
                           : 0,
                     ),
                     primary ? accent : Color.alphaBlend(ink.withValues(alpha: .06), surface),
@@ -378,7 +386,7 @@ class _Rings extends CustomPainter {
     final radius = size.width * .65;
     canvas.save();
     canvas.scale(1, .46);
-    canvas.drawRect(
+    canvas.pourRect(
       Rect.fromLTWH(0, 0, size.width, size.height / .46),
       Paint()..shader = ui.Gradient.radial(Offset(size.width / 2, 56), radius, [color.withValues(alpha: .34), color.withValues(alpha: 0)]),
     );

@@ -3,25 +3,27 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import '../inbox/curl_sync.dart';
+import '../inbox/sign_in_page.dart';
+import '../inbox/synced_sign_in.dart';
+import '../ui/inbox/sign_in_page.dart';
+import '../ui/inbox/sign_in_window.dart';
 import 'google_signin.dart';
 import '../kit/semantic_colors.dart';
 
-/// Setting up Google Messages, start to end, in one place (Matt, 2026-11-15: "Please make setting up google messages a
-/// onboarding flow that is all in one place. It should also needs to if possible prompt to open the link incognito"):
+/// Setting up Google Messages, start to end, in one place:
 /// sign in to Google in a private window, copy that request, paste it here, tap the emoji Google Messages shows on the
-/// phone. The same on a computer (lib/desktop/ui/desk_settings.dart) and on the phone (lib/ui/gm_web_screen.dart),
-/// whose helpers pair the same way (sidecar/gmessages `pair_google`).
+/// phone. The same on a computer (lib/desktop/ui/desk_settings.dart) and on the phone (lib/ui/inbox/gm_web_screen.dart),
+/// whose helpers pair the same way (native/bridges/gmessages `pair_google`).
 class GoogleSignInFlow extends StatefulWidget {
   const GoogleSignInFlow({super.key, required this.onPair, this.onOpenPrivate, this.emoji, this.problem, this.onPhone = false, this.synced});
 
   /// The Google sign-in the browser extension synced to this account (GMFB-10, @kevin: "Getting rcs is annoying due to
   /// the workaround we are using so maybe making a chrome extension to automate is a better solution"): it does steps
   /// 1 to 3 in a private window of its own. Read from CurlSync where not given (a test gives its own).
-  final Future<({Map<String, String> cookies, int at})?> Function()? synced;
+  final Future<SyncedSignIn?> Function()? synced;
 
   /// Hands the cookies to the helper; an error's words, or null once it is asked.
   final Future<String?> Function(Map<String, String> cookies) onPair;
@@ -55,32 +57,55 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   bool _opened = false;
 
   /// The extension's synced Google sign-in, once read; null where there is none.
-  ({Map<String, String> cookies, int at})? _synced;
+  SyncedSignIn? _synced;
 
   @override
   void initState() {
     super.initState();
-    (widget.synced ?? () => CurlSync.instance.entryOf('gmessages'))().then((e) {
-      final usable = e != null && googleCookiesMissing(e.cookies).isEmpty;
-      if (mounted && usable) setState(() => _synced = e);
-    });
+    _loadSynced();
   }
 
-  /// Pairs with the Google cookies the account's other devices synced, in place of signing in here.
-  Future<void> _pairSynced() async {
-    final e = _synced;
-    if (e == null) return;
-    setState(() {
-      _error = null;
-      _asking = true;
-    });
-    final why = await widget.onPair(e.cookies);
-    if (mounted) {
-      setState(() {
-        _asking = false;
-        _error = why == null ? null : '$why The sign-in may have ended: set up Google Messages again in the extension, or do the steps below.';
-      });
+  Future<void> _loadSynced() async {
+    try {
+      final entry = await (widget.synced ?? () => CurlSync.instance.entryOf('gmessages'))();
+      if (mounted && entry != null && googleCookiesMissing(entry.cookies).isEmpty) {
+        setState(() => _synced = entry);
+      }
+    } catch (_) {
+      // The manual steps remain available when the optional sync store is offline.
     }
+  }
+
+  /// Google's own page in the app's sign-in window, where the app can show one: it does steps 1 to 3. Nothing is copied, and
+  /// no browser ties the sign-in to itself, as Chrome does.
+  Future<void> _here() async {
+    PageSignIn? got;
+    await SignInWindow.open(
+      context,
+      Builder(
+        builder: (context) => SignInWindow(
+          mark: const AppIcon(Lucide.messageSquare, size: 22),
+          title: 'Sign in to Google',
+          page: SignInPageView(
+            name: 'Google',
+            page: googlePage,
+            needed: googleCookiesNeeded,
+            taken: googleCookieNames.toSet(),
+            onSignedIn: (page) {
+              got = page;
+              SignInWindow.leave(context);
+            },
+            onOtherWay: () => SignInWindow.leave(context),
+          ),
+        ),
+      ),
+    );
+    if (got case final page? when mounted) await _submit(page.cookies);
+  }
+
+  Future<void> _pairSynced() async {
+    final entry = _synced;
+    if (entry != null) await _submit(entry.cookies, synced: true);
   }
 
   @override
@@ -91,6 +116,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
 
   /// Reads the cookies out of what was pasted and hands them to the helper; says which are missing where some are.
   Future<void> _pair() async {
+    if (_asking) return;
     final cookies = googleCookiesIn(_pasted.text);
     final missing = googleCookiesMissing(cookies);
     if (missing.isNotEmpty) {
@@ -99,27 +125,55 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           : 'It\'s missing ${missing.join(', ')}. Make sure you copied the "config" request, signed in, and pasted all of it.');
       return;
     }
+    await _submit(cookies);
+  }
+
+  Future<void> _submit(Map<String, String> cookies, {bool synced = false}) async {
+    if (_asking) return;
     setState(() {
       _error = null;
       _asking = true;
     });
-    final why = await widget.onPair(cookies);
-    if (mounted) {
-      setState(() {
-        _asking = false;
-        _error = why;
-      });
+    String? error;
+    try {
+      final why = await widget.onPair(cookies);
+      error = synced && why != null
+          ? '$why The sign-in may have ended: set up Google Messages again in the extension, or do the steps below.'
+          : why;
+    } catch (_) {
+      error = "Couldn't start pairing. Try again.";
     }
+    if (!mounted) return;
+    setState(() {
+      _asking = false;
+      _error = error;
+    });
   }
 
-  /// Opens the sign-in page in a private window; where no browser could be, its link is put on the clipboard.
-  Future<void> _open() async {
-    final ok = await widget.onOpenPrivate!.call();
+  Future<void> _copyLink(String success) async {
+    try {
+      await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
+    } catch (_) {
+      if (mounted) toast(context, "Couldn't copy the link. Try again.", tone: GlacierToastTone.danger);
+      return;
+    }
     if (!mounted) return;
     setState(() => _opened = true);
-    if (!ok) {
-      await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
-      if (mounted) toast(context, 'No browser could be opened privately: the link is copied. Open a private window and paste it.');
+    toast(context, success);
+  }
+
+  Future<void> _open() async {
+    var opened = false;
+    try {
+      opened = await widget.onOpenPrivate!();
+    } catch (_) {
+      // The system may refuse to launch a private browser window.
+    }
+    if (!mounted) return;
+    if (opened) {
+      setState(() => _opened = true);
+    } else {
+      await _copyLink('No browser could be opened privately: the link is copied. Open a private window and paste it.');
     }
   }
 
@@ -161,7 +215,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
             decoration: BoxDecoration(
-              color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+              color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: filled ? null : Border.all(color: t.color('app-ink-3')),
             ),
@@ -189,6 +243,23 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
     final pasting = _opened || _pasted.text.isNotEmpty;
     final synced = _synced;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (SignInPage.here && !widget.onPhone)
+        Container(
+          key: const ValueKey('gm-page'),
+          margin: EdgeInsets.only(bottom: t.space(3)),
+          padding: EdgeInsets.all(t.space(4)),
+          decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-ink'), width: 1.5)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Sign in to Google here', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+            SizedBox(height: t.space(1)),
+            text('Google\'s own page opens in Uplink. Sign in with the Google account Google Messages on your phone uses, then tap the emoji on your phone.'),
+            button(_asking ? 'Asking Google…' : 'Sign in to Google', _asking ? null : _here, filled: true),
+            if (_error ?? widget.problem case final why?)
+              Padding(padding: EdgeInsets.only(top: t.space(3)), child: Text(why, style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4))),
+            SizedBox(height: t.space(2)),
+            text('Or sign in with a browser, as below.', small: true),
+          ]),
+        ),
       // The browser extension's sign-in, where it has synced one (GMFB-10); else where to get it.
       Container(
         key: const ValueKey('gm-synced'),
@@ -215,23 +286,11 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
         text('Google only lets this be done in a computer\'s browser (it needs the browser\'s developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (email or a note to yourself) and paste it in step 3. Or simpler: pair Uplink on your computer instead (Settings › Google Messages there).'),
       card(1, 'Sign in to Google in a private window', [
         text('Open this link in a private (incognito) window and sign in with the Google account Google Messages on your phone uses. A private window keeps the browser from changing the sign-in afterwards. Don\'t go anywhere else in that window.'),
-        if (widget.onOpenPrivate != null) ...[
-          Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
-            button('Open in a private window', _open, filled: !pasting),
-            button('Copy the link', () async {
-              await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
-              if (context.mounted) toast(context, 'Copied. Paste it in a private window.');
-              setState(() => _opened = true);
-            }),
-          ]),
-        ] else
-          Wrap(spacing: t.space(2), children: [
-            button('Copy the link', () async {
-              await Clipboard.setData(const ClipboardData(text: googleSignInUrl));
-              if (context.mounted) toast(context, 'Copied');
-              setState(() => _opened = true);
-            }, filled: !pasting),
-          ]),
+        Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
+          if (widget.onOpenPrivate != null) button('Open in a private window', _open, filled: !pasting),
+          button('Copy the link', () => _copyLink(widget.onOpenPrivate == null ? 'Copied' : 'Copied. Paste it in a private window.'),
+              filled: widget.onOpenPrivate == null && !pasting),
+        ]),
         SizedBox(height: t.space(2)),
         text('Firefox works best (Ctrl+Shift+P, ⇧⌘P on a Mac). Chrome and Edge: Ctrl+Shift+N (⇧⌘N). Safari: File › New Private Window. If Google refuses a sign-in from Chrome, use Firefox: Chrome can lock a sign-in to itself.', small: true),
       ], current: !pasting),

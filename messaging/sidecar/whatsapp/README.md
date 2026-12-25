@@ -1,24 +1,7 @@
-# Uplink's WhatsApp helper
+# The WhatsApp helper's source has moved
 
-A small program Uplink runs beside itself (on the phone and on a computer) to reach the person's WhatsApp
-account as a linked device, as WhatsApp Web does: linked once by a QR code (or an eight-letter code) in WhatsApp's
-Linked devices, then recent history, messages, pictures and files, replies, reactions, deletes, read receipts, contacts,
-groups and blocking.
+It is now in [UplinkMessenger/bridges, folder whatsapp](https://github.com/UplinkMessenger/bridges/tree/main/whatsapp), with its build instructions, its pinned dependencies and its licence, [GNU AGPL version 3 only](https://github.com/UplinkMessenger/bridges/blob/main/whatsapp/LICENSE).
 
-**WhatsApp does not support this.** WhatsApp has no API for other apps and does not allow them; it may suspend or ban
-accounts it finds using unofficial apps. Uplink says so, and asks the person to agree, before linking.
+Copies of the helper that people already have give this address for their source, so this page stays here for them.
 
-The WhatsApp helper is distributed under [GNU AGPL version 3 only](LICENSE). Its [source](https://github.com/UplinkMessenger/Uplink/tree/main/sidecar/whatsapp)
-includes the build instructions and pinned dependencies. It uses [whatsmeow](https://github.com/tulir/whatsmeow)
-by Tulir Asokan and contributors (MPL-2.0), which uses [go.mau.fi/libsignal](https://go.mau.fi/libsignal) (GPLv3).
-It stores keys in SQLite through [mattn/go-sqlite3](https://github.com/mattn/go-sqlite3) (MIT, cgo).
-
-Uplink itself is a separate program: it starts this one (`whatsapp-sidecar --dir <folder>`) and talks to it
-over its standard input and output, one JSON object a line (PROTOCOL.md). The folder holds the SQLite store
-(`whatsapp.db`, the device's keys, readable by the person alone), `whatsapp.log` and cached avatars.
-
-Build (Go 1.26 or later, cgo): `tool/build-whatsappsidecar.sh mac` or `android` (the NDK's clang), or here
-
-    CGO_ENABLED=1 go build -trimpath -ldflags=-s -o whatsapp-sidecar .
-
-Test: `go test .`
+**The source of the copy you have:** the second address in the `SOURCE.txt` that comes with a downloaded helper is its exact revision. The last version from before the move is also [in this repository's history](https://github.com/UplinkMessenger/Uplink/tree/cd67f90c5de60d99270f807d1d58c2f41606b9ac/sidecar/whatsapp).

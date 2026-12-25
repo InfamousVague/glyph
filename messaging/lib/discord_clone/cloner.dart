@@ -1,7 +1,6 @@
-/// The Discord cloner's run (Matt, 2026-12-13: "add a 'discord cloner' plugin as well that allows us to quickly clone
-/// a discord into uplink and port over all messages within a selected time range, setup the same roles and
-/// permissions etc"): a server the person is in, read through the Discord helper (sidecar/discord, clone.go), made a
-/// circle they own (mapping.dart), and its messages in the range chosen kept as the circle's archive (archive.dart).
+/// The Discord cloner's run: a server the person is in, read through the Discord helper (native/bridges/discord, clone.go),
+/// made a circle they own (mapping.dart), and its messages in the range chosen kept as the circle's archive
+/// (archive.dart).
 ///
 /// One channel at a time, a page of a hundred messages at a time, oldest of the range last: each channel says how far
 /// it has got, and that Discord asked it to wait where it did. One channel failing is said and the next goes on;
@@ -17,7 +16,7 @@ import 'package:flutter/foundation.dart';
 import '../circles/circle.dart';
 import '../files/file_kinds.dart' show FileKind;
 import '../files/files_model.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'archive.dart';
 import 'mapping.dart';
 
@@ -73,8 +72,11 @@ class CloneRange {
 
   /// From the start of [first]'s day to the end of [last]'s, on this device's clock.
   static CloneRange between(DateTime first, DateTime last) {
-    final a = DateTime(first.year, first.month, first.day), b = DateTime(last.year, last.month, last.day).add(const Duration(days: 1));
-    return a.isBefore(b) ? CloneRange(a.millisecondsSinceEpoch, b.millisecondsSinceEpoch) : CloneRange(b.millisecondsSinceEpoch - const Duration(days: 1).inMilliseconds, a.millisecondsSinceEpoch + const Duration(days: 1).inMilliseconds);
+    final a = DateTime(first.year, first.month, first.day), b = DateTime(last.year, last.month, last.day);
+    final (start, end) = a.isAfter(b) ? (b, a) : (a, b);
+    // Midnight to midnight can be 23 or 25 hours when the clocks change.
+    final until = DateTime(end.year, end.month, end.day + 1);
+    return CloneRange(start.millisecondsSinceEpoch, until.millisecondsSinceEpoch);
   }
 
   bool holds(int at) => (from == null || at >= from!) && (to == null || at < to!);
@@ -118,7 +120,7 @@ class ChannelProgress {
   String? error;
 }
 
-/// The relay keeps at most 10,000 files a store (relay/lib/files.dart maxBlobs): files stop coming before that, so
+/// The relay keeps at most 10,000 files a store (services/relay/lib/files.dart maxBlobs): files stop coming before that, so
 /// the chunks and the index still have room.
 const archiveFilesMost = 9000;
 

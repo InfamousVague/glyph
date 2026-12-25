@@ -1,4 +1,4 @@
-/// Pictures and files to a friend (Matt, 2026-11-25: "also allow sending pictures and attachements to ghost users").
+/// Pictures and files to a friend.
 /// Words to a friend go sealed by the app's routes (lib/friends/friends.dart), a packet of about 60 KB at most, so a
 /// file cannot ride in one. It goes as a file in a space's chat does (FilesStore.uploadForChat): sealed on this device
 /// under a key of its own, kept on the relay, and what is sent to the friend is a card, as souls are sent
@@ -9,16 +9,18 @@
 /// Where the files are kept: one space of files an account, "sent to friends", its seed made from the key the
 /// account's devices share (as its drive's is, lib/files/drive.dart), so each of them finds the same one. The card
 /// carries that seed, since the relay gives a file only to whoever has its space's token and the file's own id. The
-/// relay lists a space's files to no one (a chat's files are in no list: relay/lib/files.dart), so a friend sent one
+/// relay lists a space's files to no one (a chat's files are in no list: services/relay/lib/files.dart), so a friend sent one
 /// file learns nothing of the others; with the seed they could put files of their own into the space, against its
 /// room. Each file is sealed under its own key, which only its own card carries.
 library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../voice/voice.dart';
 
 class FileCard {
@@ -60,12 +62,20 @@ class FileCard {
 
   static final _seed = RegExp(r'^[0-9a-f]{64}$');
 
+  /// How many cards were read from their words, for a test to count (test/friends/perf_audit6_dm2_test.dart).
+  @visibleForTesting
+  static int reads = 0;
+
   /// The card [body] is, sent by [by] at [at]; null for any other words.
   static FileCard? of(String body, {String by = '', int? at}) {
     final text = body.trim();
     if (!text.startsWith('📎 ')) return null;
     final cut = text.indexOf('\n$_mark');
     if (cut < 0 || text.indexOf('\n') != cut) return null;
+    assert(() {
+      reads++;
+      return true;
+    }());
     final Object? j;
     try {
       j = jsonDecode(text.substring(cut + 1 + _mark.length));

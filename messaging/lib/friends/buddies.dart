@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../desk_stamp.dart';
+import '../desktop/desk_stamp.dart';
 import '../games/game_activity.dart';
 import '../invites/pending_invites.dart';
 import '../me/me.dart';
@@ -11,8 +12,8 @@ import '../me/cosmetics.dart';
 import '../me/lookup_budget.dart';
 import '../me/own_links.dart';
 import '../me/pictures.dart';
-import '../net/carrier.dart';
-import '../net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/home_record.dart';
 import '../net/move_statement.dart';
 import '../net/moves.dart';
@@ -20,10 +21,10 @@ import '../net/homes.dart';
 import '../net/name_watch.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import '../stardust/stardust_bridge_api.dart' show StardustBridgeApi;
 import 'friend_devices.dart';
 import 'vouches.dart';
@@ -32,8 +33,7 @@ import '../analytics/analytics.dart';
 
 part 'introductions.dart';
 
-/// Someone added by their username on Uplink, with no phone number between the two (Matt, 2026-11-14:
-/// "create a profile and username under "me" to register a username and add friends on the platform").
+/// Someone added by their username on Uplink, with no phone number between the two.
 @immutable
 class Buddy {
   const Buddy({required this.username, required this.id, required this.key, this.name = '', this.bio = '', this.state = 'yes', this.at = 0, this.picture = '', this.status = '', this.links = const {}, this.cosmetics = Cosmetics.none, this.home, this.check = '', this.banner = '', this.own = const [], this.was = const [], this.wallet, this.pay = ''});
@@ -94,7 +94,7 @@ class Buddy {
   /// The links they typed for their profile (lib/me/own_links.dart), as they last said: theirs by their word alone.
   final List<OwnLink> own;
 
-  /// The ids they had before they started over with new keys (lib/net/moves.dart; docs/COMPROMISE_RECOVERY.md,
+  /// The ids they had before they started over with new keys (lib/net/moves.dart; docs/security/compromise-recovery.md,
   /// section 5), the oldest first: packets and circle members under them fold into this person, and nothing is sealed
   /// to them.
   final List<String> was;
@@ -139,6 +139,9 @@ class Buddy {
       pay: pay ?? this.pay);
 
   Map<String, Object> toJson() => {'u': username, 'i': id, 'k': key, 'n': name, 'b': bio, 's': state, 'a': at, if (picture.isNotEmpty) 'p': picture, if (status.isNotEmpty) 'st': status, if (links.isNotEmpty) 'l': links, if (!cosmetics.isEmpty) 'cx': cosmetics.toJson(), 'h': ?home, if (check.isNotEmpty) 'ck': check, if (banner.isNotEmpty) 'bp': banner, if (own.isNotEmpty) 'ol': [for (final l in own) l.toJson()], if (was.isNotEmpty) 'w': was, if (wallet != null) 'sw': wallet!.toJson(), if (pay.isNotEmpty) 'py': pay};
+
+  /// [toJson] without when it was heard ([at]): the same for two that say the same.
+  Map<String, Object> toJsonUndated() => toJson()..remove('a');
 
   /// Links as sent or kept: network to handle, short strings only; null where none were said.
   static Map<String, String>? _linksOf(Object? l) {
@@ -209,7 +212,7 @@ abstract class BuddiesMine {
   bool get handingOver;
 }
 
-/// What a [BuddiesPort] adds where relays talk to each other (docs/OPEN_NETWORK.md, section 4): this account's home
+/// What a [BuddiesPort] adds where relays talk to each other (docs/network/open-network.md, section 4): this account's home
 /// record and the giving of friends' records to the relay ([Homes]), and whether what was sent someone crossed to their
 /// relay. A port without it knows one relay only, as every port did before: nobody on another relay can be added
 /// through it, and nothing else changes.
@@ -233,6 +236,16 @@ abstract class BuddiesAcross {
   void remember(String key, String value);
 }
 
+/// What a [BuddiesPort] adds where the relay says what it did with what it was given: whether it keeps the last thing
+/// sent to someone for when they are next there, whether it says that they are there now, and which relay that is, with
+/// when it last started (ms since 1970; 0 where it didn't say), as what it keeps may go with a restart. A port without it
+/// has every unanswered request sent again each [Buddies.askEvery], as every port did before.
+abstract class BuddiesHeld {
+  bool heldFor(String id);
+  bool hereNow(String id);
+  ({String relay, int since}) get holder;
+}
+
 /// Friends by username. Becoming friends is said over the routes as envelopes of kind `buddy`:
 ///
 /// - **ask**, in the clear, as a greeting (`hello` with `buddy: ask`), carrying the asker's username, name, line and
@@ -245,8 +258,8 @@ abstract class BuddiesAcross {
 /// The list is kept on the phone (`buddies`), and the phone works out the key each pair seals with from it, so the
 /// routes reach them as they reach anyone encryption is on with.
 ///
-/// **Friends on another relay** (docs/OPEN_NETWORK.md, section 4; Matt, 2026-11-22: "I'd like the relays to be able to
-/// talk to each other"). `maya@relay.example` is asked of that relay ([Homes.whois]) and kept with her home record,
+/// **Friends on another relay** (docs/network/open-network.md, section 4). `maya@relay.example` is asked of that relay
+/// ([Homes.whois]) and kept with her home record,
 /// which this app's relay is given so it can pass packets on to hers; nothing else about sending changes. The ask
 /// carries the asker's own record (`h`), so the answer can find its way back, and friends tell each other their
 /// record with a sealed envelope of kind `home` (`{"rec": …}`): when two become friends, and whenever it changes (the
@@ -292,19 +305,25 @@ class Buddies extends ChangeNotifier {
   final LookupBudget _lookups;
   final List<StreamSubscription<Object?>> _subs = [];
 
-  /// Everyone a request has passed between, whatever its state.
+  /// Everyone a request has passed between, whatever its state. Always replaced by a new list, never changed in place:
+  /// [byId] and [standingFor] keep what they worked out for as long as it is the same list.
   List<Buddy> all = [];
-  bool _started = false;
+  bool _started = false, _disposed = false;
 
   /// Whether the list has been read in ([start]).
   bool get started => _started;
 
+  /// Whether the list is this device's own and has been read: not on a computer that asks its phone, nor while the
+  /// reading waits.
+  bool get keptHere => _read && !_remote;
+  bool _read = false;
+
   /// Those who said yes, or were said yes to.
   List<Buddy> get friends => [for (final b in all) if (b.state == 'yes') b];
 
-  /// [friends] as a list shows them: one each, by username (Matt, 2026-11-19: "my friends are duplicated I have two
-  /// copies of all my friends on the app"). The same person can be here twice, under two ids (an install of theirs
-  /// that came again with a new key, or a list put together from a phone's and a computer's); the newest stands for
+  /// [friends] as a list shows them: one each, by username. The same person can be here twice, under two ids (an
+  /// install of theirs that came again with a new key, or a list put together from a phone's and a computer's); the
+  /// newest stands for
   /// them. [friends] keeps every id, for what is sent to each.
   List<Buddy> get shownFriends => onePerUsername(friends);
 
@@ -312,8 +331,16 @@ class Buddies extends ChangeNotifier {
   /// relays yet, so a friend on another relay is not offered for one (found in the review, 2026-11-23).
   List<Buddy> get roomFriends => [for (final b in shownFriends) if (!beyond(b)) b];
 
+  /// How many times a list was gone through whole for one of each username ([onePerUsername]), and how many times
+  /// [all] was gone through for its ids ([byId]): counted for test/friends/perf_audit6_presence_test.dart.
+  @visibleForTesting
+  static int debugPasses = 0;
+  @visibleForTesting
+  static int debugIdScans = 0;
+
   /// [list] with one [Buddy] for each username (letters' case aside), the latest ([Buddy.at]) of each, in [list]'s order.
   static List<Buddy> onePerUsername(List<Buddy> list) {
+    debugPasses++;
     final best = <String, Buddy>{};
     for (final b in list) {
       final k = b.username.toLowerCase();
@@ -331,9 +358,8 @@ class Buddies extends ChangeNotifier {
   List<Buddy> get requests => [for (final b in all) if (b.state == 'invited') b];
   List<Buddy> get asked => [for (final b in all) if (b.state == 'asked') b];
 
-  /// How many friend requests wait for this person's answer: the number the Contacts ring and the dock icon wear
-  /// (Matt, 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts /
-  /// friends page button"). Only those asked of this person ([requests]), never those this person sent ([asked]); one
+  /// How many friend requests wait for this person's answer: the number the Contacts ring and the dock icon wear.
+  /// Only those asked of this person ([requests]), never those this person sent ([asked]); one
   /// accepted, declined, withdrawn by its sender or blocked is no longer counted.
   int get waiting => requests.length + introductions.waiting;
 
@@ -376,9 +402,11 @@ class Buddies extends ChangeNotifier {
     if (had?.state == 'yes' || had?.state == 'asked') await _port.send(id, Envelope(kind: 'buddy', body: {'s': 'end'}));
     if (had?.state == 'invited') await _port.send(id, Envelope(kind: 'buddy', body: {'s': 'no'}));
     GameActivities.instance.heard(id, null);
+    // After whatever else was said of them, on whichever device's clock: the newer word stands on all of them.
+    final at = math.max(_after(id), (had?.at ?? 0) + 1);
     final b = had == null
-        ? Buddy(username: tidyHandle(username), id: id, key: key, state: 'blocked', at: DateTime.now().millisecondsSinceEpoch)
-        : Buddy(username: had.username, id: id, key: had.key, name: had.name, state: 'blocked', at: DateTime.now().millisecondsSinceEpoch, picture: had.picture);
+        ? Buddy(username: tidyHandle(username), id: id, key: key, state: 'blocked', at: at)
+        : Buddy(username: had.username, id: id, key: had.key, name: had.name, state: 'blocked', at: at, picture: had.picture);
     all = [for (final o in all) if (o.id != id) o, b];
     _homes?.forget(id);
     _dropVouches(id);
@@ -392,11 +420,108 @@ class Buddies extends ChangeNotifier {
       await _ask({'op': 'unblock', 'id': b.id});
       return;
     }
+    _markGone(b.id);
     all = [for (final o in all) if (o.id != b.id) o];
     await _save();
   }
 
-  // --- starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 5; stage 1, the read side) ----------------
+  // --- who was taken off the list, on every device of the account
+  //
+  // Each device of the account keeps a list of its own, and they are put together in three places: the account's kept
+  // copy ([takeFromAccount], lib/account/account.dart), a phone's and its computer's (DeskOwnCalls.mergeBuddies), and the
+  // account's record (lib/account/shared_parts.dart). A friend removed on one was still a friend on the others, and came
+  // back from them within the half hour; one blocked was made a friend again. So when each was taken off is kept too, and
+  // the newer of the two words on someone stands: [Buddy.at], when they asked or were asked or were blocked, against
+  // when they went.
+
+  static const goneKey = 'buddies_gone';
+  static const _goneMost = 400;
+  String _goneHere = '{}';
+
+  /// When each person taken off the list went (ms since 1970), by id.
+  Map<String, int> get gone {
+    final kept = _across?.recall(goneKey) ?? _goneHere;
+    // Asked of every friend in turn ([outdated]), and read once.
+    if (kept != _goneRead.kept) _goneRead = (kept: kept, gone: Map.unmodifiable(readGone(kept)));
+    return _goneRead.gone;
+  }
+
+  ({String kept, Map<String, int> gone}) _goneRead = (kept: '', gone: const {});
+
+  static Map<String, int> readGone(Object? json) {
+    try {
+      final j = json is String ? jsonDecode(json) : json;
+      return {for (final e in (j as Map).entries) if (e.key is String && e.value is int) e.key as String: e.value as int};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Now, for what begins with [id]: later than when they last went from the list, whichever device's clock said that.
+  int _after(String id) => math.max(DateTime.now().millisecondsSinceEpoch, (gone[id] ?? 0) + 1);
+
+  /// Notes that [id] went from the list, now or [at], and never before what is held of them began.
+  void _markGone(String id, {int? at}) {
+    final when = at ?? math.max(DateTime.now().millisecondsSinceEpoch, (byId(id)?.at ?? 0) + 1);
+    final now = {...gone};
+    if ((now.remove(id) ?? 0) > when) return;
+    now[id] = when;
+    if (now.length > _goneMost) {
+      final old = now.keys.toList()..sort((a, b) => now[a]!.compareTo(now[b]!));
+      old.take(now.length - _goneMost).forEach(now.remove);
+    }
+    final said = jsonEncode(now);
+    _goneHere = said;
+    _across?.remember(goneKey, said);
+  }
+
+  /// Whether [b], as another copy of the list has them, is someone taken off it since; or a key someone here moved on
+  /// from ([foldMoves]), which whoever copied it holds too.
+  bool outdated(Buddy b) => (gone[b.id] ?? -1) >= b.at || _moves.retired(b.id) || all.any((o) => o.was.contains(b.id));
+
+  /// Takes in what another device of the account did: [taken] off the list and when, and those it has ([held]: friends
+  /// and the blocked, no more than their id, key and username known of someone new here). Nothing is said to any of them:
+  /// the device it was done on said it. How many changed here.
+  Future<int> takeStandings({Map<String, int> taken = const {}, List<Buddy> held = const []}) async {
+    if (_remote) return 0;
+    var changed = 0, friends = 0;
+    void drop(String id) {
+      GameActivities.instance.heard(id, null);
+      _homes?.forget(id);
+      _dropVouches(id);
+      _unreached.remove(id);
+    }
+
+    for (final e in taken.entries) {
+      final had = byId(e.key);
+      if (had != null && had.at > e.value) continue;
+      if ((gone[e.key] ?? -1) < e.value) _markGone(e.key, at: e.value);
+      if (had == null) continue;
+      all = [for (final o in all) if (o.id != e.key) o];
+      drop(e.key);
+      changed++;
+    }
+    for (final b in held) {
+      if (outdated(b)) continue;
+      final had = byId(b.id);
+      if (b.state == 'blocked') {
+        if (had != null && (had.state == 'blocked' || had.at > b.at)) continue;
+        all = [for (final o in all) if (o.id != b.id) o, Buddy(username: had?.username ?? b.username, id: b.id, key: had?.key ?? b.key, name: had?.name ?? '', state: 'blocked', at: b.at, picture: had?.picture ?? '')];
+        drop(b.id);
+        changed++;
+      } else if (b.state == 'yes') {
+        if (had != null && (had.state == 'yes' || had.state == contestedState || (had.state == 'blocked' && had.at >= b.at))) continue;
+        _put(had == null || had.state == 'blocked' ? b : had.copyWith(state: 'yes', home: _newerOf(b.home, had.home)));
+        if (b.home != null) _homes?.give(b.home!);
+        changed++;
+        friends++;
+      }
+    }
+    if (changed > 0) await _save();
+    return friends;
+  }
+
+  // --- starting over with new keys (docs/security/compromise-recovery.md, section 5; stage 1, the read side) ----------------
   //
   // A friend who thinks a device of theirs was copied starts over: new words, a new identity, and a move statement
   // signed by both (lib/net/move_statement.dart). Whatever way it comes (the relay, an envelope of kind `moved`, a home
@@ -423,7 +548,7 @@ class Buddies extends ChangeNotifier {
 
   /// This account started over with new keys (lib/account/recovery.dart, the write side): [mv] said to each friend not in
   /// [done], in the clear as a hello is, since a friend can open nothing sealed by the new keys until they know them and
-  /// the statement carries them (docs/COMPROMISE_RECOVERY.md, section 2). Each told is added to [done]. How many of how
+  /// the statement carries them (docs/security/compromise-recovery.md, section 2). Each told is added to [done]. How many of how
   /// many friends are told.
   Future<({int told, int of})> tellMoved(MoveStatement mv, Set<String> done) async {
     final to = [for (final b in all) if (b.state == 'yes' || b.state == contestedState) b.id];
@@ -531,14 +656,28 @@ class Buddies extends ChangeNotifier {
   /// Contested [b] as claimant [c] would be: what a safety number is compared against.
   Buddy claimant(Buddy b, ({String id, String key}) c) => b.copyWith(id: c.id, key: c.key);
 
+  // Who each id is and who stands for each username, worked out once for a list and kept for as long as [all] is that
+  // same list. Every face asks both at every build and every presence event (Presence.of, lib/ui/common/avatar.dart),
+  // and each asking went through the whole list. [all] is only ever replaced by a new list, which is what drops
+  // these: a list changed in place would leave them saying what it was, so it never is. Each Buddies has its own.
+  List<Buddy>? _idsOf, _standingOf;
+  Map<String, Buddy> _ids = const {}, _standing = const {};
+
+  /// Whoever has the id [id] in [all], the first of them; null for nobody.
   Buddy? byId(String id) {
-    for (final b in all) {
-      if (b.id == id) return b;
+    if (!identical(all, _idsOf)) {
+      debugIdScans++;
+      final ids = <String, Buddy>{};
+      for (final b in all) {
+        ids.putIfAbsent(b.id, () => b);
+      }
+      _ids = ids;
+      _idsOf = all;
     }
-    return null;
+    return _ids[id];
   }
 
-  // --- on a computer paired with a phone (Matt, 2026-11-18: "I don't see the ability to add friends on desktop") ------
+  // --- on a computer paired with a phone
   //
   // Friends by username are the phone's: its routes reach them and its keys seal to them. A paired computer asks the
   // phone for each thing done (android DeskCalls "buddies", answered by the phone's [forComputer]) and holds the list
@@ -549,13 +688,16 @@ class Buddies extends ChangeNotifier {
   Timer? _poll;
 
   /// Asks again, now and then, for a friend request not yet answered ([askAgain]).
-  Timer? _again;
+  Timer? _startup, _again;
 
   /// How long an unanswered request is asked again for.
   static const askFor = Duration(days: 14);
 
   /// How often.
   static const askEvery = Duration(minutes: 5);
+
+  /// The longest wait, in turns of [askEvery], for a request the relay keeps already ([_askDue]): an hour.
+  static const mostTurns = 12;
 
   /// How long after starting the app asks again what it asked before, and asks the account's other devices what they
   /// hold (a test makes it short).
@@ -573,10 +715,11 @@ class Buddies extends ChangeNotifier {
       final m = RegExp(r'^PlatformException\([^,]*, (.*?), .*\)$', dotAll: true).firstMatch('$e');
       throw MeError(m?.group(1) ?? '$e');
     }
+    if (_disposed) return r;
     final list = r['list'];
     if (list is List) {
       // Asked of the phone every twenty seconds: the listeners (the rail, people's faces) are told only when the
-      // friends are different from the last asking (docs/performance-audit.md, finding 8).
+      // friends are different from the last asking (docs/reports/performance-audit.md, finding 8).
       final said = jsonEncode(list);
       final same = said == _lastSaid;
       _lastSaid = said;
@@ -614,7 +757,7 @@ class Buddies extends ChangeNotifier {
     if (!_remote) return;
     try {
       final r = await _ask({'op': 'list', if (_phoneStamp != null) 'have': _phoneStamp});
-      // The mark of the list the phone gave (lib/desk_stamp.dart), said back next time; none from a phone from before.
+      // The mark of the list the phone gave (lib/desktop/desk_stamp.dart), said back next time; none from a phone from before.
       _phoneStamp = r['stamp'] is String ? r['stamp'] as String : null;
     } catch (_) {}
   }
@@ -661,30 +804,38 @@ class Buddies extends ChangeNotifier {
   /// On a phone: reads the kept list, listens to the routes, and begins asking unanswered requests again. On a
   /// paired computer: reads the phone's list, now and every twenty seconds.
   Future<void> start() async {
-    if (_started) return;
+    if (_started || _disposed) return;
     _started = true;
     if (_remote) {
       await refresh();
+      if (_disposed) return;
       _poll = Timer.periodic(const Duration(seconds: 20), (_) => refresh());
       return;
     }
     // Invites texted to this phone's number before it had the app, waiting on the relay: taken once the number is
-    // verified in Settings › Me (lib/invites/pending_invites.dart; Matt, 2026-11-17: "a link that eventually follows
-    // through after they setup their account"). Started with the app's friends, on the phone or an iPhone of its own.
+    // verified in Settings › Me (lib/invites/pending_invites.dart). Started with the app's friends, on the phone or
+    // an iPhone of its own.
     if (identical(this, _instance) && _port is _AppBuddiesPort) PendingInvites.instance.start();
     try {
-      all = [for (final j in jsonDecode(await _port.kept()) as List) ?Buddy.fromJson(j)];
+      final kept = await _port.kept();
+      if (_disposed) return;
+      all = [for (final j in jsonDecode(kept) as List) ?Buddy.fromJson(j)];
     } catch (_) {
+      if (_disposed) return;
       all = [];
     }
+    _read = true;
     // This account's vouches (lib/friends/vouches.dart), kept under its own name.
     try {
-      final me = _me = await _port.me();
+      final me = await _port.me();
+      if (_disposed) return;
+      _me = me;
       introductions._load();
       vouches.load(me.id, key: me.key);
       _readWallet(me);
       _carryIfOwed();
     } catch (_) {}
+    if (_disposed) return;
     _subs.add(_port.greetings.listen((g) => unawaited(_greeting(g.from, g.envelope))));
     _subs.add(_port.received.listen((r) => _sealed(r.from, r.envelope)));
     // Friends who started over with new keys (lib/net/moves.dart): folded now, and whenever another move is heard.
@@ -700,11 +851,10 @@ class Buddies extends ChangeNotifier {
     }
     notifyListeners();
     // A request the hub was holding for someone away is lost when the relay restarts, and so is an answer, and nothing
-    // asked again (Matt, 2026-11-19: "my friend request to morgan never went through i also sent one from her phone and
-    // it didn't go out"; the relay restarted five times that evening, one deploy each). Each unanswered request is
+    // asked again (the relay restarted five times that evening, one deploy each). Each unanswered request is
     // asked again: a little after starting, once the hub is reached, and every few minutes, for two weeks. The other
     // side takes a request it holds already as the same one, and answers one it has said yes to again.
-    Timer(startWait, () {
+    _startup = Timer(startWait, () {
       introductions.retry();
       unawaited(askAgain().then((_) => checkRequests()));
       // The account's other devices are asked what they vouched for, and told what this one did (GMFB-33); and what
@@ -718,15 +868,17 @@ class Buddies extends ChangeNotifier {
         unawaited(askOwnProfile());
       }
       unawaited(_tellWallet());
+      unawaited(tellUntold());
       // And the words as the relay keeps them, for a change made while every other device was away (Me.syncOwnWords).
       if (!_remote) unawaited(Me.instance.syncOwnWords());
     });
     _again = Timer.periodic(askEvery, (_) {
       introductions.retry();
-      unawaited(askAgain().then((_) => checkRequests()));
+      unawaited(askAgain(inTurn: true).then((_) => checkRequests()));
       // Asked again until the routes took it once.
       if (!_ownAsked) unawaited(syncVouches(ask: true, keep: false));
       if (!_profileAsked) unawaited(askOwnProfile());
+      unawaited(tellUntold());
       if (!_remote) unawaited(Me.instance.syncOwnWords());
       unawaited(_tellWallet());
       // And whoever has not heard this account's home record yet (the relay was away when they were to be told).
@@ -734,7 +886,7 @@ class Buddies extends ChangeNotifier {
     });
   }
 
-  // --- home records (docs/OPEN_NETWORK.md, section 4) ---------------------------------------------------------------
+  // --- home records (docs/network/open-network.md, section 4) ---------------------------------------------------------------
 
   BuddiesAcross? get _across => _port is BuddiesAcross ? _port as BuddiesAcross : null;
   Homes? get _homes => _across?.homes;
@@ -777,9 +929,8 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Whether [b] is on this app's network: here, or on another of Uplink's official relays while this app is on one
-  /// (Homes.sameNetwork). Such a friend is named by their username alone, never `name@relay` (Matt, 2026-12-06: "All
-  /// official relays should work together in a mesh so usernames are not suffixed"); [elsewhere] still says which
-  /// relay they are on underneath, for what only goes within one relay.
+  /// (Homes.sameNetwork). Such a friend is named by their username alone, never `name@relay`; [elsewhere] still says
+  /// which relay they are on underneath, for what only goes within one relay.
   bool sameNetwork(Buddy b) {
     if (!elsewhere(b)) return true;
     final homes = _homes, h = b.home?['h'];
@@ -788,7 +939,7 @@ class Buddies extends ChangeNotifier {
 
   /// Whether [b] is off this app's network ([sameNetwork]): on a relay of someone's own, or this app is. What Uplink's
   /// relays keep on the box for all of them (pictures and files, Stardust, who is here, rooms and calls: lib/net/
-  /// official_relays.dart sharedHubFor, relay/lib/hub.dart) reaches a friend on another of them as it does one here
+  /// official_relays.dart sharedHubFor, services/relay/lib/hub.dart) reaches a friend on another of them as it does one here
   /// (Matt, 2026-12-06, of a friend's picture to him in a DM: "it said that i'm on a different relay"); only a friend
   /// beyond is out of reach of those.
   bool beyond(Buddy b) => !sameNetwork(b);
@@ -1020,7 +1171,7 @@ class Buddies extends ChangeNotifier {
   /// at most. So a friend who first hears this account's, or one who moved, always ends up holding it, and one on an
   /// app from before is sent it once and no more (found in the review, 2026-11-23).
   void _heardHome(String from, Object? said, Object? has) {
-    // A home record that carries a move (`m`, docs/COMPROMISE_RECOVERY.md, section 2): said by the old identity.
+    // A home record that carries a move (`m`, docs/security/compromise-recovery.md, section 2): said by the old identity.
     if (said is Map && said['m'] != null) _heardMove(from, {'m': said['m']});
     final had = byId(from);
     if (had == null || had.state == 'blocked') return;
@@ -1090,7 +1241,7 @@ class Buddies extends ChangeNotifier {
   }
 
   /// When each request, by install and username, last had an answer. The relay answers an account so many lookups an
-  /// hour, counted for all its devices together (relay/lib/handles.dart, lookupsAnHour: 120), and strangers' requests
+  /// hour, counted for all its devices together (services/relay/lib/handles.dart, lookupsAnHour: 120), and strangers' requests
   /// could use them all, so that no request could be accepted and nobody added for an hour (found in review,
   /// 2026-11-23): requests are looked up of the app's own accord within the account's budget, which the name watch
   /// shares and the account's devices share out ([_lookups]: LookupBudget.forRequests an hour on this device), each
@@ -1138,8 +1289,11 @@ class Buddies extends ChangeNotifier {
   /// The friend by username [username] stands for: of those who said yes under it, the one [onePerUsername] picks, which
   /// is the record a conversation with `@username` is (UsernameChats.states). Never one who only asked, or was asked.
   Buddy? standingFor(String username) {
-    final name = tidyHandle(username);
-    return onePerUsername(friends).where((b) => b.username.toLowerCase() == name).firstOrNull;
+    if (!identical(all, _standingOf)) {
+      _standing = {for (final b in onePerUsername(friends)) b.username.toLowerCase(): b};
+      _standingOf = all;
+    }
+    return _standing[tidyHandle(username)];
   }
 
   /// The person blocked under username [username], if any: what a conversation with `@username` offers to unblock.
@@ -1148,12 +1302,22 @@ class Buddies extends ChangeNotifier {
     return blocked.where((b) => b.username.toLowerCase() == name).firstOrNull;
   }
 
-  /// Sends each request still unanswered, newer than [askFor], again.
+  /// Sends each request still unanswered, newer than [askFor], again; with [inTurn] (the timer's), each whose turn it is
+  /// ([_askDue]).
   @visibleForTesting
-  Future<int> askAgain() async {
+  Future<int> askAgain({bool inTurn = false}) async {
     if (_remote) return 0;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final waiting = [for (final b in all) if (b.state == 'asked' && now - b.at < askFor.inMilliseconds) b];
+    var waiting = [for (final b in all) if (b.state == 'asked' && now - b.at < askFor.inMilliseconds) b];
+    final port = _port;
+    final held = inTurn && port is BuddiesHeld ? port as BuddiesHeld : null, holder = held?.holder;
+    var says = '';
+    String said(Buddy b) => '$says ${b.at} ${b.pay}';
+    if (holder != null) {
+      _heldAsks.removeWhere((id, _) => !waiting.any((b) => b.id == id));
+      if (waiting.isNotEmpty) says = deskStamp([_profile(), _homes?.mine?.toJson()]);
+      waiting = [for (final b in waiting) if (_askDue(b, said(b), holder) || held!.hereNow(b.id)) b];
+    }
     if (waiting.isEmpty) return 0;
     final ({String id, String key}) me;
     try {
@@ -1163,12 +1327,53 @@ class Buddies extends ChangeNotifier {
     }
     var sent = 0;
     for (final b in waiting) {
+      final before = _heldAsks.remove(b.id);
       try {
-        if (await _sendAsk(b, me.key)) sent++;
+        if (!await _sendAsk(b, me.key)) continue;
+        sent++;
+        if (holder == null || _crosses(b)) continue;
+        if (held!.heldFor(b.id)) {
+          final wait = math.min((before?.wait ?? 1) * 2, mostTurns);
+          _heldAsks[b.id] = (said: said(b), holder: holder, wait: wait, left: wait);
+        } else if (before != null && held.hereNow(b.id)) {
+          // Handed over, as they are there: it is kept for them no sooner for that once they are gone.
+          _heldAsks[b.id] = before;
+        }
       } catch (_) {}
     }
     return sent;
   }
+
+  /// The unanswered requests the relay said it keeps for whoever they are to, by their id: what each said, which relay
+  /// keeps it, how many turns of the timer it waits to be sent again and how many of them are left. Not kept over a
+  /// restart of the app, which asks again at once.
+  final Map<String, ({String said, ({String relay, int since}) holder, int wait, int left})> _heldAsks = {};
+
+  /// Whether [b]'s request goes again at this turn of the timer. One the relay keeps is there for them already: each
+  /// copy more, whole with both pictures, took of the room it keeps for them and woke their closed phone. So it goes
+  /// again after 2, 4 and 8 turns, then every [mostTurns]: not never, as the relay hands what it keeps to the first of
+  /// their devices to connect alone, and the others hear of it by its being asked again. At the very next turn, as all
+  /// did, where it says something else by now ([said]), where the relay that keeps it is another or started again
+  /// ([holder]; the time it says is worked out at each sign-in, so give or take a few seconds), and where it goes to
+  /// another relay ([_crosses]). And whatever this says, it goes while they are there ([BuddiesHeld.hereNow]): it takes
+  /// no room then and wakes no phone, and it brings again a yes that went to another of this account's devices, which
+  /// never asked and could not read it. What it waits stays as it was, so that they are not woken the more often once they
+  /// are gone. Not for having been there since: a closed phone is, each time it fetches what is kept for it.
+  bool _askDue(Buddy b, String said, ({String relay, int since}) holder) {
+    final k = _heldAsks[b.id];
+    if (k == null) return true;
+    final there = k.holder.relay == holder.relay && holder.since > 0 && (holder.since - k.holder.since).abs() <= 5000;
+    if (!there || k.said != said || _crosses(b)) {
+      _heldAsks.remove(b.id);
+      return true;
+    }
+    if (k.left <= 1) return true;
+    _heldAsks[b.id] = (said: k.said, holder: k.holder, wait: k.wait, left: k.left - 1);
+    return false;
+  }
+
+  /// Whether what [b] is sent goes to another relay than this app's, or couldn't be passed there.
+  bool _crosses(Buddy b) => elsewhere(b) || _unreached.contains(b.id);
 
   /// Keeps the list on the phone and tells listeners.
   Future<void> _save() async {
@@ -1178,16 +1383,15 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Friends another device of this account has and this one does not, or has as less far along, taken in from the
-  /// account's kept copy (lib/account/account.dart takeIn; Matt, 2026-11-25: "messages are still not kept in sync
-  /// across all devices, all my devices have different sidebars"). A device learned the account's friends once, as it
+  /// account's kept copy (lib/account/account.dart takeIn). A device learned the account's friends once, as it
   /// signed in: a friend made on another device afterwards was never one here, so what they wrote was dropped here and
   /// their conversation never came with the others. Nobody here is taken out or changed otherwise: a friend ended on
-  /// this device stays ended. How many were taken in.
+  /// this device, or on another ([takeStandings]), stays ended ([outdated]). How many were taken in.
   Future<int> takeFromAccount(List<Object?> friends) async {
     var taken = 0;
     for (final j in friends) {
       final b = Buddy.fromJson(j);
-      if (b == null || b.state != 'yes') continue;
+      if (b == null || b.state != 'yes' || outdated(b)) continue;
       final had = all.where((o) => o.id == b.id).firstOrNull;
       if (had == null) {
         _put(b);
@@ -1208,7 +1412,7 @@ class Buddies extends ChangeNotifier {
     ProfilePictures.instance.keep(b.id, b.picture);
   }
 
-  // --- wallets (lib/friends/wallet_word.dart; Matt, 2026-12-11) -------------------------------------------------------
+  // --- wallets (lib/friends/wallet_word.dart)
   //
   // Each account tells its friends, sealed, which wallet is its own, signed with its identity key: with its sealed
   // profile (`sw` in `buddy` `yes` and `me`), and in a small envelope of its own (`buddy` `sw`) to each friend not yet
@@ -1354,8 +1558,7 @@ class Buddies extends ChangeNotifier {
   /// what the others hold. Builds from before pass the kind over.
   static const ownKind = 'vouch-mine';
 
-  /// What this account's devices tell each other of its profile (Matt, 2026-11-25: "on my mac i updated my profile
-  /// picture and the banner but it didn't sync to my phone"): a part changed ([Me.ownParts]) as `{"m": part, "t":
+  /// What this account's devices tell each other of its profile: a part changed ([Me.ownParts]) as `{"m": part, "t":
   /// when, "i": piece, "of": pieces, ...}`, each piece within a packet ([Me.ownPieces]), taken in once all its pieces
   /// are here and newer than this device's ([Me.takeOwn]); or `{"q": {part: when}}`, asking for any part newer than
   /// those. Builds from before pass the kind over.
@@ -1385,13 +1588,42 @@ class Buddies extends ChangeNotifier {
   DateTime? _profileAskedBack;
   final Map<String, Map<String, Object?>> _profilePieces = {};
 
+  /// The parts of the profile changed here that the account's other devices have not been told of, kept across starts:
+  /// one changed with the network away, or as the app was closed, was told once to nobody.
+  static const untoldKey = 'me_untold';
+  final Set<String> _untoldHere = {};
+  Set<String> get _untold {
+    final across = _across;
+    if (across == null) return {..._untoldHere};
+    return {for (final p in across.recall(untoldKey).split(',')) if (Me.ownParts.contains(p)) p};
+  }
+
+  void _setUntold(String part, bool on) {
+    final now = _untold;
+    if (!(on ? now.add(part) : now.remove(part))) return;
+    _untoldHere
+      ..clear()
+      ..addAll(now);
+    _across?.remember(untoldKey, now.join(','));
+  }
+
+  /// Tells again what could not be told of the profile ([untoldKey]).
+  @visibleForTesting
+  Future<void> tellUntold() async {
+    for (final part in _untold) {
+      if (_profileTimers.containsKey(part)) continue;
+      if (!await tellOwnProfile(part)) return;
+    }
+  }
+
   void _ownProfileSoon(String part) {
+    if (!_remote) _setUntold(part, true);
     _profileTimers[part]?.cancel();
     _profileTimers[part] = Timer(const Duration(seconds: 2), () {
       _profileTimers.remove(part);
       unawaited(tellOwnProfile(part));
-      // The words kept on the relay as well, for a device that isn't on now (Me.syncOwnWords).
-      if (part == 'words' && !_remote) unawaited(Me.instance.syncOwnWords());
+      // The words and callsign kept on the relay as well, for a device that isn't on now (Me.syncOwnWords).
+      if (Me.sealedParts.contains(part) && !_remote) unawaited(Me.instance.syncOwnWords());
     });
   }
 
@@ -1413,6 +1645,8 @@ class Buddies extends ChangeNotifier {
         all = false;
       }
     }
+    // Changed again meanwhile, it is told again by its own timer.
+    if (all && keep && me.ownAt(part) == at) _setUntold(part, false);
     return all;
   }
 
@@ -1462,7 +1696,9 @@ class Buddies extends ChangeNotifier {
     }
     final part = body['m'], at = body['t'], i = body['i'], of = body['of'];
     if (part is! String || !Me.ownParts.contains(part) || at is! int || i is! int || of is! int || of < 1 || of > 4 || i < 0 || i >= of) return;
-    if (at <= Me.instance.ownAt(part)) return;
+    final local = Me.instance.ownAt(part);
+    if (at < local || (at == local && part != 'callsign')) return;
+    if (part == 'callsign' && of != 1) return;
     final key = '$part/$at';
     final held = _profilePieces[key] ??= <String, Object?>{'_got': <int>{}};
     (held['_got'] as Set<int>).add(i);
@@ -1754,7 +1990,7 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Who [username] is, as the add-friend drawer shows it while it is typed: nobody, this install itself, or someone
-  /// (lib/ui/add_friend_drawer.dart). Asks the same server [add] asks.
+  /// (lib/ui/people/add_friend_drawer.dart). Asks the same server [add] asks.
   Future<BuddyLookup> lookup(String username) async {
     if (_remote) return BuddyLookup.values.asNameMap()['${(await _ask({'op': 'lookup', 'u': username}))['found']}'] ?? BuddyLookup.nobody;
     final typed = splitUsername(username);
@@ -1845,7 +2081,7 @@ class Buddies extends ChangeNotifier {
     if (had != null && had.state == 'yes') return had;
     // They asked first: this is a yes, under the username the directory just gave for them.
     if (had != null && had.state == 'invited') return accept(had.copyWith(username: name, check: 'ok', home: _newerOf(home, had.home)));
-    final b = Buddy(username: name, id: id, key: key, state: 'asked', at: DateTime.now().millisecondsSinceEpoch, home: _newerOf(home, had?.home), check: 'ok', pay: pay ?? had?.pay ?? '');
+    final b = Buddy(username: name, id: id, key: key, state: 'asked', at: _after(id), home: _newerOf(home, had?.home), check: 'ok', pay: pay ?? had?.pay ?? '');
     _put(b);
     await _save();
     // The relay is told where they live before the request goes, so it can pass it on.
@@ -1949,6 +2185,7 @@ class Buddies extends ChangeNotifier {
     await _port.send(b.id, Envelope(kind: 'buddy', body: {'s': 'no'}));
     // Declined, not blocked: a payment to reach this account goes back at once (GMFB-161).
     if (b.state == 'invited' && b.pay.isNotEmpty) onPaidAnswer?.call(b, false);
+    _markGone(b.id);
     all = [for (final o in all) if (o.id != b.id) o];
     _homes?.forget(b.id);
     _dropVouches(b.id);
@@ -1962,6 +2199,7 @@ class Buddies extends ChangeNotifier {
       return;
     }
     await _port.send(b.id, Envelope(kind: 'buddy', body: {'s': 'end'}));
+    _markGone(b.id);
     all = [for (final o in all) if (o.id != b.id) o];
     _homes?.forget(b.id);
     _dropVouches(b.id);
@@ -2062,13 +2300,25 @@ class Buddies extends ChangeNotifier {
         check = dir;
       }
     }
-    // A request new to this phone: the friend request's sound (lib/sounds.dart), once.
+    // A request new to this phone: the friend request's sound (lib/app/sounds.dart), once.
     if (byId(from)?.state != 'invited') Sounds.instance.play(UiSound.notification);
     // Paid to reach this account (GMFB-161): its payment's id, checked with the relay before it is shown as paid.
     final pay = Buddy.payId(e.body['pay']) ?? had?.pay ?? '';
-    _put(Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: DateTime.now().millisecondsSinceEpoch, picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay));
+    final asks = Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: _after(from), picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay);
+    final held = byId(from);
+    if (held != null && _same(held, asks)) {
+      // The request held here, asked again in the same words ([askAgain], theirs): newer, and nothing else. The whole
+      // list was kept and every screen told for each, a night's worth of them as the app opened.
+      _replace(asks);
+      ProfilePictures.instance.keep(from, asks.picture);
+      return;
+    }
+    _put(asks);
     unawaited(_save());
   }
+
+  /// Whether [a] and [b] say the same of someone, whenever each was heard.
+  static bool _same(Buddy a, Buddy b) => jsonEncode(a.toJsonUndated()) == jsonEncode(b.toJsonUndated());
 
   /// A sealed `buddy` envelope from someone on the list: their yes, no or end, a changed profile, or their game.
   void _sealed(String from, Envelope e) {
@@ -2134,6 +2384,7 @@ class Buddies extends ChangeNotifier {
       case 'no':
       case 'end':
         GameActivities.instance.heard(from, null);
+        _markGone(from);
         all = [for (final o in all) if (o.id != from) o];
         _homes?.forget(from);
         _dropVouches(from);
@@ -2141,12 +2392,24 @@ class Buddies extends ChangeNotifier {
       default:
         return;
     }
+    // Said again as it is known here already: kept as it is.
+    final now = byId(from);
+    if (now != null && _same(now, had)) return;
     unawaited(_save());
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _started = false;
     introductions._dispose();
+    _movesHeard?.removeListener(_movesChanged);
+    _movesHeard = null;
+    _startup?.cancel();
+    for (final timer in _profileTimers.values) {
+      timer.cancel();
+    }
+    _profileTimers.clear();
     _poll?.cancel();
     _again?.cancel();
     _teller?.cancel();
@@ -2161,7 +2424,7 @@ class Buddies extends ChangeNotifier {
 }
 
 /// The port in the app: the routes ([Net]) and their hub, followed as they start again.
-class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, BuddiesMine {
+class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, BuddiesMine, BuddiesHeld {
   @override
   Future<bool> allowsIntroduction(String id) async {
     final api = StardustBridgeApi.live();
@@ -2233,7 +2496,9 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
 
   @override
   Future<void> keep(String json) async {
-    await Sms.instance.buddiesKeep(json);
+    // Quietly, on an iPhone too, where the word drew every page again (lib/main.dart): who shows a friend's picture
+    // follows it (lib/ui/common/avatar.dart).
+    await Sms.instance.buddiesKeep(json, quiet: true);
     await Net.instance.refresh();
   }
 
@@ -2242,12 +2507,23 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
 
   @override
   Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
+    _held.remove(id);
     final board = Net.instance.board;
     if (board == null) return false;
     final peer = Net.instance.byId(id) ?? Peer(id: id);
     final d = await board.send(peer, envelope, sealed: sealed, only: const {'hub'});
+    if (d.handed == Handed.held) _held.add(id);
     return d.sent;
   }
+
+  /// Those the relay said it keeps the last thing sent for ([heldFor]).
+  final _held = <String>{};
+  @override
+  bool heldFor(String id) => _held.contains(id);
+  @override
+  bool hereNow(String id) => Net.instance.hub?.here.value.contains(id) ?? false;
+  @override
+  ({String relay, int since}) get holder => (relay: Net.instance.hub?.url ?? '', since: Net.instance.hub?.relayStartedAt ?? 0);
 
   /// To the account's own other devices, as a message's copy goes to them (lib/friends/friends.dart, sendMine): by the
   /// relay, straight to one that is linked, and by the account's own room ([Buddies.toOwnDevices]).

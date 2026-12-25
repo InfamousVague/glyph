@@ -1,6 +1,4 @@
-/// Things to do with what a message says, as small buttons under it (Matt, 2026-11-14, of the ideas to streamline
-/// someone's day: "Turn texts into actions: a time becomes Add to calendar, an address Open in Maps, a tracking number
-/// a live status, a code is copied", and "let's add all of the additional ones to a plugins"). A date or a time
+/// Things to do with what a message says, as small buttons under it. A date or a time
 /// becomes Add to calendar, with the day filled in; a street address, Open in Maps; a tracking number, Track, at its
 /// carrier; a phone number written in the words, Call; a sign-in code, Copy. Everything is found on the phone, in the
 /// words alone; the calendar and the map are Android's own, opened with the details for the person to save.
@@ -12,11 +10,9 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import 'codes.dart';
 
 /// One thing to do with a message.
@@ -167,6 +163,34 @@ List<MessageAction> actionsIn(String text, DateTime now, {bool fromContact = tru
   return out;
 }
 
+/// As much of a clock as [actionsIn] reads: the day it is, and whether a time written to the minute has gone. The
+/// minute it is in, whether it stands exactly on it, and its zone say both.
+typedef _Clock = (int minute, bool exactly, Duration zone);
+
+/// What [actionsIn] found in a message's words, by the words, and the clock it was found at. Every message near the
+/// screen asks at each build of its conversation, and an asking is a dozen patterns.
+final _found = <String, (_Clock, List<MessageAction>)>{};
+const _foundKept = 500;
+
+/// [actionsIn], searched for once for the same words in the same minute, so a button for a time still turns over the
+/// moment the time has gone. The list is kept, and not to be changed.
+List<MessageAction> _actionsAt(String text, DateTime now) {
+  final us = now.microsecondsSinceEpoch;
+  final clock = (us ~/ Duration.microsecondsPerMinute, us % Duration.microsecondsPerMinute == 0, now.timeZoneOffset);
+  final had = _found[text];
+  if (had != null && had.$1 == clock) return had.$2;
+  ActionsPlugin.debugScans++;
+  final found = List<MessageAction>.unmodifiable(actionsIn(text, now));
+  _found
+    ..remove(text)
+    ..[text] = (clock, found);
+  // The oldest go first.
+  while (_found.length > _foundKept) {
+    _found.remove(_found.keys.first);
+  }
+  return found;
+}
+
 class ActionsPlugin extends UplinkPlugin {
   const ActionsPlugin({this.now})
       : super(
@@ -180,14 +204,18 @@ class ActionsPlugin extends UplinkPlugin {
   /// The clock (a test's).
   final DateTime Function()? now;
 
+  /// How many times a message's words have been searched for things to do ([actionsIn]) for under it (a test counts
+  /// them).
+  @visibleForTesting
+  static int debugScans = 0;
+
   @override
   String get description => 'A date, an address, a tracking number or a phone number in a message gets a button: Add to calendar, Open in Maps, Track, Call.';
 
   @override
   LucideIcon get icon => Lucide.sparkles;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
+  // Its card and page on the Plugins page.
   @override
   String get tagline => 'A button under a message for a date, an address or a number in it.';
 
@@ -200,7 +228,7 @@ class ActionsPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.underMessage.fill((context, place, prefs) {
-          final found = actionsIn(place.facts.text, (now ?? DateTime.now)());
+          final found = _actionsAt(place.facts.text, (now ?? DateTime.now)());
           // A computer has no calendar or map of the phone's: what it can do is copy and open links.
           final here = Sms.remote ? found.where((a) => a.kind == 'code' || a.kind == 'track').toList() : found;
           return here.isEmpty ? const [] : [ActionChips(actions: here)];
@@ -263,7 +291,7 @@ class ActionChips extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: Border.all(color: t.color('app-rule')),
             ),

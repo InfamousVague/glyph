@@ -1,13 +1,12 @@
 /// One MP4 of several sound tracks made from several MP4s of one track each (lib/voice/recorder.dart, on Windows:
-/// Media Foundation's writer makes a good AAC file of one voice, and is not relied on for more than one in a file;
-/// Matt, 2026-11-21: "my friend is not able to see plugins added for recording calls on his pc").
+/// Media Foundation's writer makes a good AAC file of one voice, and is not relied on for more than one in a file).
 ///
 /// The file made is `ftyp`, one `mdat` holding every input whole, one after another, then `moov`. Nothing is decoded or
 /// encoded again: each input's sound track is taken as it is, given the next track number, and every chunk offset in
 /// it moved by where its file now begins. An input's own movie box rides along inside the media, unread: a few
 /// hundred bytes a track.
 ///
-/// A recording with video (GMFB-42, lib/voice/recording_video.dart): the picture is a file of its own too, one video
+/// A recording with video (GMFB-42, packages/uplink_voice/lib/recording_video.dart): the picture is a file of its own too, one video
 /// track made by Media Foundation's H.264 writer (windows/runner/call_video.cpp), and it is put in the same way, as
 /// the last track, after the voices.
 library;

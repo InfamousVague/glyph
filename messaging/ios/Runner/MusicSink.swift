@@ -1,3 +1,5 @@
+// Plays a circle's music on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, and the two must
+// stay the same: tool/spotify/check.sh compares them. Only the Mac follows its speakers and microphones by CoreAudio.
 import AVFoundation
 import Foundation
 import os
@@ -10,8 +12,8 @@ import Flutter
 import CoreAudio
 #endif
 
-// A player of this device's own for a circle's music sent without loss (lib/voice/music_sink.dart; Matt, 2026-11-25: "I'd
-// like it to stream lossless audio"), on the Mac and the iPhone: the `ghost/music` channel. What it is given is played as
+// A player of this device's own for a circle's music sent without loss (lib/voice/music_sink.dart), on the Mac and
+// the iPhone: the `ghost/music` channel. What it is given is played as
 // it is, 48 kHz stereo 16-bit, by an AVAudioEngine that has an output and nothing else: its input is never touched, so it
 // asks for no microphone. This file is macos/Runner's and ios/Runner's alike; tool/spotify/check.sh sink plays it to
 // nobody (an engine rendering into memory).

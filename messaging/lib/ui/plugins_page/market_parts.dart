@@ -1,5 +1,4 @@
-/// The Plugins page's own parts, after Ghost.md's Market (its lib/market/market_cards.dart; Matt, 2026-11-17: "redo how
-/// the plugins look with their own dedicated plugins page with a marketplace like look how ghostmd has"): a shelf's
+/// The Plugins page's own parts, after Ghost.md's Market (its lib/market/market_cards.dart): a shelf's
 /// heading, the grid its cards stand in and the row they scroll in on a phone, a card's frame, the capsule buttons,
 /// a shelf's chip and a small tag. Each reads the page's tokens alone, and under Dial-Up's bevelled chrome draws as
 /// the era's windows and buttons do (lib/ui/dialup/).
@@ -11,13 +10,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../backgrounds.dart' show lookRim, strongFill;
-import '../../kit/settings_type.dart';
+import '../../appearance/backgrounds.dart' show lookRim, strongFill;
+import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
-import '../../kit/settings_kit.dart' show settingsDesktop;
 import '../dialup/bevel.dart';
 import '../dialup/retro_button.dart';
+import '../motion/motion.dart';
 
 /// A shelf's heading: its name, and a quiet word after it (how many).
 class MarketHeading extends StatelessWidget {
@@ -74,7 +72,9 @@ class MarketGrid extends StatelessWidget {
                   children: [
                     for (var i = 0; i < n; i++) ...[
                       if (i > 0) SizedBox(width: gap),
-                      Expanded(child: row * n + i < children.length ? children[row * n + i] : const SizedBox.shrink()),
+                      // Each card its own layer: a pointer over one, or a press of it, draws that one again and not the
+                      // whole page. Outside the card, so what it draws past its own edges (the focus ring, the lift) is in it.
+                      Expanded(child: row * n + i < children.length ? RepaintBoundary(child: children[row * n + i]) : const SizedBox.shrink()),
                     ],
                   ],
                 ),
@@ -146,7 +146,7 @@ class MarketCard extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final radius = t.radius('lg');
-    Widget frame(bool hovered, bool pressed) {
+    Widget frame(bool pressed) {
       if (bevel) {
         final c = DialupColors.of(t);
         return DecoratedBox(
@@ -166,7 +166,7 @@ class MarketCard extends StatelessWidget {
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
-            color: selected ? t.color('app-ink') : (hovered ? t.colorOf('color-mix(in oklch, var(--app-ink) 22%, transparent)') : (rim?.top.color ?? t.color('app-rule'))),
+            color: selected ? t.color('app-ink') : rim?.top.color ?? t.color('app-rule'),
             width: selected ? 2 : t.len('glacier-hairline'),
           ),
         ),
@@ -175,13 +175,13 @@ class MarketCard extends StatelessWidget {
     }
 
     final press = onPress;
-    if (press == null) return frame(false, false);
+    if (press == null) return frame(false);
     return GlacierPressable(
       onPressed: press,
       onLongPress: onMenu,
       semanticLabel: label,
       selected: selected,
-      builder: (context, state) => GlacierFocusRing(visible: state.focused, radius: bevel ? 0 : radius, child: frame(state.hovered, state.pressed)),
+      builder: (context, state) => GlacierFocusRing(visible: state.focused, radius: bevel ? 0 : radius, child: frame(state.pressed)),
     );
   }
 }
@@ -246,12 +246,12 @@ class MarketButton extends StatelessWidget {
           radius: radius,
           child: AnimatedOpacity(
             duration: t.graphite ? Duration.zero : const Duration(milliseconds: 120),
-            opacity: off ? 0.45 : (state.pressed ? 0.8 : 1),
+            opacity: off ? 0.45 : state.pressed ? 0.8 : 1,
             child: Container(
               height: height,
               padding: EdgeInsets.symmetric(horizontal: large ? t.space(5) : t.space(3)),
               decoration: BoxDecoration(
-                color: state.hovered && !state.pressed ? Color.alphaBlend(ink.withValues(alpha: .09), ground) : ground,
+                color: ground,
                 borderRadius: BorderRadius.circular(radius),
                 border: ring == null ? null : Border.all(color: ring, width: t.len('glacier-hairline')),
               ),
@@ -290,7 +290,7 @@ class MarketAdded extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppIcon(Lucide.circleCheck, size: 15, strokeWidth: 2.2, color: ink, wash: false),
+            AddedMark(size: 15, color: ink),
             SizedBox(width: t.space(1)),
             Text('Added', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
           ],
@@ -298,6 +298,62 @@ class MarketAdded extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Add, while it is being added and as it is: light runs round the button for as long as it takes, closes, and
+/// "Added" stands there with its tick drawn. One that was added before is simply there.
+class Adding extends StatefulWidget {
+  const Adding({super.key, required this.adding, required this.added, required this.color, required this.child});
+  final bool adding, added;
+  final Color color;
+  final Widget child;
+
+  /// Whether what is said as added just became so.
+  static bool justNow(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_JustAdded>()?.now ?? false;
+
+  @override
+  State<Adding> createState() => _AddingState();
+}
+
+class _AddingState extends State<Adding> {
+  bool _now = false;
+
+  @override
+  void didUpdateWidget(Adding old) {
+    super.didUpdateWidget(old);
+    if (widget.added != old.added) _now = widget.added;
+  }
+
+  @override
+  Widget build(BuildContext context) => _JustAdded(
+    now: _now,
+    child: TraceBorder(
+      state: widget.adding ? Trace.busy : _now ? Trace.done : Trace.none,
+      color: widget.color,
+      radius: settingsDesktop(context.tokens) ? 7 : 999,
+      child: widget.child,
+    ),
+  );
+}
+
+class _JustAdded extends InheritedWidget {
+  const _JustAdded({required this.now, required super.child});
+  final bool now;
+
+  @override
+  bool updateShouldNotify(_JustAdded old) => old.now != now;
+}
+
+/// The tick beside "Added": drawn where it just was, there otherwise.
+class AddedMark extends StatelessWidget {
+  const AddedMark({super.key, required this.size, required this.color});
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Adding.justNow(context) && !isBevelChrome(context.tokens)
+      ? DrawnSeal(size: size, color: color, width: 1.4)
+      : AppIcon(Lucide.circleCheck, size: size, strokeWidth: 2.2, color: color, wash: false);
 }
 
 /// One shelf in the page's filter: a capsule with its word, filled when it is the one chosen. Under Dial-Up, a push
@@ -325,27 +381,27 @@ class MarketChip extends StatelessWidget {
       selected: chosen,
       builder: (context, state) => GlacierFocusRing(
         visible: state.focused,
-        child: Container(
+        child: TravelMark(on: chosen, color: strong, radius: t.radius('full'), child: Container(
           constraints: BoxConstraints(minHeight: t.space(8)),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           decoration: BoxDecoration(
-            color: chosen ? strong : (state.pressed || state.hovered ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0)),
-            border: Border.all(color: chosen ? strong : t.color('app-rule'), width: t.len('glacier-hairline')),
+            color: !chosen && state.pressed ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0),
+            border: Border.all(color: chosen ? const Color(0x00000000) : t.color('app-rule'), width: t.len('glacier-hairline')),
             borderRadius: BorderRadius.circular(t.radius('full')),
           ),
           child: Align(
             widthFactor: 1,
             child: ExcludeSemantics(
-              child: Text.rich(
+              child: Toned(chosen ? onStrong : t.color('app-ink-2'), builder: (context, ink) => Text.rich(
                 TextSpan(children: [
                   TextSpan(text: label),
                   if (count != null) TextSpan(text: '  $count', style: TextStyle(color: chosen ? onStrong.withValues(alpha: 0.7) : t.color('app-ink-3'))),
                 ]),
-                style: pageText(t, t.fontSize('sm'), weight: 'medium', color: chosen ? onStrong : t.color('app-ink-2')),
-              ),
+                style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink),
+              )),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

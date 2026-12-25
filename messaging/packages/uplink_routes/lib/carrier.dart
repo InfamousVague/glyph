@@ -93,13 +93,12 @@ class Arrived {
   final String? address;
 
   /// Which of this account's own devices sent it, as the relay's hub vouches (a packet the account sent its own name,
-  /// handed with the device that sent it: relay/lib/hub.dart toPeerFromDevice); null where the route can't say.
+  /// handed with the device that sent it: services/relay/lib/hub.dart toPeerFromDevice); null where the route can't say.
   final String? device;
 }
 
 /// One way of getting a packet from this install to another: this server's hub, the local network, SMS, and later
-/// a peer-to-peer network (Matt, 2026-11-14: "The goal will be to have multiple sources to feed data to eachother
-/// from wifi locally, p2p, internet, sms, etc"). Everything above the routes speaks only to this, so one can be
+/// a peer-to-peer network. Everything above the routes speaks only to this, so one can be
 /// taken out and another put in its place without the rest knowing (Switchboard.add, remove, replace).
 ///
 /// A route carries bytes and knows nothing of what they are: packets are sealed before they reach it.

@@ -1,8 +1,7 @@
-/// The banner that asks someone new to Uplink into the alpha testers' circle (Matt, 2026-11-29: "add a full width
-/// banner that pops up for new users inviting them to join the alpha circle").
+/// The banner that asks someone new to Uplink into the alpha testers' circle.
 ///
 /// - **Whom it is for** ([alphaInviteKey]): a phone marked as a new install at its first start
-///   (lib/first_start.dart), or any other install that has never been told what's new (a computer's first run). An install that was here before is not new, and is never asked.
+///   (lib/app/first_start.dart), or any other install that has never been told what's new (a computer's first run). An install that was here before is not new, and is never asked.
 /// - **Which circle**: the one that holds the invite word [alphaInviteWord] (lib/circles/invite_word.dart), looked up
 ///   on the relay each time the app starts while the banner is due. So the circle is whichever its owner gives the word
 ///   to in Circle settings › Invite word, and no build carries a circle's key. No circle with the word, or no relay:
@@ -18,7 +17,6 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../l10n/words.dart';
@@ -26,9 +24,9 @@ import '../../me/me.dart';
 import '../../store_build.dart';
 import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
-import '../common.dart';
-import '../shell.dart';
-import '../whats_new.dart' show changelogSeenKey;
+import '../common/common.dart';
+import '../shell/shell.dart';
+import '../shell/whats_new.dart' show changelogSeenKey;
 import 'circle_invite_card.dart' show CircleInviteButton, circleLinkElsewhere;
 import 'circle_screen.dart' show CircleRowFace, CircleScreen;
 
@@ -41,7 +39,7 @@ const alphaInviteDue = 'due';
 const alphaInviteDone = 'done';
 
 /// Marks [app]'s install as new, to be asked into the alpha circle: said at a phone's first start
-/// (lib/first_start.dart startedFresh). One already asked, or already decided, stays as it is.
+/// (lib/app/first_start.dart startedFresh). One already asked, or already decided, stays as it is.
 void alphaInviteForNewInstall(AppState app) {
   if (StoreBuild.on) return;
   if (app.choice(alphaInviteKey, '').isEmpty) app.set(alphaInviteKey, alphaInviteDue);
@@ -203,7 +201,7 @@ class AlphaInviteStrip extends StatelessWidget {
             semanticLabel: 'Not now'.t,
             builder: (context, state) => Padding(
               padding: EdgeInsets.all(t.space(2)),
-              child: AppIcon(Lucide.x, size: 18, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
+              child: AppIcon(Lucide.x, size: 18, color: t.color(state.pressed ? 'app-ink' : 'app-ink-3')),
             ),
           ),
         ]),

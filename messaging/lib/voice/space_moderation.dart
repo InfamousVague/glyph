@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../l10n/words.dart';
@@ -10,6 +12,12 @@ import 'roles.dart';
 
 /// Outcome of recording a moderator approval in [SpaceModeration].
 typedef ApprovalTakeResult = ({bool releaseHeld, bool ownCleared});
+
+class _StoredApproval {
+  _StoredApproval(this.approval, {required this.verified});
+  final AutomodApproval approval;
+  bool verified;
+}
 
 /// Owns a space's automod rules lifecycle, held-message review queue, signed approvals, message fitting,
 /// and moderator session mutes.
@@ -53,8 +61,11 @@ class SpaceModeration {
   /// This device's own messages held as they were sent, shown marked locally until approved.
   final Set<String> heldOwn = {};
 
-  /// Signed moderator approvals, by message id then signer id.
-  final Map<String, Map<String, AutomodApproval>> _approvals = {};
+  /// Signed moderator approvals, by message id then signer id. Entries loaded from disk start unverified and are
+  /// verified lazily on first consultation or sync export, promoting valid ones and dropping tampered ones immediately.
+  final Map<String, Map<String, _StoredApproval>> _approvals = {};
+  int _verifiedCount = 0;
+  bool _approvalsDirty = false;
 
   /// Moderators' session mutes held locally while in the hangout.
   final Set<String> heldMutes = {};
@@ -63,7 +74,45 @@ class SpaceModeration {
   AutomodRules rules(AutomodRules? circleRules) => circleRules ?? _automod?.rules ?? AutomodRules.defaults;
 
   bool get hasHeld => _held.isNotEmpty;
-  bool get hasApprovals => _approvals.isNotEmpty;
+
+  /// Whether at least one verified approval is held; lazily verifies persisted entries until a valid one is found.
+  bool get hasApprovals {
+    if (_verifiedCount > 0) return true;
+    if (_approvals.isEmpty) return false;
+    List<String>? emptyIds;
+    var found = false;
+    for (final idEntry in _approvals.entries) {
+      final bySigner = idEntry.value;
+      List<String>? badSigners;
+      for (final signerEntry in bySigner.entries) {
+        final stored = signerEntry.value;
+        if (stored.verified) {
+          found = true;
+          break;
+        }
+        if (stored.approval.signedIn(room)) {
+          stored.verified = true;
+          _verifiedCount++;
+          found = true;
+          break;
+        }
+        (badSigners ??= []).add(signerEntry.key);
+      }
+      if (badSigners != null) {
+        for (final by in badSigners) {
+          _dropApprovalEntry(bySigner, by);
+        }
+        if (bySigner.isEmpty) (emptyIds ??= []).add(idEntry.key);
+      }
+      if (found) break;
+    }
+    if (emptyIds != null) {
+      for (final id in emptyIds) {
+        _dropApprovalMessage(id);
+      }
+    }
+    return found;
+  }
   bool isHeld(String id) => _held.containsKey(id);
   HangoutMessage? heldMessage(String id) => _held[id]?.message;
   Iterable<HeldMessage> get heldValues => _held.values;
@@ -94,7 +143,17 @@ class SpaceModeration {
       if (a != null && a.isNotEmpty) {
         for (final j in jsonDecode(a) as List) {
           final x = AutomodApproval.fromJson(j);
-          if (x != null && x.signedIn(room)) (_approvals[x.id] ??= {})[x.by] = x;
+          if (x == null) continue;
+          final bySigner = _approvals.remove(x.id) ?? {};
+          _approvals[x.id] = bySigner;
+          _dropApprovalEntry(bySigner, x.by);
+          bySigner[x.by] = _StoredApproval(x, verified: false);
+          while (bySigner.length > signersMost) {
+            _dropApprovalEntry(bySigner, bySigner.keys.first);
+          }
+          while (_approvals.length > approvalsKept) {
+            _dropApprovalMessage(_approvals.keys.first);
+          }
         }
       }
       final h = _readPart('h');
@@ -218,14 +277,61 @@ class SpaceModeration {
     final all = _approvals[m.id];
     if (all == null) return false;
     final text = automodTextOf(m);
-    return all.values.any((a) => a.covers(m.edited ?? 0, text) && canApprove(a.by, m));
+    List<String>? bad;
+    var approved = false;
+    for (final entry in all.entries) {
+      final stored = entry.value;
+      final a = stored.approval;
+      if (!a.covers(m.edited ?? 0, text) || !canApprove(a.by, m)) continue;
+      if (!stored.verified) {
+        if (a.signedIn(room)) {
+          stored.verified = true;
+          _verifiedCount++;
+        } else {
+          (bad ??= []).add(entry.key);
+          continue;
+        }
+      }
+      approved = true;
+      break;
+    }
+    if (bad != null) {
+      for (final by in bad) {
+        _dropApprovalEntry(all, by);
+      }
+      if (all.isEmpty) _dropApprovalMessage(m.id);
+    }
+    return approved;
   }
 
   /// Display name for [id], replaced with [standInName] if unfit under [activeRules].
   String shownName(String id, String name, {required bool exempt, required AutomodRules activeRules}) {
     if (name.isEmpty || exempt) return name;
-    return automodCheckName(name, activeRules).ok ? name : standInName(id);
+    return _fitName(name, activeRules) ? name : standInName(id);
   }
+
+  /// Whether [name] may be shown under [rules]: read against the word list once, however much is said under it, until
+  /// the rules change.
+  bool _fitName(String name, AutomodRules rules) {
+    if (!identical(rules, _fitUnder)) {
+      if (rules != _fitUnder) _fit.clear();
+      _fitUnder = rules;
+    }
+    if (_fit[name] case final fit?) return fit;
+    assert(++nameChecks > 0);
+    if (_fit.length >= namesKept) _fit.remove(_fit.keys.first);
+    return _fit[name] = automodCheckName(name, rules).ok;
+  }
+
+  final Map<String, bool> _fit = {};
+  AutomodRules? _fitUnder;
+
+  /// The most names whose reading is kept.
+  static const namesKept = 500;
+
+  /// How many names were checked against the word list, for a test to count (test/circles/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int nameChecks = 0;
 
   /// Sanitizes [m]'s display name, reply quote, and plugin note details when unfit under [activeRules].
   HangoutMessage fitMessage(
@@ -240,7 +346,7 @@ class SpaceModeration {
     var reply = m.reply, note = m.note;
     if (reply case final r?) {
       final quoted = findQuoted(r.id);
-      final badName = r.name.isNotEmpty && r.name != quoted?.name && !automodCheckName(r.name, activeRules).ok;
+      final badName = r.name.isNotEmpty && r.name != quoted?.name && !_fitName(r.name, activeRules);
       final badWords = unfit(r.text) && (quoted == null || SpaceReply.of(quoted).text != r.text);
       if (badName || badWords) {
         reply = SpaceReply(id: r.id, from: r.from, name: badName ? standInName(r.from) : r.name, text: badWords ? '…' : r.text);
@@ -280,13 +386,49 @@ class SpaceModeration {
     }
   }
 
+  /// Whether [approval] would be accepted into [_approvals], checked before verifying its P-256 signature.
+  bool wantsApproval(
+    AutomodApproval approval, {
+    required HangoutMessage? existing,
+    required bool Function(String by, HangoutMessage m) canApprove,
+    bool canPreempt = false,
+  }) {
+    if (existing != null && !canApprove(approval.by, existing)) return false;
+    if (existing != null && approval.edited == (existing.edited ?? 0) && !approval.covers(approval.edited, automodTextOf(existing))) {
+      return false;
+    }
+    final bySigner = _approvals[approval.id];
+    if (bySigner == null) return true;
+    final had = bySigner[approval.by];
+    if (had != null) {
+      if (had.verified) {
+        return !(had.approval.edited > approval.edited || (had.approval.edited == approval.edited && had.approval.words == approval.words));
+      }
+      // Unverified disk entry: skip only an exact duplicate so a tampered entry can never mask a valid live approval.
+      final a = had.approval;
+      if (a.edited == approval.edited && a.words == approval.words && a.byKey == approval.byKey && a.sig == approval.sig) {
+        return false;
+      }
+      return true;
+    }
+    if (bySigner.length >= signersMost) {
+      if (existing != null && approval.edited <= (existing.edited ?? 0) && isApproved(existing, canApprove: canApprove)) {
+        return false;
+      }
+      if (existing == null && !canPreempt) return false;
+    }
+    return true;
+  }
+
   /// Records a signed moderator [approval] (validated against [existing] message when present), enforces per-message
-  /// and global caps, persists `'a'`, and reports whether a held item should be released or [heldOwn] cleared.
+  /// and global caps, persists `'a'` (or marks dirty when [save] is false for batched sync ingestion), and reports
+  /// whether a held item should be released or [heldOwn] cleared.
   ApprovalTakeResult takeApproval(
     AutomodApproval approval, {
     required HangoutMessage? existing,
     required bool Function(String by, HangoutMessage m) canApprove,
     required AutomodVerdict? Function(HangoutMessage m) verdictOf,
+    bool save = true,
   }) {
     if (existing != null && !canApprove(approval.by, existing)) return (releaseHeld: false, ownCleared: false);
     if (existing != null && approval.edited == (existing.edited ?? 0) && !approval.covers(approval.edited, automodTextOf(existing))) {
@@ -294,19 +436,34 @@ class SpaceModeration {
     }
     final bySigner = _approvals.remove(approval.id) ?? {};
     _approvals[approval.id] = bySigner;
-    final had = bySigner[approval.by];
-    if (had != null && (had.edited > approval.edited || (had.edited == approval.edited && had.words == approval.words))) {
+    var had = bySigner[approval.by];
+    if (had != null && !had.verified) {
+      if (had.approval.signedIn(room)) {
+        had.verified = true;
+        _verifiedCount++;
+      } else {
+        _dropApprovalEntry(bySigner, approval.by);
+        had = null;
+      }
+    }
+    if (had != null && (had.approval.edited > approval.edited || (had.approval.edited == approval.edited && had.approval.words == approval.words))) {
       return (releaseHeld: false, ownCleared: false);
     }
-    bySigner.remove(approval.by);
-    bySigner[approval.by] = approval;
+    _dropApprovalEntry(bySigner, approval.by);
+    bySigner[approval.by] = _StoredApproval(approval, verified: true);
+    _verifiedCount++;
     while (bySigner.length > signersMost) {
-      bySigner.remove(bySigner.keys.first);
+      _dropApprovalEntry(bySigner, bySigner.keys.first);
     }
     while (_approvals.length > approvalsKept) {
-      _approvals.remove(_approvals.keys.first);
+      _dropApprovalMessage(_approvals.keys.first);
     }
-    _keepApprovals();
+    if (save) {
+      _approvalsDirty = false;
+      _keepApprovals();
+    } else {
+      _approvalsDirty = true;
+    }
     final h = _held[approval.id];
     final releaseHeld = h != null && verdictOf(h.message) == null;
     var ownCleared = false;
@@ -317,17 +474,66 @@ class SpaceModeration {
     return (releaseHeld: releaseHeld, ownCleared: ownCleared);
   }
 
+  /// Flushes persisted `'a'` if batched approvals were accepted with `save: false`.
+  void saveApprovals() {
+    if (!_approvalsDirty) return;
+    _approvalsDirty = false;
+    _keepApprovals();
+  }
+
   /// Produces `amoks` sync batches (at most [approvalsAtOnce] per packet), optionally filtered to [onlyMessageIds].
+  /// Lazily verifies persisted entries before relaying and drops any tampered ones.
   List<List<Map<String, Object>>> approvalSyncBatches({Set<String>? onlyMessageIds}) {
     if (_approvals.isEmpty) return const [];
-    final all = [
-      for (final m in _approvals.values)
-        for (final a in m.values)
-          if (onlyMessageIds == null || onlyMessageIds.contains(a.id)) a.toJson(),
-    ];
+    final all = <Map<String, Object>>[];
+    List<String>? emptyIds;
+    for (final idEntry in _approvals.entries) {
+      if (onlyMessageIds != null && !onlyMessageIds.contains(idEntry.key)) continue;
+      final bySigner = idEntry.value;
+      List<String>? badSigners;
+      for (final signerEntry in bySigner.entries) {
+        final stored = signerEntry.value;
+        if (!stored.verified) {
+          if (stored.approval.signedIn(room)) {
+            stored.verified = true;
+            _verifiedCount++;
+          } else {
+            (badSigners ??= []).add(signerEntry.key);
+            continue;
+          }
+        }
+        all.add(stored.approval.toJson());
+      }
+      if (badSigners != null) {
+        for (final by in badSigners) {
+          _dropApprovalEntry(bySigner, by);
+        }
+        if (bySigner.isEmpty) (emptyIds ??= []).add(idEntry.key);
+      }
+    }
+    if (emptyIds != null) {
+      for (final id in emptyIds) {
+        _dropApprovalMessage(id);
+      }
+    }
+    if (all.isEmpty) return const [];
     return [
       for (var i = 0; i < all.length; i += approvalsAtOnce) all.sublist(i, math.min(i + approvalsAtOnce, all.length)),
     ];
+  }
+
+  void _dropApprovalEntry(Map<String, _StoredApproval> bySigner, String by) {
+    final removed = bySigner.remove(by);
+    if (removed != null && removed.verified) _verifiedCount--;
+  }
+
+  void _dropApprovalMessage(String id) {
+    final removed = _approvals.remove(id);
+    if (removed != null) {
+      for (final stored in removed.values) {
+        if (stored.verified) _verifiedCount--;
+      }
+    }
   }
 
   /// Updates a moderator session mute for [id].
@@ -337,5 +543,5 @@ class SpaceModeration {
   void clearHeldMute(String id) => heldMutes.remove(id);
 
   void _keepHeld() => _writePart('h', jsonEncode([for (final h in heldMessages) {...h.message.toJson(), 'f': h.message.from}]));
-  void _keepApprovals() => _writePart('a', jsonEncode([for (final m in _approvals.values) for (final a in m.values) a.toJson()]));
+  void _keepApprovals() => _writePart('a', jsonEncode([for (final m in _approvals.values) for (final a in m.values) a.approval.toJson()]));
 }

@@ -13,10 +13,10 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * The colour of your bubbles everywhere (`bubble` in the "ui" preferences, lib/accent.dart's accent), kept in step
+ * The colour of your bubbles everywhere (`bubble` in the "ui" preferences, lib/appearance/accent.dart's accent), kept in step
  * with Ghost Keyboard's colour (Matt, 2026-11-15: "make the color themes available the same as the ghost messaging app
  * and keep the two in sync"). The keyboard offers the same colours by the same ids (its AccentSync.kt, the list of
- * lib/backgrounds.dart's `bubbleColors`), worn as its enter key's.
+ * lib/appearance/backgrounds.dart's `bubbleColors`), worn as its enter key's.
  *
  * Each app keeps its choice and when it was made (`bubble_at` here), and answers the other with the two at
  * `content://<package>.accent/current` ([AccentProvider]). Whichever was chosen last wins: each app asks the other as
@@ -30,7 +30,7 @@ object AccentSync {
     const val KEYBOARD = "com.infamousvague.devkeyboard"
     private const val KEYBOARD_AUTHORITY = "$KEYBOARD.accent"
 
-    /** lib/backgrounds.dart's `bubbleColors` ids, the keyboard's AccentSync.COLOURS. */
+    /** lib/appearance/backgrounds.dart's `bubbleColors` ids, the keyboard's AccentSync.COLOURS. */
     val IDS = listOf("ghost", "ink", "wallpaper", "white", "silver", "gray", "graphite", "blue", "indigo", "purple", "pink", "red", "orange", "yellow", "green", "mint")
 
     private fun ui(context: Context) = context.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
@@ -45,13 +45,13 @@ object AccentSync {
      */
     fun current(context: Context): Pair<String, Long> {
         val ui = ui(context)
-        val chosen = ui.getString("bubble", null)
+        val chosen = ui.getString("bubble", null)?.takeIf { it.isNotEmpty() }
         val at = ui.getString("bubble_at", null)?.toLongOrNull() ?: if (chosen != null) 1L else 0L
         return known(context, chosen ?: "white") to at
     }
 
     /**
-     * [id] as the keyboard knows it. A look's own bubbles ('theme', lib/looks.dart) are no colour of the keyboard's, so
+     * [id] as the keyboard knows it. A look's own bubbles ('theme', lib/appearance/looks.dart) are no colour of the keyboard's, so
      * it is told the look's nearest one, which the app keeps beside the look as `theme_bubble` (Matt, 2026-11-16:
      * "spend some time making a few themes for ghost").
      */
@@ -105,7 +105,7 @@ object AccentSync {
         val taken = take(mineAt, id, at) ?: return false
         // Compared with what is stored, not its mapped id: a look's own 'theme' maps to, say, "blue", and the keyboard
         // then choosing blue itself changed the stored id without telling the screens, which kept 'theme'.
-        val stored = ui(context).getString("bubble", null) ?: "white"
+        val stored = ui(context).getString("bubble", null)?.takeIf { it.isNotEmpty() } ?: "white"
         ui(context).edit().putString("bubble", taken).putString("bubble_at", at.toString()).apply()
         if (taken != stored) { Bus.prefsChanged(); nowChanged(context) }
         return taken != stored
