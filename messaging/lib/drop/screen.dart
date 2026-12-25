@@ -1,3 +1,5 @@
+// The panels of Drop (text and files to your other devices or a verified friend) and Share Location (one place, once).
+// Opened from a chat, the shell and the Marketplace. What it sends goes through lib/drop/host.dart.
 import 'dart:async';
 import 'dart:io';
 
@@ -7,32 +9,32 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../account/account.dart';
+import '../compute/native_compute.dart' show useNativeCompute;
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../desktop/platform.dart';
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import '../friends/buddies.dart';
 import '../friends/file_card.dart';
-import '../keys.dart';
+import '../app/keys.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 import '../sms.dart';
-import '../ui/common.dart' hide clock;
+import '../ui/common/common.dart' hide clock;
 import '../ui/plugins_page/market_parts.dart';
-import '../ui/safety_number_ui.dart';
+import '../ui/account/safety_number_ui.dart';
 import '../vault/host.dart' show verifiedBuddy;
-import '../voice/hangout.dart' show OutgoingFile;
+import '../files/chat_uploads.dart' show OutgoingFile;
 import 'host.dart';
 import 'street_map.dart';
 import 'wire.dart';
 
 bool _pulling = false;
 
-bool receiveDrop(BuildContext context) {
-  final host = Transfers.live;
+bool receiveDrop(BuildContext context) => _requestDrop(context, Transfers.live);
+
+bool _requestDrop(BuildContext context, Transfers? host) {
   final permit = host?.grant(false);
   if (host == null || permit == null || !permit()) return false;
   if (_pulling) return true;
@@ -52,7 +54,12 @@ Future<void> _receive(
   Parcel? latest() => host.inbox(false).where((i) => i.peer == me).firstOrNull;
   if (latest() == null) {
     toast(context, 'Requesting text from your other devices…');
-    await host.offer(me, null, permit);
+    try {
+      await host.offer(me, null, permit);
+    } catch (_) {
+      if (context.mounted && permit()) toast(context, 'Could not reach your other devices.');
+      return;
+    }
   }
   if (!context.mounted || !permit()) return;
   final item = latest();
@@ -141,7 +148,12 @@ class TransferPanel extends StatefulWidget {
     required this.permit,
     required this.pin,
     this.friend,
+    this.photoPlatform,
   });
+
+  /// Which picker owns its results. Android supplies content URIs, iOS
+  /// supplies temporary copies and a desktop supplies the original files.
+  final String? photoPlatform;
   final Transfers host;
   final Permit permit;
   final bool pin;
@@ -149,6 +161,8 @@ class TransferPanel extends StatefulWidget {
   @override
   State<TransferPanel> createState() => _Panel();
 }
+
+enum _Export { save, share, copy }
 
 class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   Transfers get host => widget.host;
@@ -200,6 +214,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
 
   void _disarm() {
     armTimer?.cancel();
+    armTimer = null;
     if (host.armed == _answer) host.armed = null;
     armedUntil = 0;
     _refresh();
@@ -211,6 +226,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       return;
     }
     if (!visible) return;
+    armTimer?.cancel();
     armedUntil = clock() + 120000;
     host.armed = _answer;
     armTimer = Timer(const Duration(minutes: 2), _disarm);
@@ -218,7 +234,12 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   }
 
   Future<String?> _answer() async {
+    // A clipboard reply belongs to the permission that started the read.
+    // A later grant must neither authorize this reply nor be consumed by it.
+    final grant = armTimer;
     bool safe() =>
+        grant != null &&
+        identical(grant, armTimer) &&
         visible &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
         clock() < armedUntil;
@@ -227,7 +248,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       return safe() ? data?.text : null;
     } finally {
-      _disarm();
+      if (identical(grant, armTimer)) _disarm();
     }
   }
 
@@ -344,24 +365,20 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
   }
 
   Future<void> _photos() async {
-    if (PlatformInfo.isAndroid) {
-      final selected = <PickedFile>[];
-      try {
-        for (final uri in (await Sms.instance.pickImages()).take(5)) {
-          selected.add((
-            path: (await Sms.instance.keepFile(uri)).path,
-            owned: true,
-          ));
-        }
-      } catch (_) {
-        _discard(selected);
-        rethrow;
+    final platform = widget.photoPlatform ?? PlatformInfo.operatingSystem;
+    if (platform == 'android') {
+      final photos = await Sms.instance.pickImages();
+      if (photos.length > FileCard.mostFiles) {
+        status = 'Choose up to five files.';
+        return;
       }
-      _stage(selected);
+      _stage(await FilePlatform.keepPicked(photos));
     } else {
       _stage([
-        for (final p in await MacPlatform.pickPictures(most: 5))
-          (path: p, owned: PlatformInfo.isIOS),
+        for (final p in await MacPlatform.pickPictures(
+          most: FileCard.mostFiles,
+        ))
+          (path: p, owned: platform == 'ios'),
       ]);
     }
   }
@@ -370,10 +387,11 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     path.split(PlatformInfo.pathSeparator).last.split('/').last,
   );
   Future<Json?> _files(Permit allowed) async {
-    final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
-    final channel = FileCard.channelOf(seed);
-    final files = <SpaceFile>[];
+    // Validate the whole selection before uploading. An invalid later
+    // attachment should never leave earlier files on the relay.
+    final pending = <OutgoingFile>[];
     for (final pick in picks.toList()) {
+      if (!allowed()) return null;
       final path = pick.path;
       final name = _filename(path);
       final size = await File(path).length();
@@ -381,16 +399,24 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
         status = 'Choose files up to 512 MB each.';
         return null;
       }
+      pending.add(
+        OutgoingFile(
+          path: path,
+          name: name,
+          size: size,
+          mime: FileKind.mimeOf(name),
+        ),
+      );
+    }
+    final seed = NetCrypto.hex(NetCrypto.randomBytes(32));
+    final channel = FileCard.channelOf(seed);
+    final files = <SpaceFile>[];
+    for (final file in pending) {
       if (!allowed()) return null;
       files.add(
         await FilesStore.instance.uploadForChat(
           channel,
-          OutgoingFile(
-            path: path,
-            name: name,
-            size: size,
-            mime: FileKind.mimeOf(name),
-          ),
+          file,
           byName: '',
           thumbMost: 1024,
           moved: () {},
@@ -445,11 +471,11 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _save(
+  Future<void> _export(
     Parcel item,
     FileCard card,
     SpaceFile file,
-    bool copy,
+    _Export action,
   ) async {
     if (!current || !item.active) return;
     final path = await FilesStore.instance.fetch(
@@ -457,23 +483,26 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       file,
     );
     if (!current || !item.active) return;
-    final digest = await sha256.bind(File(path).openRead()).first;
-    if (digest.toString() != file.sha || !current || !item.active) {
+    final digest = useNativeCompute
+        ? await shaOfFileAside(path)
+        : (await sha256.bind(File(path).openRead()).first).toString();
+    if (digest != file.sha || !current || !item.active) {
       status = 'File expired or could not be verified.';
       return;
     }
-    if (copy) {
-      status = await FilePlatform.copyPicture(path, file.name)
-          ? 'Picture copied'
-          : 'Could not copy picture';
-    } else if (FilePlatform.canSave) {
-      status = await FilePlatform.save(
-        path,
-        file.name,
-        FileKind.mimeOf(file.name),
-      );
-    } else if (FilePlatform.canShare) {
-      await FilePlatform.share(path, file.name, FileKind.mimeOf(file.name));
+    switch (action) {
+      case _Export.copy:
+        status = await FilePlatform.copyPicture(path, file.name)
+            ? 'Picture copied'
+            : 'Could not copy picture';
+      case _Export.save:
+        status = await FilePlatform.save(
+          path,
+          file.name,
+          FileKind.mimeOf(file.name),
+        );
+      case _Export.share:
+        await FilePlatform.share(path, file.name, FileKind.mimeOf(file.name));
     }
   }
 
@@ -566,7 +595,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       button: true,
       selected: active,
       label: name(id),
-      child: GestureDetector(onTap: () => _choose(id), child: avatar),
+      child: HoverTarget(child: GestureDetector(onTap: () => _choose(id), child: avatar)),
     );
   }
 
@@ -638,7 +667,12 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
         _action(
           'Files',
           Lucide.filePlus,
-          () => _run(() async => _stage(await FilePlatform.pick(most: 5))),
+          // Ask for one extra so a picker that truncates the result cannot
+          // silently stage a partial selection for the user to send.
+          () => _run(
+            () async =>
+                _stage(await FilePlatform.pick(most: FileCard.mostFiles + 1)),
+          ),
         ),
     ]),
     gap,
@@ -837,18 +871,30 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                   children: [
                     Text('${file.name} · ${fileSize(file.size)}'),
                     _buttons([
-                      if (FilePlatform.canSave || FilePlatform.canShare)
+                      if (FilePlatform.canSave)
                         _action(
-                          FilePlatform.canSave ? 'Save' : 'Share',
+                          'Save',
                           Lucide.arrowDownToLine,
-                          () => _run(() => _save(item, card, file, false)),
+                          () => _run(
+                            () => _export(item, card, file, _Export.save),
+                          ),
+                        ),
+                      if (FilePlatform.canShare)
+                        _action(
+                          'Share',
+                          Lucide.share2,
+                          () => _run(
+                            () => _export(item, card, file, _Export.share),
+                          ),
                         ),
                       if (FilePlatform.canCopyPicture &&
                           FileKind.drawsAsPicture(file.name))
                         _action(
                           'Copy picture',
                           Lucide.copy,
-                          () => _run(() => _save(item, card, file, true)),
+                          () => _run(
+                            () => _export(item, card, file, _Export.copy),
+                          ),
                         ),
                     ]),
                   ],
@@ -976,7 +1022,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
                                 value: binding == null ? null : Text(binding),
                                 onPress: busy
                                     ? null
-                                    : () => receiveDrop(context),
+                                    : () => _requestDrop(context, host),
                               ),
                             ],
                           ),

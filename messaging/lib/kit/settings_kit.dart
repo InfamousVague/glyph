@@ -7,26 +7,17 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart' show UsageLabeled;
-import '../l10n/words.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
+import '../l10n/words.dart';
+import '../ui/motion/motion.dart';
 import 'fold.dart';
 import 'graphite.dart';
 import 'settings_icons.dart';
 import 'settings_type.dart';
 import 'wallet_hues.dart';
 
-// The settings vocabulary: a port of the web app's src/app/settings/kit/settingsKit.tsx with the `setk-*` rules of
-// settings.css that dress it. Every pane says what it says through these, so the panes cannot each grow a dialect:
-// one card (PaneSection), one row (SettingRow), one hero, one callout, one empty state, one footnote.
-//
-// Each class is one export of settingsKit.tsx, and each number is the stylesheet's own, read through the tokens.
-// What the page does with selectors is done here with two small scopes:
-// - a pane (`.settingsScreen__pane`) is a [SettingsPaneScope], which the screen puts over a section's page. Inside
-//   one, a row's icon wears its chip in the section's colour, the cards arrive one after another, and a part can be
-//   found by its name and lit (`[data-found]`);
-// - a card (`.setk__card`) is a `GlacierScope(classes: {'setk__card'})`, which is how a segmented control on it gets
-//   the deeper track settings.css gives it (../settings_css.dart).
+export 'settings_icons.dart';
+export 'settings_type.dart' show pageText;
 
 /// Common title metrics for the navigation column and its detail pane.
 class SettingsTitle extends StatelessWidget {
@@ -173,8 +164,7 @@ class SettingsPaneScope extends InheritedWidget {
 
 /// Whether the setting a search's hit or a link is looking for on this page is one of [names], folded as the finder
 /// folds them: for a part that keeps rows behind Simple's More (GHST-103), which opens it in place for one of them so
-/// the row is there to be found and lit (Matt, 2026-10-29: "Add the ability to search settings and plugins from the
-/// command search", whose results reach the rows Simple keeps behind More). False where nothing is looked for, and
+/// the row is there to be found and lit. False where nothing is looked for, and
 /// outside Settings.
 bool settingsSought(BuildContext context, Iterable<String> names) {
   final seeking = SettingsPaneScope.maybeOf(context)?.seeking;
@@ -273,9 +263,9 @@ class SettingsActions extends StatelessWidget implements PaneFindable {
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: state.hovered && accent != null ? accent.withValues(alpha: .48) : t.color('app-rule')),
+              border: Border.all(color: t.color('app-rule')),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
@@ -517,12 +507,10 @@ class PaneSection extends StatelessWidget {
     final panel = compact && t.raw('app-settings-group') == 'panel';
     final side = EdgeInsets.symmetric(horizontal: compact ? (panel ? 14 : _rowInset) : t.space(2));
 
-    final rows = <Widget>[];
-    for (var i = 0; i < children.length; i++) {
-      final child = children[i];
-      final ruled = i > 0 && _isRow(child) && _isRow(children[i - 1]);
-      rows.add(ruled ? DecoratedBox(position: DecorationPosition.foreground, decoration: _RowRule(t), child: Padding(padding: EdgeInsets.only(top: t.len('glacier-hairline')), child: child)) : child);
-    }
+    // A row that comes with a switch opens under it, and closes up when the switch goes back.
+    final rows = Comings(group: title, same: _Ruled.same, children: [
+      for (var i = 0; i < children.length; i++) _Ruled(line: i > 0 && _isRow(children[i]) && _isRow(children[i - 1]), child: children[i]),
+    ]);
 
     Widget section = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -547,13 +535,13 @@ class PaneSection extends StatelessWidget {
                 border: Border.all(color: t.color('app-card-rule')),
                 borderRadius: BorderRadius.circular(t.radius('lg')),
               ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+              child: rows,
             ),
           )
         else if (compact && settingsStandard(t))
           GlacierScope(
             classes: const {'setk__card'},
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+            child: rows,
           )
         else GlacierScope(
           classes: const {'setk__card'},
@@ -569,7 +557,7 @@ class PaneSection extends StatelessWidget {
               borderRadius: BorderRadius.circular(t.radius('lg')),
               child: ColoredBox(
                 color: t.color('app-paper-2'),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+                child: rows,
               ),
             ),
           ),
@@ -586,6 +574,26 @@ class PaneSection extends StatelessWidget {
   }
 
   static bool _isRow(Widget child) => child is PaneRow;
+}
+
+/// One row of a card, with the hairline over it where it follows another.
+class _Ruled extends StatelessWidget {
+  const _Ruled({required this.line, required this.child});
+  final bool line;
+  final Widget child;
+
+  /// Two rows are the same one where they are of one kind and say the same.
+  static bool same(Widget a, Widget b) {
+    final x = (a as _Ruled).child, y = (b as _Ruled).child;
+    return Widget.canUpdate(x, y) && (x is! SettingRow || x.key != null || x.label == (y as SettingRow).label);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (!line) return child;
+    return DecoratedBox(position: DecorationPosition.foreground, decoration: _RowRule(t), child: Padding(padding: EdgeInsets.only(top: t.len('glacier-hairline')), child: child));
+  }
 }
 
 /// The heading over a card ([PaneSection.title]), and over the plugins' pages on Settings' list: small muted capitals.
@@ -640,9 +648,9 @@ class _RowRulePainter extends BoxPainter {
 /// implementing this.
 abstract interface class PaneRow {}
 
-/// A page's own widget that Settings' search can read (lib/ui/settings.dart's pageEntries): what it draws, as (name,
+/// A page's own widget that Settings' search can read (lib/ui/settings/settings.dart's pageEntries): what it draws, as (name,
 /// caption) pairs, where it isn't the kit's cards and rows handed over plain. Without it, a widget of a page's own is
-/// nothing to the search (Matt, 2026-12-05: "Searching for Tor in the settings yields nothing").
+/// nothing to the search.
 abstract interface class PaneFindable {
   /// Each card's title (with an empty caption) and each row's label with its hint, in the language drawn.
   List<(String, String)> get findable;
@@ -679,10 +687,7 @@ class SettingRowBox extends StatelessWidget implements PaneRow {
 Widget settingsRowSurface(BuildContext context, PressState state, Widget child, {bool selected = false}) {
   final t = context.tokens;
   final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
-  final plain = compact && settingsStandard(t) && t.raw('app-settings-group') != 'panel';
-  final fill = selected || state.pressed ? t.color('app-paper-3')
-      : state.hovered ? (plain ? t.color('app-paper-2') : t.color('app-ink').withValues(alpha: .08))
-      : const Color(0x00000000);
+  final fill = selected || state.pressed ? t.color('app-paper-3') : const Color(0x00000000);
   final radius = compact && settingsDesktop(t) ? 8.0 : t.radius('sm');
   return Stack(fit: StackFit.passthrough, children: [
     Positioned.fill(
@@ -716,15 +721,21 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     this.onPress,
     this.onMenu,
     this.pressIsMenu = false,
+    this.reserveChevron = false,
     this.layout = SettingRowLayout.trailing,
     this.disabled = false,
     this.disabledReason,
     this.labelColor,
     this.iconWash,
+    this.copies = true,
   });
 
   final Widget? icon;
   final String label;
+
+  /// Whether the two sheets, where they are the [icon], say that a press copies, and so turn to a tick once it has. Off
+  /// where they stand for something else: a server to clone.
+  final bool copies;
 
   /// The tile under [icon] where not its section's hue at 16%: a darker one on a dark form (Share feedback's, GMFB-136).
   final Color? iconWash;
@@ -755,6 +766,9 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
   /// The press itself brings up the thing's menu (a paired computer's, a recording's), so a hold or a mouse's other
   /// button brings up the same: a menu is never the left button's only.
   final bool pressIsMenu;
+
+  /// Keep the trailing chevron in loading layouts without installing a tap handler.
+  final bool reserveChevron;
 
   /// `trailing` seats the control at the row's end; `stacked` gives it the full width below the text.
   final SettingRowLayout layout;
@@ -819,9 +833,11 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
 
     bool stacked(double width) => layout == SettingRowLayout.stacked ||
         (layout == SettingRowLayout.adaptive && width < t.lenOf('30rem'));
-    Widget main(double width) => Row(
+    // A Copy says it was done where it was pressed.
+    final copies = this.copies && onPress != null && glyph is AppIcon && glyph.icon == Lucide.copy && !_bevel(t);
+    Widget main(double width, bool said) => Row(
           children: [
-            if (chip != null) ...[chip, SizedBox(width: gap)],
+            if (chip != null) ...[copies ? CopyMark(said: said, size: graphite ? 18 : glyph.size, color: glyph.color ?? (accent == null || !compact ? t.color(compact ? 'app-ink-3' : 'app-ink') : settingsIconInk(t, accent)), child: chip) : chip, SizedBox(width: gap)],
             Expanded(child: text),
             if (value != null) ...[
               SizedBox(width: gap),
@@ -839,7 +855,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
               SizedBox(width: gap),
               if (layout == SettingRowLayout.adaptive) SizedBox(width: math.min(width * .55, t.lenOf(graphite ? '17rem' : '19rem')), child: trailing) else trailing,
             ],
-            if (onPress != null) ...[
+            if (onPress != null || reserveChevron) ...[
               SizedBox(width: graphite ? 6 : gap),
               ExcludeSemantics(child: graphite
                   ? AppIcon(settingsOutline(Lucide.chevronRight), size: 16, strokeWidth: 1.8, color: t.color('app-ink-3'))
@@ -848,7 +864,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
           ],
         );
 
-    Widget content() => ConstrainedBox(
+    Widget content([bool said = false]) => ConstrainedBox(
       constraints: BoxConstraints(minHeight: graphite ? 52 : compact ? (desktop ? 44 : 48) : 0),
       child: Padding(
         padding: padding,
@@ -858,7 +874,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              main(box.maxWidth),
+              main(box.maxWidth, said),
               if (trailing != null && stacked(box.maxWidth)) Padding(padding: EdgeInsets.only(top: gap), child: trailing),
             ],
           ),
@@ -869,14 +885,15 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     final Widget row;
     if (onPress != null) {
       // The pressable row is its own button but draws exactly like the others.
-      row = Opacity(
-        opacity: _off ? 0.5 : 1,
-        child: GlacierPressable(
-          onPressed: _off ? null : onPress,
-          onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
-          builder: (context, state) => settingsRowSurface(context, state, content()),
-        ),
+      Widget pressable([bool said = false, VoidCallback? say]) => GlacierPressable(
+        onPressed: _off ? null : say == null ? onPress : () {
+          say();
+          onPress!();
+        },
+        onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
+        builder: (context, state) => settingsRowSurface(context, state, content(said)),
       );
+      row = Opacity(opacity: _off ? 0.5 : 1, child: copies ? CopyAnswer(builder: (_, said, say) => pressable(said, say)) : pressable());
     } else {
       final plain = content();
       final held = onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);
@@ -994,7 +1011,7 @@ class PaneHero extends StatelessWidget {
               offset: -3,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: state.pressed ? t.color('app-paper-3') : state.hovered ? t.color('app-ink').withValues(alpha: .08) : null,
+                  color: state.pressed ? t.color('app-paper-3') : null,
                   borderRadius: BorderRadius.circular(t.radius('sm')),
                 ),
                 child: inner,
@@ -1232,9 +1249,9 @@ class SettingsWord extends StatelessWidget {
       builder: (context, state) {
         final ink = state.disabled
             ? t.color('glacier-text-subtle')
-            : color ?? (state.pressed || state.hovered ? t.color('glacier-text') : t.color('glacier-text-muted'));
+            : color ?? (state.pressed ? t.color('glacier-text') : t.color('glacier-text-muted'));
         Widget word = DefaultTextStyle(
-          style: _weighted(t, base, weight).copyWith(color: ink, decoration: state.hovered && color != null ? TextDecoration.underline : null),
+          style: _weighted(t, base, weight).copyWith(color: ink),
           child: IconTheme.merge(data: IconThemeData(color: ink), child: child),
         );
         if (semanticLabel != null) word = ExcludeSemantics(child: word);
@@ -1321,7 +1338,7 @@ class GoWord extends StatelessWidget implements UsageLabeled {
             color: ink,
             decoration: TextDecoration.underline,
             decorationColor: ink,
-            decorationThickness: t.len('glacier-hairline') * (state.hovered ? 2 : 1),
+            decorationThickness: t.len('glacier-hairline'),
           ),
         ),
       ),
@@ -1389,7 +1406,7 @@ class Pick extends StatelessWidget implements UsageLabeled {
                     builder: (context, on, _) => CustomPaint(
                       size: Size.square(dot),
                       // `border: 2px solid`, then `box-shadow: inset 0 0 0 0.3rem` growing in from it.
-                      painter: _PickPainter(ring: state.hovered ? ink : Color.lerp(t.color('app-ink-3'), ink, on)!, fill: ink, inset: 2 + t.lenOf('0.3rem') * on, border: 2),
+                      painter: _PickPainter(ring: Color.lerp(t.color('app-ink-3'), ink, on)!, fill: ink, inset: 2 + t.lenOf('0.3rem') * on, border: 2),
                     ),
                   ),
                 ),

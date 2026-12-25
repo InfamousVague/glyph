@@ -1,7 +1,5 @@
-/// The wallet's panel: a drawer that rises over the chat from the wallet in its message bar (Matt, 2026-11-28: "I'd like
-/// to have a physical wallet icon in the chatbar that shows stats like balances send request etc", then "make the
-/// wallet open in a drawer with better iconography and colors"). Everything the wallet does in a chat is a press away
-/// from here:
+/// The wallet's panel: a drawer that rises over the chat from the wallet in its message bar. Everything the wallet
+/// does in a chat is a press away from here:
 ///
 /// - **Balances**: what the connected wallet holds of each asset, network by network, each named with its network
 ///   ("USDC on Monad"), read from the chains as the panel opens.
@@ -15,20 +13,18 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
-import '../drawer_head.dart';
+import '../common/common.dart';
+import '../shell/drawer_head.dart';
 import 'coin_icon.dart';
 import 'wallet_cards.dart';
 import 'wallet_request.dart';
@@ -64,7 +60,7 @@ typedef ChatRequest = ({WalletRequest card, bool mine, bool paid});
 /// "25 USDC on Monad · 0.05 MON on Monad", in the order the assets are offered; [none] for nothing.
 String totalsWords(Map<WalletAsset, BigInt> totals, {String none = 'Nothing yet'}) {
   final parts = [
-    for (final a in WalletAsset.all)
+    for (final a in WalletAsset.known)
       if ((totals[a] ?? BigInt.zero) > BigInt.zero) a.amount(totals[a]!),
   ];
   return parts.isEmpty ? none : parts.join(' · ');
@@ -104,10 +100,7 @@ class WalletPanelScreen extends StatefulWidget implements UsagePage {
   State<WalletPanelScreen> createState() => _WalletPanelScreenState();
 }
 
-class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindingObserver, WalletAttending<WalletPanelScreen> {
-  final Map<String, BigInt?> _holds = {};
-  final Set<String> _asked = {};
-
+class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindingObserver, WalletAttending<WalletPanelScreen>, WalletBalances<WalletPanelScreen> {
   @override
   Wallet get wallet => widget.wallet ?? Wallet.instance;
   Payments get _ledger => widget.ledger ?? Payments.instance;
@@ -135,21 +128,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
     super.dispose();
   }
 
-  void _read(WalletAsset a) {
-    if (!_asked.add(a.id)) return;
-    unawaited(
-      wallet.balance(a.chain, asset: a.native ? null : a).then((b) {
-        if (mounted) setState(() => _holds[a.id] = b);
-      }),
-    );
-  }
-
-  void _refresh() {
-    setState(() {
-      _asked.clear();
-      _holds.clear();
-    });
-  }
+  void _refresh() => setState(clearBalances);
 
   /// Opens [page] over the drawer's chat: the drawer goes first, so the page is the chat's own.
   void _go(WidgetBuilder page) {
@@ -207,9 +186,9 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
   );
 
   Widget _coinRow(Tokens t, WalletAsset a) {
-    if (wallet.loaded) _read(a);
-    final held = _holds[a.id];
-    final amount = !_holds.containsKey(a.id) ? '…' : (held == null ? 'Couldn\'t read' : coinsAbout(held, places: a.places, most: a.places < 4 ? a.places : 4));
+    final balance = balanceFor(a);
+    final held = balance.held;
+    final amount = (held == null ? 'Couldn\'t read' : coinsAbout(held, places: a.places, most: a.places < 4 ? a.places : 4));
     return Padding(
       key: ValueKey('wallet-panel-balance-${a.id}'),
       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(3)),
@@ -229,7 +208,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (!_holds.containsKey(a.id))
+              if (!balance.read)
                 BonedText('0.2500', key: ValueKey('wallet-panel-held-${a.id}'), label: null, style: pageText(t, t.fontSize('md'), weight: 'semibold'))
               else
                 Text(
@@ -253,7 +232,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(vertical: t.space(3)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: t.color('app-rule')),
         ),
@@ -281,7 +260,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
 
   Widget _tile(Tokens t, {required Key key, required LucideIcon icon, required Color color, required String title, required Map<WalletAsset, BigInt> totals}) {
     final shown = [
-      for (final a in WalletAsset.all)
+      for (final a in WalletAsset.known)
         if ((totals[a] ?? BigInt.zero) > BigInt.zero) a,
     ];
     return Expanded(
@@ -477,7 +456,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
             onPressed: () => _go((_) => WalletScreen(wallet: widget.wallet)),
             semanticLabel: 'Wallet settings',
             builder: (context, state) => Container(
-              decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
+              decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

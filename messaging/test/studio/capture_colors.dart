@@ -12,8 +12,8 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';
@@ -51,13 +51,13 @@ void main() {
     await data.start(
       images: {
         for (var i = 0; i < names.length; i++) '$i': encode('tool/design-studio/faces/$i.jpg'),
-        'cover': encode('site/art/space/hero.webp'),
+        'cover': encode('website/public/art/space/hero.webp'),
       },
     );
     final cover = FilesStore.instance.of(data.files).files.values.first;
     final path = FilesStore.instance.cachedPath(cover);
     File(path).parent.createSync(recursive: true);
-    File('site/art/space/desktop.webp').copySync(path);
+    File('website/public/art/space/desktop.webp').copySync(path);
     final phone = data.phone;
     phone.rows.removeWhere((row) => [3, 7].contains(row['id']));
     phone.rows.first['snippet'] = 'Can you make it by six?';

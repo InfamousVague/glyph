@@ -1,5 +1,5 @@
-//! ML-KEM-768 (NIST FIPS 203, August 2024) for forward secrecy's one-off keys (lib/net/forward_secrecy.dart): the
-//! three things lib/net/ml_kem.dart does in pure Dart, which the app still uses wherever this library is not there (a
+//! ML-KEM-768 (NIST FIPS 203, August 2024) for forward secrecy's one-off keys (packages/uplink_crypto/lib/forward_secrecy.dart): the
+//! three things packages/uplink_crypto/lib/ml_kem.dart does in pure Dart, which the app still uses wherever this library is not there (a
 //! browser, an iPhone, a library from before this), and which the tests hold this to, byte for byte.
 //!
 //! The work is Cryspen's libcrux-ml-kem (formally verified; nothing in it branches on or indexes by a secret; Neon on
@@ -103,7 +103,7 @@ fn wipe_pair(pair: &mut MlKem768KeyPair) {
 #[cfg(test)]
 mod tests {
     //! Held to Go 1.26's crypto/mlkem through test/vectors/ml_kem_768.json (tool/ml_kem_vectors.go writes it; the
-    //! Dart one, test/ml_kem_test.dart, is held to the same file), and to RustCrypto's SHAKE for the implicit rejection
+    //! Dart one, packages/uplink_crypto/test/ml_kem_test.dart, is held to the same file), and to RustCrypto's SHAKE for the implicit rejection
     //! value and Go's accumulated test. Then the C functions themselves, as the Dart side calls them.
 
     use super::*;

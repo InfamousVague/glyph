@@ -6,16 +6,15 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// One circle across every one of Uplink's relays, live (Matt, 2026-12-06: "run multiple instances of uplink across all
-/// relays and create a test circle to make sure all messages make it across all of the relays within a reasonable amount
-/// of time"). An app's connection on each relay, the box's the owner's, each a new identity; a circle made and joined by
+/// One circle across every one of Uplink's relays, live. An app's connection on each relay, the box's the owner's,
+/// each a new identity; a circle made and joined by
 /// all, its keys handed round; then each says one thing in its chat, and every other must hear every one, in time.
 ///
 /// It reaches the real relays, so it runs only when asked:

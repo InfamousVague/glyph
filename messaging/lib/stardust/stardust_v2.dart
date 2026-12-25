@@ -1,6 +1,5 @@
-/// Stardust with the chain as the only ledger (Stardust v2; Matt, 2026-12-09: "yes make it the only ledger", "migrate
-/// the gifted stardust to on chain", gas "Relay pays", "Stardust off iPhone"). The relay's side is its `/stardust`
-/// routes; the contracts are contracts/stardust/src/StardustV2.sol.
+/// Stardust with the chain as the only ledger (Stardust v2). The relay's side is its `/stardust`
+/// routes; the contracts are UplinkMessenger/contracts src/StardustV2.sol.
 ///
 /// - **Linking.** The built-in Uplink wallet (lib/wallet/own_wallet.dart) links itself to the account, one
 ///   personal-sign and no prompt, on any device with the recovery words, once the relay says v2 is on and no wallet is

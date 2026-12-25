@@ -2,10 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../me/me.dart' show MeStore;
+import '../me/me.dart' show MeStore, MeStoreKeep;
 
-/// A quiet line in a friend's conversation: their account began using a device not seen before (Matt, 2026-12-06, of
-/// "Keys heal after a device is broken into": "Yes, A2 next"). When it was first seen, and how many new devices it
+/// A quiet line in a friend's conversation: their account began using a device not seen before. When it was first seen, and how many new devices it
 /// stands for (repeats within [FriendDevices.foldWithin] are folded into one line).
 @immutable
 class NewDeviceNote {
@@ -87,7 +86,10 @@ class FriendDevices extends ChangeNotifier {
     while (_peers.length > mostPeers) {
       _peers.remove(_peers.entries.reduce((a, b) => b.value.first < a.value.first ? b : a).key);
     }
-    store.set(keptName, _peers.isEmpty ? '' : jsonEncode({for (final e in _peers.entries) e.key: e.value.toJson()}));
+    // Without telling the whole app: a conversation draws these lines from here, and is told by this. Each friend's
+    // device first heard from, and each held one let go, built every screen again (the sixth performance audit,
+    // lens-state4).
+    store.keep(keptName, _peers.isEmpty ? '' : jsonEncode({for (final e in _peers.entries) e.key: e.value.toJson()}));
   }
 
   /// The lines said in [peer]'s conversation, the oldest first.
@@ -190,7 +192,7 @@ class FriendDevices extends ChangeNotifier {
     /// Everything forgotten: signed out.
   void clear() {
     _peers.clear();
-    store.set(keptName, '');
+    store.keep(keptName, '');
     notifyListeners();
   }
 }

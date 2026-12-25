@@ -2,14 +2,13 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../../ui/common.dart' show GhostPage, Choice, showChoices;
+import '../../ui/common/common.dart' show GhostPage, Choice, showChoices;
 import '../../voice/soundboard.dart';
 import '../../voice/spotify_queue.dart';
 import 'call_media.dart';
-import 'manifest.dart';
+import 'package:uplink_plugin_kit/manifest.dart';
 
 /// Message content stays intact. The attribution, layout and typography
 /// belong to the app, including when a computed detail contains a URL.
@@ -155,7 +154,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(pad ? 4 : 3)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: t.color('app-ink').withValues(alpha: state.pressed ? 0.28 : 0.08)),
         ),
@@ -413,7 +412,7 @@ class _PortableToolPageState extends State<PortableToolPage> {
                       builder: (context, state) => Container(
                         padding: EdgeInsets.all(t.space(3)),
                         decoration: BoxDecoration(
-                          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                           borderRadius: BorderRadius.circular(t.radius('md')),
                         ),
                         child: Row(

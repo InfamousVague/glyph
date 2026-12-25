@@ -1,20 +1,16 @@
-/// A plugin on the Plugins page's shelves (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-/// plugins page with a marketplace like look how ghostmd has"), after Ghost.md's Market cards: a row card on a phone,
+/// A plugin on the Plugins page's shelves, after Ghost.md's Market cards: a row card on a phone,
 /// a card with a coloured head standing in a grid with room, and a featured card that is all colour. Each says Add,
 /// or that it is added, and opens the plugin's page when pressed.
 ///
-/// A plugin from another developer (Matt, 2026-11-20: "I would like users to be able to develop and submit their own
-/// plugins to our plugin marketplace") says so on its card: who made it, and that it was reviewed, or that it is in
+/// A plugin from another developer says so on its card: who made it, and that it was reviewed, or that it is in
 /// development and wasn't, or that it was withdrawn or doesn't run; and its first two tags.
 library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../settings_hover.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart' show StuckPackPlugin;
@@ -30,7 +26,10 @@ import '../../l10n/words.dart';
 /// Add, or that it is added: the end of a plugin's card. [onColour] is on the plugin's own colour (the featured card).
 /// [onAdd] null draws Add that can't be pressed (a listing this device can't take, its page says why); [adding] says
 /// a listing is on its way. A store pack that doesn't run has nothing here: its page has Remove.
-Widget addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added, required VoidCallback? onAdd, bool onColour = false, bool adding = false}) {
+Widget addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added, required VoidCallback? onAdd, bool onColour = false, bool adding = false}) =>
+    Adding(adding: adding, added: added, color: PluginHues.of(context.tokens, plugin.hue).start, child: _addOrAdded(context, plugin, added: added, onAdd: onAdd, onColour: onColour, adding: adding));
+
+Widget _addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added, required VoidCallback? onAdd, bool onColour = false, bool adding = false}) {
   final t = context.tokens;
   final c = PluginHues.of(t, plugin.hue);
   if (plugin is StuckPackPlugin) return const SizedBox.shrink();
@@ -134,8 +133,8 @@ class PluginCard extends StatelessWidget {
           visible: state.focused, radius: 8, offset: -1,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: SettingsHover(
-              active: active, hovered: state.hovered, color: t.color('app-paper-2'),
+            child: ColoredBox(
+              color: active ? t.color('app-paper-3') : const Color(0x00000000),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
                 child: Row(children: [
@@ -219,7 +218,7 @@ class PluginCard extends StatelessWidget {
           SizedBox(
             height: head,
             child: DecoratedBox(
-              decoration: BoxDecoration(gradient: c.gradient),
+              decoration: GradientBox(gradient: c.gradient),
               child: Stack(
                 clipBehavior: Clip.hardEdge,
                 fit: StackFit.expand,
@@ -294,12 +293,11 @@ class FeaturedPluginCard extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(radius),
             child: DecoratedBox(
-              decoration: BoxDecoration(gradient: c.gradient),
+              decoration: GradientBox(gradient: c.gradient),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   hueGlow(c, radius: radius),
-                  IgnorePointer(child: ColoredBox(color: c.on.withValues(alpha: state.hovered ? .08 : 0))),
                   // Faint, in the empty middle of the card's end and half past it: under the shelf's tag it made the
                   // tag hard to read, and low down it ran under Add.
                   PositionedDirectional(end: -t.space(8), top: t.space(12), child: AppIcon(plugin.icon, size: t.lenOf('6rem'), strokeWidth: 1.5, color: c.faint, wash: false)),

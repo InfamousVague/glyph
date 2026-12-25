@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:uplink_crypto/signer.dart';
 
 import '../relay_host/address.dart';
-import 'carrier.dart';
-import 'crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_link.dart';
 import 'hub_pass.dart';
 import 'moves.dart';
@@ -18,7 +18,7 @@ export 'package:uplink_crypto/signer.dart';
 // NetSigner and KeysSigner are in uplink_crypto (signer.dart) since 2026-12-10, where a plugin's review signature
 // reaches them too; exported from here so the app's imports stand.
 
-/// What a relay says of itself in its hub's hello (relay/lib/federation.dart `card`; docs/OPEN_NETWORK.md, section 4):
+/// What a relay says of itself in its hub's hello (services/relay/lib/federation.dart `card`; docs/network/open-network.md, section 4):
 /// its own name and key, the address it is known by where it claims one, the relay it stays linked to where it has no
 /// address of its own, and whether it talks to other relays. A relay from before says none of it.
 class HubRelay {
@@ -54,7 +54,7 @@ class HubRelay {
 
   /// Whether the hub that said [hello] is the relay [address] names: its card names that relay, and its `relaySig` is
   /// that relay's key's signature over `ghost-hub relay v1 `, the hub's number and the place dialled (the node id, or
-  /// the relay's name in memory: [GhostRelayAddress.signedHost]; relay/lib/federation.dart, signReached). A copy of
+  /// the relay's name in memory: [GhostRelayAddress.signedHost]; services/relay/lib/federation.dart, signReached). A copy of
   /// another relay's card proves nothing without the key (found in the third review, 2026-11-23).
   static bool proves(Map hello, GhostRelayAddress address) {
     final relay = from(hello['relay']), sig = hello['relaySig'], nonce = hello['hello'];
@@ -90,10 +90,9 @@ class RoomEvent {
   final bool putOut;
 }
 
-/// The route through a server's hub (relay/lib/hub.dart): this install dials out to it and is found there by its
+/// The route through a server's hub (services/relay/lib/hub.dart): this install dials out to it and is found there by its
 /// name. It is the one that works between any two networks today, and the one a peer-to-peer route is meant to
-/// take the place of (Matt, 2026-11-14: "for right now we can use our servers ... but in the future id like to be
-/// able to use a P2P decentralized relay").
+/// take the place of.
 ///
 /// A packet for someone who is not connected is kept by the hub and handed over when they next are. The hub sees
 /// names and sizes, never contents. It also keeps rooms ([join]), which a voice room and a group are made on.
@@ -113,7 +112,7 @@ class HubCarrier implements Carrier, QuietSender {
   int signedInAt = 0, heardAt = 0;
 
   /// When the relay last started, by this device's clock, as it said at the last sign-in (`since`, with its `now`): what
-  /// it kept for someone before then went with the restart (relay/lib/hub.dart). 0 where it didn't say (a relay from
+  /// it kept for someone before then went with the restart (services/relay/lib/hub.dart). 0 where it didn't say (a relay from
   /// before).
   int relayStartedAt = 0;
 
@@ -127,7 +126,7 @@ class HubCarrier implements Carrier, QuietSender {
   bool watching(String id) => _watched.contains(id);
 
   /// Which of its identity's devices this install is, said in the hello (Net.start sets it): a phone and its computer
-  /// can be here at once under one identity, each handed what is sent to it (relay/lib/hub.dart). Empty, as an app
+  /// can be here at once under one identity, each handed what is sent to it (services/relay/lib/hub.dart). Empty, as an app
   /// from before said nothing: then another such connection takes this one's place.
   static String device = '';
 
@@ -143,7 +142,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   static const greeting = 'ghost-hub v1 ';
 
-  /// What is signed to a hub that takes it (relay/lib/hub.dart greetingV2; found in the review of relays that talk,
+  /// What is signed to a hub that takes it (services/relay/lib/hub.dart greetingV2; found in the review of relays that talk,
   /// 2026-11-23): these words, the host this app dialled ([hostOf], its length first), then the hub's number. A v1
   /// signature says nothing of where it was made, so a relay this app was pointed at, or asked a name of, could pass the
   /// number of this app's own relay along and sign in there as this app with the answer; a v2 one is good only at a
@@ -199,7 +198,7 @@ class HubCarrier implements Carrier, QuietSender {
   /// What the others in a room sent to it.
   Stream<({String room, String from, Uint8List bytes})> get roomPackets => _roomPackets.stream;
 
-  /// Reactions in rooms (relay/lib/hub.dart toRoomReaction), apart from other room packets.
+  /// Reactions in rooms (services/relay/lib/hub.dart toRoomReaction), apart from other room packets.
   final _roomReactions = StreamController<({String room, String from, Uint8List bytes})>.broadcast();
   Stream<({String room, String from, Uint8List bytes})> get roomReactions => _roomReactions.stream;
 
@@ -207,16 +206,15 @@ class HubCarrier implements Carrier, QuietSender {
   /// before keeps them as an ordinary kept packet instead.
   bool takesReactions = false;
 
-  /// The relay keeps admins-only rooms (relay/lib/hub.dart `ro.only`), as its hello says (`adm`).
+  /// The relay keeps admins-only rooms (services/relay/lib/hub.dart `ro.only`), as its hello says (`adm`).
   bool takesAdminsOnly = false;
 
-  /// The relay leaves a packet nobody wrote out of a closed app's check (relay/lib/hub.dart `toPeerQuiet`), as its
+  /// The relay leaves a packet nobody wrote out of a closed app's check (services/relay/lib/hub.dart `toPeerQuiet`), as its
   /// hello says (`quiet`; GMFB-132).
   bool takesQuiet = false;
 
-  /// The relay hands a packet to one in a room alone (relay/lib/hub.dart `toRoomOne`), as its hello says (`one`): a
-  /// newcomer is greeted that way, and this app says it greets so, which lets it into rooms past 64 (Matt, 2026-12-09:
-  /// "Some servers can easily have 500+ users online at once").
+  /// The relay hands a packet to one in a room alone (services/relay/lib/hub.dart `toRoomOne`), as its hello says (`one`): a
+  /// newcomer is greeted that way, and this app says it greets so, which lets it into rooms past 64.
   bool takesRoomOne = false;
 
   /// Sends a packet to [to] alone of those in a room this install is in, handed to them as anything said in the room is.
@@ -225,17 +223,17 @@ class HubCarrier implements Carrier, QuietSender {
     _ws?.say([9, ...NetCrypto.unhex(room), ...NetCrypto.unhex(to), ...packet]);
   }
 
-  /// Sends a reaction to a room this install is in, kept for whoever comes later (relay/lib/hub.dart toRoomReaction).
+  /// Sends a reaction to a room this install is in, kept for whoever comes later (services/relay/lib/hub.dart toRoomReaction).
   void sendReaction(String room, Uint8List packet) {
     if (!_ready || !_joined.containsKey(room)) throw CarrierError('not in that room');
     _ws?.say([4, ...NetCrypto.unhex(room), ...packet]);
   }
 
-  /// What the server's keeper of handles says to this install (relay/lib/handles.dart): every message that starts
+  /// What the server's keeper of handles says to this install (services/relay/lib/handles.dart): every message that starts
   /// `{"dir": …}`. lib/me/me.dart listens.
   Stream<Map<String, dynamic>> get handles => _handles.stream;
 
-  /// What the relay says of home records (relay/lib/federation.dart): its answers to `home` and `home?`, apart from
+  /// What the relay says of home records (services/relay/lib/federation.dart): its answers to `home` and `home?`, apart from
   /// the handles' own. lib/net/homes.dart listens.
   final _homes = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get homes => _homes.stream;
@@ -243,11 +241,11 @@ class HubCarrier implements Carrier, QuietSender {
   /// What the relay said of itself in its hello, at the last sign-in; null from a relay from before.
   HubRelay? relay;
 
-  /// Whether the relay said, in its last hello, that it runs in someone's app (relay/lib/hub.dart `hosted`;
+  /// Whether the relay said, in its last hello, that it runs in someone's app (services/relay/lib/hub.dart `hosted`;
   /// lib/relay_host): whoever runs it sees which installs talk and when, and it is up only while their app is.
   bool hosted = false;
 
-  /// Whether the relay asks for a pass phrase (relay/lib/hub.dart `pass`), as its last hello said.
+  /// Whether the relay asks for a pass phrase (services/relay/lib/hub.dart `pass`), as its last hello said.
   bool asksPass = false;
 
   /// The pass phrase for this relay, where the person gave one (the routes keep it: lib/net/net.dart); asked each time
@@ -311,10 +309,10 @@ class HubCarrier implements Carrier, QuietSender {
   /// The names, of those asked about ([watch]), that are connected to the hub now.
   final ValueNotifier<Set<String>> here = ValueNotifier(const {});
 
-  /// Of those [here], the ones with the app put away (relay/lib/hub.dart's `away`).
+  /// Of those [here], the ones with the app put away (services/relay/lib/hub.dart's `away`).
   final ValueNotifier<Set<String>> away = ValueNotifier(const {});
 
-  /// Of those [here], the ones who chose Busy (relay/lib/hub.dart's `busy`; GMFB-34).
+  /// Of those [here], the ones who chose Busy (services/relay/lib/hub.dart's `busy`; GMFB-34).
   final ValueNotifier<Set<String>> busy = ValueNotifier(const {});
 
   /// When each of those asked about was last using the app, where the hub knows (`went`, `seen`, `away`).
@@ -326,7 +324,7 @@ class HubCarrier implements Carrier, QuietSender {
   bool _awayNow = false;
 
   /// This app put away (true) or in use (false), told to the hub so friends watching see it; said again after every
-  /// sign-in (Matt, 2026-11-17: "presense sensing ... for users who have signed up for a username").
+  /// sign-in.
   bool get awayNow => _awayNow;
   set awayNow(bool value) {
     if (value == _awayNow) return;
@@ -355,7 +353,7 @@ class HubCarrier implements Carrier, QuietSender {
   bool get _awaySaid => _awayNow || _mode == 'away';
   String get _hubMode => _mode == 'busy' || _mode == 'invisible' ? _mode : 'online';
 
-  /// The link helpers the hub named as this app last signed in to it (relay/lib/hub.dart `helpers`, from
+  /// The link helpers the hub named as this app last signed in to it (services/relay/lib/hub.dart `helpers`, from
   /// `GHOST_LINK_HELPERS`): what the direct route's node is given (lib/net/p2p). At most [mostHelpers], each an https
   /// address of at most [longestHelper] characters. Empty until the app has signed in, and where the hub names none.
   /// Set anew at every sign-in, so whoever listens is told each time the hub has said, changed or not; a lost
@@ -371,8 +369,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// Connections this app let go of after they had signed in ([_drop]), each until it ends: its packets are still
   /// taken ([_said]). The relay had written them to this device and said so to whoever sent them, and holds them no
-  /// longer; dropped with the connection, they were lost for good (Matt, 2026-12-07: "often times when i chat on mobile
-  /// and then switch to desktop a bunch of the messages are missing"). No more than [mostLate], the oldest let go
+  /// longer; dropped with the connection, they were lost for good. No more than [mostLate], the oldest let go
   /// first; none once the route is stopped.
   final Set<HubLink> _late = {};
   static const mostLate = 4;
@@ -393,7 +390,7 @@ class HubCarrier implements Carrier, QuietSender {
   final _looks = StreamController<({String room, List<String> members})>.broadcast();
 
   /// The relay's TURN server for calls, with a username and password good for a day, as the hub handed it out with the
-  /// last room joined (relay/lib/turn.dart): an RTCIceServer entry. Null where the hub has none (or is from before).
+  /// last room joined (services/relay/lib/turn.dart): an RTCIceServer entry. Null where the hub has none (or is from before).
   Map<String, Object>? callRelay;
 
   /// Who is in each room this install looks at ([look]), as the hub last said.
@@ -425,12 +422,11 @@ class HubCarrier implements Carrier, QuietSender {
     _connect();
   }
 
-  /// The app has come back to the screen (Matt, 2026-11-16: "fix delivery"): a connection that is down is tried now,
+  /// The app has come back to the screen: a connection that is down is tried now,
   /// not at the end of its wait, and one held while the app was away for [stale] or longer is asked whether it is
   /// there ([alive]), since the phone may have let it die without saying so (the relay server would hand it messages
   /// that go nowhere). One that does not answer in [nudgeWait] is made again; one that answers is kept. It was made
-  /// again whatever its state, and what the relay had written on it and the app had not read yet went with it (Matt,
-  /// 2026-12-07: "a bunch of the messages are missing").
+  /// again whatever its state, and what the relay had written on it and the app had not read yet went with it.
   void nudge({Duration away = Duration.zero, Duration stale = const Duration(seconds: 45)}) {
     if (!_wanted) return;
     // Refused for its pass phrase: waits for one to be given ([passAgain]), not for the app to come back.
@@ -465,7 +461,7 @@ class HubCarrier implements Carrier, QuietSender {
   static Duration nudgeWait = const Duration(seconds: 3);
 
   /// Whether the relay answers on the connection held now: it is said `{"ping": n}` and has [within] to say
-  /// `{"pong": n}` back on that same connection (relay/lib/hub.dart). False where no connection is signed in, where it
+  /// `{"pong": n}` back on that same connection (services/relay/lib/hub.dart). False where no connection is signed in, where it
   /// ends or is let go first, and where no answer comes in time: a connection the phone let die without saying so reads
   /// open for up to a minute more, and what is written to it meanwhile goes nowhere. Asking changes nothing: whoever
   /// asked decides what to do ([nudge]; the account's own room, lib/net/own_room.dart).
@@ -494,7 +490,7 @@ class HubCarrier implements Carrier, QuietSender {
   }
 
   /// How many rooms this app looks at, with those the rooms' keeper is being asked about ([alive]), before an asking
-  /// goes to the relay itself: under the 200 a relay lets one connection look at (relay/lib/hub.dart maxLooks), past
+  /// goes to the relay itself: under the 200 a relay lets one connection look at (services/relay/lib/hub.dart maxLooks), past
   /// which it answers nothing.
   static const mostLooks = 150;
 
@@ -624,7 +620,7 @@ class HubCarrier implements Carrier, QuietSender {
   /// The connection [ws] ended; nothing where it is no longer the one in use, but that no more is waited for from it.
   void _gone(HubLink ws) {
     if (identical(_ws, ws)) {
-      // Closed by the hub for a newer connection of this same device (relay/lib/hub.dart, 4409): a second window of the
+      // Closed by the hub for a newer connection of this same device (services/relay/lib/hub.dart, 4409): a second window of the
       // app, started from the same folder (GMFB-47). Said to the rooms, so a call is left and not mended.
       final code = ws is HubLinkEnd ? (ws as HubLinkEnd).closeCode : null;
       _drop('the connection was lost', replaced: code == 4409);
@@ -685,7 +681,7 @@ class HubCarrier implements Carrier, QuietSender {
         _arrived.add(Arrived(id, Uint8List.fromList(data.sublist(17)), from: NetCrypto.hex(data.sublist(1, 17))));
       } else if (data.length > 18 && data[0] == 7 && data.length > 18 + data[17]) {
         // What this account sent its own name, with the device that sent it, as the hub vouches (asked for with `stamp`
-        // in the hello; relay/lib/hub.dart toPeerFromDevice): a history goes only to the device that asked (GMFB-53).
+        // in the hello; services/relay/lib/hub.dart toPeerFromDevice): a history goes only to the device that asked (GMFB-53).
         final n = data[17];
         String? device;
         try {
@@ -701,7 +697,7 @@ class HubCarrier implements Carrier, QuietSender {
         }
         _roomPackets.add((room: room, from: NetCrypto.hex(data.sublist(17, 33)), bytes: Uint8List.fromList(data.sublist(33))));
       } else if (data.length > 33 && data[0] == 4) {
-        // A reaction in a room (relay/lib/hub.dart toRoomReaction): nothing but a reaction is taken from one.
+        // A reaction in a room (services/relay/lib/hub.dart toRoomReaction): nothing but a reaction is taken from one.
         _roomReactions.add((room: NetCrypto.hex(data.sublist(1, 17)), from: NetCrypto.hex(data.sublist(17, 33)), bytes: Uint8List.fromList(data.sublist(33))));
       }
       return;
@@ -766,7 +762,7 @@ class HubCarrier implements Carrier, QuietSender {
           _lost(m['err'] is String ? m['err'] as String : 'This relay asks for a pass phrase.', again: kind == 'busy' ? busyFor : null);
           return;
         }
-        // This identity started over with new keys elsewhere (docs/COMPROMISE_RECOVERY.md, sections 4 and 7): the relay
+        // This identity started over with new keys elsewhere (docs/security/compromise-recovery.md, sections 4 and 7): the relay
         // refuses it and says the move, which is taken where it checks (lib/net/moves.dart). Not tried again: every try
         // would be refused the same; the account's page says what to do.
         if (m['err'] == 'moved' && Moves.instance.take(m['move'], forOld: signer.id) != MoveTake.refused) {
@@ -789,7 +785,7 @@ class HubCarrier implements Carrier, QuietSender {
       final relayNow = m['now'], since = m['since'];
       relayStartedAt = relayNow is int && since is int && since <= relayNow ? signedInAt - (relayNow - since) : 0;
       // Where this connection's rooms are, as the relay says it: a rooms' relay's address, or '' for the relay itself
-      // (relay/lib/hub.dart; absent from a relay with no rooms' relay, or one from before). A join's `after` is from the
+      // (services/relay/lib/hub.dart; absent from a relay with no rooms' relay, or one from before). A join's `after` is from the
       // copy of the room it was told by, so the times kept for another place are forgotten here.
       sharedReady = m['shared'] != false;
       _supportsReplay = m.containsKey('shared');
@@ -833,7 +829,7 @@ class HubCarrier implements Carrier, QuietSender {
       final dir = m['dir'], about = m['about'];
       (dir == 'home' || dir == 'home?' || (dir == 'err' && (about == 'home' || about == 'home?')) ? _homes : _handles).add(m);
     } else if (m['moved'] is String && m.containsKey('move')) {
-      // Someone this device wrote to started over with new keys (docs/COMPROMISE_RECOVERY.md, section 4): the relay
+      // Someone this device wrote to started over with new keys (docs/security/compromise-recovery.md, section 4): the relay
       // doesn't keep packets for the old id and says the move once a connection, which is taken where it checks.
       final old = m['moved'] as String;
       if (Moves.instance.take(m['move'], forOld: old) != MoveTake.refused) {
@@ -866,7 +862,7 @@ class HubCarrier implements Carrier, QuietSender {
         'refused' => 'their relay would not take it',
         'home' => 'your relay didn\'t know where you live yet; it has been told, and it goes again',
         'busy' => 'you have sent a lot to other relays just now; it goes again in a while',
-        // They started over with new keys (docs/COMPROMISE_RECOVERY.md, section 4): the relay keeps nothing for the old
+        // They started over with new keys (docs/security/compromise-recovery.md, section 4): the relay keeps nothing for the old
         // id, and says the move in a frame of its own.
         'moved' || 'retired' => 'they started over with new keys',
         _ => 'the relay server would not take it',
@@ -985,7 +981,7 @@ class HubCarrier implements Carrier, QuietSender {
   Map<String, Object?>? _push;
 
   /// How the hub may wake this app when something is held for it and it is closed: an iPhone's Apple push token
-  /// (`{'apns': hex, 'sandbox': bool}`; relay/lib/pushes.dart). Said on every sign-in, so a hub that restarted or
+  /// (`{'apns': hex, 'sandbox': bool}`; services/relay/lib/pushes.dart). Said on every sign-in, so a hub that restarted or
   /// lost it hears it again; null tells it to forget.
   Map<String, Object?>? get push => _push;
   set push(Map<String, Object?>? value) {
@@ -1034,12 +1030,11 @@ class HubCarrier implements Carrier, QuietSender {
   /// Joins a room, giving who is in it. It is joined again by itself after the route is lost and comes back.
   ///
   /// Asked before the relay server is connected (a circle's spaces are held as the app starts), the room is joined as
-  /// soon as it is, as every room this install is in is on reconnecting, and this answers then (Matt, 2026-11-18: a
-  /// circle's members' messages seen on no device: each room asked for too early was never joined, so nothing came
-  /// from it and what was written in it went nowhere). Unanswered once connected, it stays asked for, and is asked again
+  /// soon as it is, as every room this install is in is on reconnecting, and this answers then. Unanswered once
+  /// connected, it stays asked for, and is asked again
   /// on the next connection.
   ///
-  /// [ro]: a circle's read-only space's room, bound to its owner's key (relay/lib/hub.dart; lib/circles/welcome.dart),
+  /// [ro]: a circle's read-only space's room, bound to its owner's key (services/relay/lib/hub.dart; lib/circles/welcome.dart),
   /// said with each join.
   ///
   /// [after] and [settled]: with either, the time this room is asked from is whoever joins it's to keep, not the
@@ -1074,8 +1069,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// The relay's time as this device last joined each room (the `at` its join was told), and where it is kept across a
   /// restart: said as `after` on the next join, so the relay hands over what its room kept since then and not the
-  /// month it keeps (relay/lib/hub.dart keptFor; Matt, 2026-12-05: "cache messages for up to 30 days on the relay so
-  /// circles and spaces don't loose messages"). A room never joined here asks from the start of what is kept.
+  /// month it keeps (services/relay/lib/hub.dart keptFor). A room never joined here asks from the start of what is kept.
   final Map<String, int> _joinedAt = {};
 
   /// Where this connection's rooms are, as the relay said as it signed in: a rooms' relay's hub address, this relay's
@@ -1184,7 +1178,7 @@ class HubCarrier implements Carrier, QuietSender {
   /// The room a join's mark is kept in, and its token ([_settle]): made from the room's own name and token, so only
   /// who could join the room can find them. For a room only its [owner] may come into ([join]'s `ro`, `only`), the
   /// mark's is the owner's alone as well, made from [base] and the owner's key as the relay checks
-  /// (relay/lib/hub.dart adminsOnlyName): whoever learnt the room's token could otherwise take the mark's room, and no
+  /// (services/relay/lib/hub.dart adminsOnlyName): whoever learnt the room's token could otherwise take the mark's room, and no
   /// join of the room would ever be told its time again.
   @visibleForTesting
   static ({String room, String token, String? base}) markOf(String room, String token, {String? owner}) {
@@ -1274,7 +1268,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   /// Sends a packet to everyone else in a room this install is in.
   ///
-  /// [keep]: the hub keeps it too, sealed as it is, for whoever joins the room later (relay/lib/hub.dart toRoomKept):
+  /// [keep]: the hub keeps it too, sealed as it is, for whoever joins the room later (services/relay/lib/hub.dart toRoomKept):
   /// what a space's members wrote reaches a phone that was closed at the time.
   void sendRoom(String room, Uint8List packet, {bool keep = false}) {
     if (!_ready || !_joined.containsKey(room)) throw CarrierError('not in that room');

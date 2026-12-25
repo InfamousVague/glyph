@@ -208,13 +208,12 @@ class _PageBrowser implements Browser {
   }
 
   @override
-  void onVisible(void Function() then) {
-    web.document.addEventListener(
-      'visibilitychange',
-      ((web.Event _) {
-        if (web.document.visibilityState == 'visible') then();
-      }).toJS,
-    );
+  void Function() onVisible(void Function() then) {
+    final listener = ((web.Event _) {
+      if (web.document.visibilityState == 'visible') then();
+    }).toJS;
+    web.document.addEventListener('visibilitychange', listener);
+    return () => web.document.removeEventListener('visibilitychange', listener);
   }
 
   @override
@@ -330,10 +329,11 @@ class _PageStore implements BrowserStore {
   }
 
   @override
-  Future<String?> readPlain(String name) async {
+  Future<({String text, bool plain})?> read(String name) async {
     if (_gone) return null;
     final got = await _get(_db, name);
-    return got != null && got.isA<JSString>() ? (got as JSString).toDart : null;
+    if (got == null) return null;
+    return got.isA<JSString>() ? (text: (got as JSString).toDart, plain: true) : (text: await _opened(name, got), plain: false);
   }
 
   @override
@@ -379,7 +379,11 @@ class _PageStore implements BrowserStore {
   Future<String?> readSealed(String name) async {
     if (_gone) return null;
     final got = await _get(_db, name);
-    if (got == null) return null;
+    return got == null ? null : _opened(name, got);
+  }
+
+  /// [got], what the database holds as [name], opened with the store's key.
+  Future<String> _opened(String name, JSAny got) async {
     if (!got.isA<JSUint8Array>()) _lost(name);
     final bytes = (got as JSUint8Array).toDart;
     if (bytes.length < 12 + 16) _lost(name);
@@ -410,7 +414,7 @@ class _PageStore implements BrowserStore {
     // Held up by a connection in another page (one that has not let go yet): that page is told (versionchange) and
     // closes its own, and the deletion goes on. Waited for, so the page doesn't start again with the database there.
     await done.future.timeout(const Duration(seconds: 15), onTimeout: () {});
-    // And the browser told, by the page's own address, to clear everything it keeps for it (relay/lib/web_app.dart,
+    // And the browser told, by the page's own address, to clear everything it keeps for it (services/relay/lib/web_app.dart,
     // app.satellite.im's block: `Clear-Site-Data: "storage"`, answered only where the browser says the asking came from
     // this very page, `Sec-Fetch-Site: same-origin`, which its fetch says by itself): Chromium leaves a deleted
     // database's bytes, its key among them, in the profile's files until it next tidies them, and this takes them away.

@@ -1,11 +1,10 @@
-/// Plugins in development (Matt, 2026-11-20: "please add a developer setting for users to be able to manually upload
-/// plugins for development testing"): Settings › Developer's card for loading a plugin you're making (from a file, by
+/// Plugins in development: Settings › Developer's card for loading a plugin you're making (from a file, by
 /// pasting it, from a link that Reload fetches again), a row for each with its switch, and its own screen, where its
 /// problems, what it threw lately, Try it, its settings, Reload and Remove are all in one place.
 ///
 /// A pack loaded here isn't reviewed by anyone: switching it on the first time, or after a reload that lets it do
 /// more, asks first (lib/ui/market/market_flows.dart switchOnDev), it runs only while developer mode is on, and the
-/// conversations list says while one is (lib/ui/conversations.dart).
+/// conversations list says while one is (lib/ui/chat/conversations.dart).
 library;
 
 import 'dart:async';
@@ -19,10 +18,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_files.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/plugin.dart';
@@ -30,10 +27,10 @@ import '../../plugins/registry.dart';
 import '../../plugins/settings.dart' show pluginOwnSettings;
 import '../../sms.dart';
 import '../circles/new_circle.dart' show askCircleWords;
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import '../plugins_page/plugins_page.dart' show marketOnIphone, pluginsHere;
-import '../shell.dart';
+import '../shell/shell.dart';
 import 'market_flows.dart';
 import 'market_forms.dart' show issueLines;
 import 'marketplace_screen.dart' show openPluginsPage;
@@ -150,7 +147,7 @@ Future<void> _pasted(BuildContext context) async {
   await loadDevPlugin(context, () => InstalledPlugins.instance.loadDev(utf8.encode(text), const DevSource('paste')));
 }
 
-/// A .uplinkplugin shared in from another app on Android with developer mode on (lib/ui/files_space/share_in.dart):
+/// A .uplinkplugin shared in from another app on Android with developer mode on (lib/files/ui/share_in.dart):
 /// loaded in development, not put in a Files space. [read] gives its bytes (the copy Android's share hands over).
 Future<void> loadSharedPlugin(BuildContext context, String source, String name, {Future<Uint8List?> Function(String source)? read}) async {
   Uint8List? bytes;

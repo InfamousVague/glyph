@@ -1,4 +1,4 @@
-/// Watching a file together in a call (Matt, 2026-11-19: "watch together"): a video or a song from a Files space,
+/// Watching a file together in a call: a video or a song from a Files space,
 /// played on every device in the call from its own sealed copy, in step. Nothing is streamed from one device to the
 /// others and nothing goes through a server but the file itself, which each device reads from the Files space as it
 /// always does (lib/files/file_stream.dart); only what is done with it is said in the call ('wt' in its room).
@@ -16,7 +16,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../files/files_model.dart';
-import '../ui/video_engine.dart';
+import '../ui/calls/video_engine.dart';
 import 'channels.dart';
 import 'voice.dart';
 
@@ -175,7 +175,10 @@ class WatchTogether extends ChangeNotifier implements VideoSync {
 
   @override
   void detach(VideoEngine engine) {
-    if (identical(_engine, engine)) _engine = null;
-    notifyListeners();
+    if (!identical(_engine, engine)) return;
+    _engine = null;
+    // VideoScreen detaches while the route is being unmounted. Its caller's
+    // Watch button can rebuild once Flutter has unlocked the widget tree.
+    scheduleMicrotask(notifyListeners);
   }
 }

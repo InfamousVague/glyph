@@ -11,8 +11,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The phone's sealing for a paired computer, held to examples a third implementation made (tool/desk_vectors.mjs,
- * Node's own cryptography): the Mac's Dart is held to the same file (test/desk_crypto_test.dart), so the two agree.
+ * The phone's sealing for a paired computer, held to examples a third implementation made (tool/vectors/desk_vectors.mjs,
+ * Node's own cryptography): the Mac's Dart is held to the same file (test/desktop/desk_crypto_test.dart), so the two agree.
  */
 class DeskCryptoTest {
     private val v = JSONObject(File("../../test/desk_vectors.json").readText())

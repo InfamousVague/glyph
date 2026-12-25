@@ -1,7 +1,5 @@
-/// A voice message sent in another voice (Matt, 2026-11-20: "How can we get a realistic voice changer with AI ... can
-/// this be done real time ish with 11 labs?"; "I want it to have the same vocal queues as the speaker not just
-/// transcribe and re speak what they say"; "build it as a plugin"). The plugin is lib/plugins/voice_changer.dart; its
-/// pages are lib/ui/voice_changer_ui.dart.
+/// A voice message sent in another voice. The plugin is lib/plugins/voice_changer.dart; its
+/// pages are lib/ui/calls/voice_changer_ui.dart.
 ///
 /// Since 2026-11-21 a call's voice is changed too, and its choices are kept here: on this device as it is said
 /// ([VoiceEffect], native/voicefx) or by ElevenLabs a phrase behind ([CallVoiceWay]; lib/voice/live_changer.dart does
@@ -29,7 +27,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../plugins/voice_changer.dart' show VoiceChangerPlugin;
 
 /// One voice of the account's.
@@ -73,13 +71,11 @@ class ChangerVoice {
   int get hashCode => Object.hash(id, name);
 }
 
-/// A voice made on this device as it is said, for calls (native/voicefx voicefx_effect; Matt, 2026-11-21: "Add support
-/// (by default) for the voice changer to use on the fly voice changing the elevenlabs is very slow and not real time"):
+/// A voice made on this device as it is said, for calls (native/voicefx voicefx_effect):
 /// about a twentieth of a second behind, free, and nothing leaves the device.
 ///
 /// Each moves the voice's pitch and its formants (how big the throat and mouth sound) apart, as a real voice of that
-/// kind differs (Matt, 2026-11-21: "work on making them sound more realistic and do feminine masculine and things like
-/// that"); the names are native/voicefx's (voicefx_effect_id).
+/// kind differs; the names are native/voicefx's (voicefx_effect_id).
 enum VoiceEffect {
   feminine('Feminine', 'A woman\'s pitch and voice'),
   masculine('Masculine', 'A man\'s pitch and voice'),
@@ -154,7 +150,7 @@ class VoiceChanger extends ChangeNotifier {
   /// Asking ElevenLabs now (its list, or a recording).
   bool busy = false;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/voicechanger' : '${DeskStore.defaultDir().path}/voicechanger');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/voicechanger' : DeskProfile.current.subdir('voicechanger').path);
   File get _file => File('$_dir/elevenlabs.json');
 
   /// Reads the file, once: every getter calls it first, so nothing is read until something is asked for.
@@ -225,8 +221,8 @@ class VoiceChanger extends ChangeNotifier {
     return _paused;
   }
 
-  /// In space calls too, live (lib/voice/live_changer.dart; Matt, 2026-11-20: "I'd like the voice changer to work in
-  /// spaces calls in real time"): off until turned on, since others then hear each phrase a moment after it is said.
+  /// In space calls too, live (lib/voice/live_changer.dart): off until turned on, since others then hear each phrase
+  /// a moment after it is said.
   bool get live {
     _load();
     return _live;

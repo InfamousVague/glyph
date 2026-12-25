@@ -1,7 +1,4 @@
-/// Replies: replies to choose from over the composer, and reminders to follow up (Matt, 2026-11-14, of the ideas to
-/// streamline someone's day: "Smart replies", "Follow-up nudges", and "let's add all of the additional ones to a
-/// plugins, some can be grouped into the same plugin"). Its Needs a reply tab was taken out (Matt, 2026-11-16:
-/// "Remove the "needs a reply" section and functionality").
+/// Replies: replies to choose from over the composer, and reminders to follow up. Its Needs a reply tab was taken out.
 ///
 /// - Replies to choose from: over an empty composer, under a text that waits for an answer, three short replies that
 ///   fit it (a thank-you, a yes-or-no question, a plan, "where are you"); a press writes one in, to send or change.
@@ -9,8 +6,7 @@
 ///   of yours that promises something ("I'll send the photos tonight") the composer offers a reminder for when it
 ///   said. The reminder is a notification that opens the conversation.
 ///
-/// - Smarter replies (Matt, 2026-11-26: "add more intelligent auto replies using a very lightweight local AI that
-///   summarizes text and whatnot"): where the device has a small model of its own (lib/local_ai.dart: Smart Reply on
+/// - Smarter replies: where the device has a small model of its own (lib/ai/local_ai.dart: Smart Reply on
 ///   an Android phone, Apple Intelligence's on a Mac or an iPhone), it reads the conversation's last dozen texts and
 ///   its three replies take the place of the ones worked out from the words, which show first and stay where it has
 ///   none. And where a lot came in at once (four texts or more since the person wrote, or one long one), Summarize
@@ -25,17 +21,15 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../ui/interaction_motion.dart';
+import '../ui/look/interaction_motion.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import '../ai/summary_language.dart';
 import '../sms.dart';
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../ui/dialup/dialup.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import 'actions.dart' show whenIn, whenLabel;
 import 'conversation.dart' show PluginThread;
 
@@ -69,7 +63,7 @@ List<String> repliesFor(String text) {
 /// What a lot that came in at once says, for the model to sum up: the texts since the person last wrote, where there
 /// are [catchUpFewest] or more of them, or the one text where it is [catchUpLong] characters or longer, as the model
 /// reads them (`<name>: <words>` a line, or the message alone); null where there is little enough to read. Only the
-/// newest [Summaries.most] are read (Matt, 2026-12-10: "don't summarize messages older than 20 messages in each chat").
+/// newest [Summaries.most] are read.
 ({String text, bool message, int count})? catchUpOf(List<AiLine> recent) {
   final run = <AiLine>[];
   for (final l in recent.reversed.take(Summaries.most)) {
@@ -133,10 +127,8 @@ class RepliesPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => LucideMore.reply;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['replies'];
 
@@ -226,8 +218,7 @@ class RepliesPlugin extends UplinkPlugin {
 Widget replyChip(BuildContext context, String label, VoidCallback? onPressed, {LucideIcon? icon, String? semantic}) {
   final t = context.tokens;
   // Under the bevelled chrome (Dial-Up, Runestone) a reply is a push button like the rest of its window's, and so is
-  // drawn from a resource pack's own button where the look has one (Matt, 2026-11-27, with a picture of three flat
-  // ones: "these responses are not themed pixelated").
+  // drawn from a resource pack's own button where the look has one.
   if (isBevelChrome(t)) return RetroButton(onPressed: onPressed, label: label, icon: icon, semanticLabel: semantic ?? 'Reply: $label', faceHeight: 36);
   return GlacierPressable(
     onPressed: onPressed,
@@ -235,7 +226,7 @@ Widget replyChip(BuildContext context, String label, VoidCallback? onPressed, {L
     builder: (context, state) => Container(
       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
       decoration: BoxDecoration(
-        color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+        color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
         borderRadius: BorderRadius.circular(t.radius('full')),
         border: Border.all(color: t.color('app-rule')),
       ),
@@ -301,7 +292,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
     super.initState();
     SummaryLanguage.changes.addListener(_languageChanged);
     if (widget.recent.isNotEmpty) {
-      unawaited(_ai.replies(widget.recent).then((r) {
+      unawaited(_ai.replies(widget.recent, wanted: () => mounted).then((r) {
         if (mounted && r != null && r.isNotEmpty) setState(() => _smart = r);
       }));
     }
@@ -405,7 +396,7 @@ class _PromiseChip extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: Border.all(color: t.color('app-rule')),
             ),

@@ -1,11 +1,16 @@
-name: test
+name: Crypto
 
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -13,9 +18,19 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
         with:
           sdk: stable
       - run: dart pub get
       - run: dart analyze --fatal-infos
-      - run: dart test
+      - run: dart test --file-reporter=json:results.jsonl
+      - name: Save test events
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dart-tests
+          path: results.jsonl
+          if-no-files-found: error
+          retention-days: 14

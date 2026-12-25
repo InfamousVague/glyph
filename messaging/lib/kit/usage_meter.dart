@@ -1,5 +1,4 @@
-/// A ring that fills as an allowance is used (Matt, 2026-12-08: "in app show a meter with the usage and plan for us to
-/// be able to bill users at some point for additional usage"): the free part in the section's hue, a bought part after
+/// A ring that fills as an allowance is used: the free part in the section's hue, a bought part after
 /// it in a second colour, and the rest of the ring the track. With bought data a small mark on the ring shows where the
 /// free part ends. It fills clockwise from the top, and the other way where the page reads right to left.
 library;
@@ -9,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../ui/motion/motion.dart';
 import 'semantic_colors.dart';
 import 'settings_kit.dart' show settingsHue;
 import 'settings_type.dart';
@@ -50,11 +50,12 @@ class UsageMeter extends StatelessWidget {
     final t = context.tokens;
     final side = size ?? t.lenOf('9rem');
     final full = limit > 0 && used >= limit;
-    final ring = CustomPaint(
+    // More used, and the ring goes on from where it stood.
+    final ring = TweenAnimationBuilder<Offset>(tween: Tween(end: limit <= 0 ? Offset.zero : Offset(usedFree / limit, usedBought / limit)), duration: Pace.time(context, Pace.large), curve: Pace.arrive, builder: (context, drawn, child) => CustomPaint(
       size: Size.square(side),
       painter: _RingPainter(
-        free: limit <= 0 ? 0 : usedFree / limit,
-        bought: limit <= 0 ? 0 : usedBought / limit,
+        free: drawn.dx,
+        bought: drawn.dy,
         boundary: extra > 0 && limit > 0 ? free / limit : null,
         width: side * 0.09,
         track: t.color('app-paper-3'),
@@ -63,8 +64,8 @@ class UsageMeter extends StatelessWidget {
         mark: t.color('app-ink-3'),
         mirrored: Directionality.of(context) == TextDirection.rtl,
       ),
-      child: SizedBox.square(dimension: side, child: center == null ? null : Center(child: Padding(padding: EdgeInsets.all(side * 0.16), child: center))),
-    );
+      child: child,
+    ), child: SizedBox.square(dimension: side, child: center == null ? null : Center(child: Padding(padding: EdgeInsets.all(side * 0.16), child: center))));
     return Semantics(
       container: true,
       label: semanticLabel,
@@ -84,7 +85,7 @@ class UsageMeterWords extends StatelessWidget {
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(big, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'semibold', color: t.color('app-ink')).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+        RollText(big, align: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'semibold', color: t.color('app-ink')).copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
         Text(small, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
       ]),
     );

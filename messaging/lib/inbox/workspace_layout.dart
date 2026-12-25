@@ -1,5 +1,4 @@
-/// A workspace's channels arranged as the person likes them (Matt, 2026-12-14: "i'd like to be able to move around
-/// channels and groups of channels inside a integrated discord and slack community"; asked where the order goes, he
+/// A workspace's channels arranged as the person likes them (asked where the order goes, he
 /// chose "Uplink only" for Discord and Uplink's own sections for Slack). Nothing is written to the service: Discord's
 /// order stays the server's (changing it there needs Manage Channels and changes it for everyone), and Slack's own
 /// sidebar sections are not read or written.
@@ -14,7 +13,8 @@
 /// Group `''` is no group: the channels in no category (Discord's, listed before every category) or all of Slack's
 /// until the person makes a section. It appears under Channels.
 ///
-/// Kept per workspace with the app's choices (`workspace_layout:<network>:<id>`), on this device.
+/// Kept per workspace with the app's choices (`workspace_layout:<network>:<id>`), and the same on every device of the
+/// account (lib/account/shared_parts.dart).
 library;
 
 import 'dart:convert';
@@ -249,9 +249,21 @@ class WorkspaceLayouts extends ChangeNotifier {
         }
       }();
 
+  /// How many times a layout has been changed: what was arranged by them stands while this is the same.
+  int get version => _version;
+  int _version = 0;
+
+  /// The choice [key] ([pref]) was changed by another device of the account: read anew.
+  void reread(String key) {
+    _read.remove(key.substring(pref('').length));
+    _version++;
+    notifyListeners();
+  }
+
   /// Keeps [workspace]'s layout as changed and tells the listeners.
   void save(String workspace) {
     final l = layoutOf(workspace);
+    _version++;
     _app.set(pref(workspace), l.isEmpty ? '' : jsonEncode(l.toJson()));
     notifyListeners();
   }

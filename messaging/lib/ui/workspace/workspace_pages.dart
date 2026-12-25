@@ -8,20 +8,17 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import '../../kit/graphite.dart';
-import '../boned.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../common/boned.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../kit/picture_decode.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';
@@ -32,22 +29,17 @@ import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart' show Person, Sms;
 import '../circles/new_circle.dart' show askCircleWords;
-import '../common.dart';
-import '../shell.dart';
+import '../common/common.dart';
+import '../shell/shell.dart';
 import 'workspace_screen.dart';
 import 'workspace_tools.dart' show sourceChoices;
 import '../../plugins/workspace_access.dart';
-import '../inbox_ui.dart' show InboxChatScreen;
+import '../inbox/inbox_ui.dart' show InboxChatScreen;
 
 part 'discord_thread_actions.dart';
 
 /// Copies [text] and says [said].
-void copyText(BuildContext context, String text, String said) {
-  Clipboard.setData(ClipboardData(text: text));
-  toast(context, said);
-}
-
-String _plain(Object e) => '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
+Future<void> copyText(BuildContext context, String text, String said) => copyWithFeedback(context, text, said);
 
 /// Opens one of a workspace's pages in the pane beside the list, or over it on a phone.
 void openWorkspacePage(BuildContext context, Widget page, String key) {
@@ -70,7 +62,7 @@ void askNewChannel(BuildContext context, InboxNetwork n, String workspace, {bool
       final id = await w.createChannel(workspace, name, private: private);
       if (context.mounted) openWorkspaceChat(context, n, id, title: '#$name');
     } catch (e) {
-      if (context.mounted) toast(context, 'Couldn\'t make #$name: ${_plain(e)}', tone: GlacierToastTone.danger);
+      if (context.mounted) toast(context, 'Couldn\'t make #$name: ${plainError(e)}', tone: GlacierToastTone.danger);
     }
   });
 }
@@ -89,6 +81,8 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
   if (w == null || ch == null) return;
   final ws = w.workspaceOf(chatId);
   showChoices(context, anchor: anchor, title: '#${ch.name}', choices: [
+    if (n is AccountHelper && n.id == 'slack' && ch.member && !ch.archived && ch.unread > 0)
+      Choice('Mark as read', Lucide.checkCheck, () => n.markSlackChatRead(chatId)),
     if (n is AccountHelper && n.discordThreadActions && !ch.thread && ch.member && !ch.archived) ...[
       if (n.canStartThread(chatId) && !ch.announce)
         Choice('Start thread', Lucide.messageSquare, () => _askDiscordThread(context, n, chatId)),
@@ -101,10 +95,10 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
     if (w.offers(WorkspaceFeature.people)) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
     if (w.offers(WorkspaceFeature.pins)) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
     if (w.offers(WorkspaceFeature.topic) && !ch.thread) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
-          if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+          if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
     if (w.offers(WorkspaceFeature.purpose)) Choice('Change what it\'s for', Lucide.info, () => askCircleWords(context, title: 'What #${ch.name} is for', initial: ch.purpose, hint: 'Nothing said', then: (purpose) => w.setPurpose(chatId, purpose).catchError((Object e) {
-          if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+          if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
     // Discord's channels have no joining: a channel is the server's, there to read where it may be seen.
     ...more,
@@ -114,7 +108,7 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
         try {
           await w.leave(chatId);
         } catch (e) {
-          if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+          if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }
       }, danger: true)
     else if (w.offers(WorkspaceFeature.browse))
@@ -126,7 +120,7 @@ Future<void> _join(BuildContext context, InboxNetwork n, String chatId) async {
   try {
     await workspacesOf(n)!.join(chatId);
   } catch (e) {
-    if (context.mounted) toast(context, 'Couldn\'t join: ${_plain(e)}', tone: GlacierToastTone.danger);
+    if (context.mounted) toast(context, 'Couldn\'t join: ${plainError(e)}', tone: GlacierToastTone.danger);
   }
 }
 
@@ -234,7 +228,7 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
       final all = await _w.channels(widget.workspace, all: true);
       if (mounted) setState(() => _all = all);
     } catch (e) {
-      if (mounted) setState(() => _error = _plain(e));
+      if (mounted) setState(() => _error = plainError(e));
     }
   }
 
@@ -348,11 +342,25 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
 
   InboxWorkspaces get _w => workspacesOf(widget.network)!;
 
+  // The network, and with it the word of who is on, where it tells of that apart
+  // (AccountHelper.memberPresenceChanges): made once, not at each build.
+  late Listenable _told = _tellers();
+  Listenable _tellers() {
+    final n = widget.network;
+    return n is AccountHelper ? Listenable.merge([n, n.memberPresenceChanges]) : n;
+  }
+
   @override
   void initState() {
     super.initState();
     _query.addListener(_typed);
     unawaited(_find());
+  }
+
+  @override
+  void didUpdateWidget(WorkspaceMembersPage old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.network, widget.network)) _told = _tellers();
   }
 
   @override
@@ -410,7 +418,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         }, onError: (_) {}));
       }
     } catch (e) {
-      if (mounted && ask == _asked) setState(() => _error = _plain(e));
+      if (mounted && ask == _asked) setState(() => _error = plainError(e));
     } finally {
       if (mounted && more && ask == _asked) setState(() => _loadingMore = false);
     }
@@ -420,9 +428,9 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     label: 'Loading members…',
     count: more ? 3 : 16,
     fill: !more,
-    row: (context, i) => WorkspacePersonRow(
-      member: WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)),
-      onPress: () {},
+    row: (context, i) => WorkspacePersonRow._row(
+      context,
+      WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)),
     ),
   );
 
@@ -444,7 +452,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     ];
     final ch = widget.channel == null ? null : _w.channelOf(widget.channel!);
     return ListenableBuilder(
-      listenable: widget.network,
+      listenable: _told,
       builder: (context, _) => _Page(
         title: widget.toWrite ? 'New message'.t : (ch != null ? 'Members of #${ch.name}' : 'People'.t),
         subtitle: _people == null ? null : '${people.length}${_next.isNotEmpty ? '+' : ''} ${people.length == 1 ? 'person' : 'people'}',
@@ -495,7 +503,7 @@ Future<void> writeTo(BuildContext context, InboxNetwork n, String workspace, Wor
     }
     openWorkspaceChat(context, n, chat, title: p.name);
   } catch (e) {
-    if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+    if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
   }
 }
 
@@ -509,9 +517,11 @@ class WorkspacePersonRow extends StatelessWidget {
   final VoidCallback onPress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _row(context, member, network: network, presence: presence, onPress: onPress, onMenu: onMenu);
+
+  // The loading list uses the same layout without creating actionable rows.
+  static Widget _row(BuildContext context, WorkspaceMember p, {InboxNetwork? network, String presence = '', VoidCallback? onPress, VoidCallback? onMenu}) {
     final t = context.tokens;
-    final p = member;
     final on = (presence.isNotEmpty ? presence : p.presence) == 'active';
     final status = [if (p.statusEmoji.isNotEmpty) slackEmoji(p.statusEmoji), if (p.statusText.isNotEmpty) p.statusText].join(' ');
     final under = [if (p.handle.isNotEmpty) '@${p.handle}', if (p.title.isNotEmpty) p.title, if (status.isNotEmpty) status].join(' · ');
@@ -777,7 +787,12 @@ class _DiscordThreadDirectoryState extends State<DiscordThreadDirectory> {
                             if (!current()) return;
                             if (reopen) {
                               final opened = await _askDiscordThread(context, n, parent, archived: e);
-                              if (mounted && opened != null && current()) setState(() => data = n.threadDirectory(team.id));
+                              if (mounted && opened != null && current()) {
+                                final updated = n.threadDirectory(team.id);
+                                setState(() {
+                                  data = updated;
+                                });
+                              }
                               return;
                             }
                             if (!forum && !archived && (!locked || n.discordThreadActions) && n.channelOf(chat)?.member == true) {
@@ -918,7 +933,8 @@ class _WorkspaceActivityState extends State<WorkspaceActivity> {
 
 /// A message found or pinned: who wrote it, where, when, and what it says; a press opens its chat.
 class _FoundRow extends StatelessWidget {
-  const _FoundRow({super.key, required this.network, required this.chatId, required this.message, this.onMenu});
+  const _FoundRow({super.key, required this.network, required this.chatId, required this.message, this.onMenu, this.pinned = false});
+  final bool pinned;
   final InboxNetwork network;
   final String chatId;
   final InboxMessage message;
@@ -932,18 +948,18 @@ class _FoundRow extends StatelessWidget {
     final ch = w?.channelOf(chatId);
     final where = chatId.isEmpty ? '' : ch != null ? '#${ch.name}' : (network.chatById(chatId)?.title ?? '');
     final when = m.date.millisecondsSinceEpoch > 0 ? shortWhen(m.date) : '';
-    final pin = t.graphite && onMenu != null;
+    final pin = t.graphite && pinned;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onSecondaryTap: onMenu,
       child: GlacierPressable(
-        onPressed: () => openWorkspaceChat(context, network, chatId, title: where,message:m.id,root:m.thread),
+        onPressed: chatId.isEmpty ? null : () => openWorkspaceChat(context, network, chatId, title: where, message: m.id, root: m.thread),
         onLongPress: onMenu,
         semanticLabel: '${m.sender}, $where, ${m.text}',
         builder: (context, state) => Container(
           margin: pin ? const EdgeInsets.fromLTRB(12, 12, 12, 0) : null,
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color(pin ? 'app-paper-3' : 'app-paper-2') : pin ? t.color('app-paper-2') : null,
+            color: state.pressed ? t.color(pin ? 'app-paper-3' : 'app-paper-2') : pin ? t.color('app-paper-2') : null,
             borderRadius: pin ? BorderRadius.circular(9) : null,
             border: pin ? Border.all(color: t.color('app-rule')) : null,
           ),
@@ -967,7 +983,7 @@ Widget _foundBones(InboxNetwork network, {bool pinned = false}) => BonedList(
       row: (context, i) => _FoundRow(
         network: network,
         chatId: '',
-        onMenu: pinned ? () {} : null,
+        pinned: pinned,
         message: InboxMessage(id: 'bone-$i', mine: false, sender: boneWords(11, i), text: boneWords(90, i + 2), date: DateTime.now().subtract(Duration(days: i + 1))),
       ),
     );
@@ -1033,7 +1049,7 @@ class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
         });
       }
     } catch (e) {
-      if (mounted && ask == _asked) setState(() => _error = _plain(e));
+      if (mounted && ask == _asked) setState(() => _error = plainError(e));
     } finally {
       if (mounted && ask == _asked) setState(() => _busy = false);
     }
@@ -1091,7 +1107,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
       final pins = await workspacesOf(widget.network)!.pins(widget.chatId);
       if (mounted) setState(() => _pins = pins);
     } catch (e) {
-      if (mounted) setState(() => _error = _plain(e));
+      if (mounted) setState(() => _error = plainError(e));
     }
   }
 
@@ -1102,7 +1118,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
             await workspacesOf(widget.network)!.pinMessage(widget.chatId, m.id, remove: true);
             await _list();
           } catch (e) {
-            if (mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+            if (mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
           }
         }, danger: true),
       ]);
@@ -1124,7 +1140,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
                   : ListView.builder(
                       padding: EdgeInsets.only(bottom: t.space(6) + MediaQuery.paddingOf(context).bottom),
                       itemCount: pins.length,
-                      itemBuilder: (context, i) => _FoundRow(key: ValueKey('pin-${pins[i].id}'), network: widget.network, chatId: widget.chatId, message: pins[i], onMenu: () => _menu(pins[i])).controlMotion(context, ControlEffect.pins, order: i, value: pins[i].id, onInsert: i < 3),
+                      itemBuilder: (context, i) => _FoundRow(key: ValueKey('pin-${pins[i].id}'), network: widget.network, chatId: widget.chatId, message: pins[i], pinned: true, onMenu: () => _menu(pins[i])).controlMotion(context, ControlEffect.pins, order: i, value: pins[i].id, onInsert: i < 3),
                     ),
     );
   }
@@ -1155,7 +1171,7 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
     workspacesOf(widget.network)!.emoji(widget.workspace).then((all) {
       if (mounted) setState(() => _all = all);
     }, onError: (Object e) {
-      if (mounted) setState(() => _error = _plain(e));
+      if (mounted) setState(() => _error = plainError(e));
     });
   }
 
@@ -1180,7 +1196,7 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
                           onPressed: () => copyText(context, ':${e.name}:', ':${e.name}: copied'),
                           semanticLabel: e.name,
                           builder: (context, state) => Container(
-                            decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+                            decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
                             padding: EdgeInsets.all(t.space(1)),
                             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                               SizedBox.square(
@@ -1319,7 +1335,7 @@ class WorkspaceChatBar extends StatelessWidget {
       builder: (context, state) => Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(1) + 2),
-        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('glacier-hover') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('app-line')))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('glacier-hover') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('app-line')))),
         child: Text(about, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
       ),
     );
@@ -1418,7 +1434,7 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
         await w.pinMessage(chatId, m.id);
         if (context.mounted) toast(context, 'Pinned');
       } catch (e) {
-        if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+        if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
       }
     }),
     for (final b in reg.actionsIn(Slots.workspaceMessage, place, AppStore(AppState.of(context))))
@@ -1441,8 +1457,13 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   final String? Function()? draft;
   final bool Function(String, String)? insert;
 
-  bool get _active => context.mounted && _helper != null && _helper.accessEpoch == _epoch &&
-      identical(registry,PluginRegistry.instance) && _authorized() && selected?.check(_helper, WorkspaceEffect.openSource)==WorkspaceResult.completed;
+  // The tool can finish work after it has been disabled, or after switching
+  // accounts. Check host effects even for tools with no message selection.
+  bool get _available => context.mounted && identical(registry, PluginRegistry.instance) &&
+      _authorized() && (_helper == null || _helper.accessEpoch == _epoch);
+
+  bool get _active => _available && _helper != null &&
+      selected?.check(_helper, WorkspaceEffect.openSource) == WorkspaceResult.completed;
 
   @override
   String? get selectedHandle => _active ? selected?.handle : null;
@@ -1527,22 +1548,22 @@ class WorkspacePluginHost implements PluginHost, WorkspaceActions {
   final BuildContext context;
 
   @override
-  PluginPrefs get prefs => registry.prefsOf(plugin, AppStore(AppState.of(context)));
+  PluginPrefs get prefs => _available ? registry.prefsOf(plugin, AppStore(AppState.of(context))) : PluginPrefs.none;
 
   @override
   void say(String words) {
-    if (context.mounted) toast(context, words);
+    if (_available) toast(context, words);
   }
 
   @override
   void copy(String text, {String? say}) {
-    Clipboard.setData(ClipboardData(text: text));
-    if (say != null) this.say(say);
+    if (!_available) return;
+    unawaited(copyWithFeedback(context, text, say));
   }
 
   @override
   void present(WidgetBuilder page) {
-    if (context.mounted) push(context, page);
+    if (_available) push(context, page);
   }
 
   @override
@@ -1579,7 +1600,7 @@ class WorkspaceButton extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(horizontal: t.space(small ? 3 : 4), vertical: small ? t.space(1) + 1 : t.space(2)),
         decoration: BoxDecoration(
-          color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+          color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
           borderRadius: BorderRadius.circular(t.radius('full')),
           border: filled ? null : Border.all(color: t.color('app-ink-3')),
         ),
@@ -1589,7 +1610,8 @@ class WorkspaceButton extends StatelessWidget {
             style: pageText(t, small ? t.fontSize('xs') : t.fontSize('sm'), weight: 'semibold', color: onPressed == null && !filled ? t.color('app-ink-3') : ink),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (leading != null) ...[leading!, SizedBox(width: t.space(2))],
-              child,
+              // Some directory rows already provide their own flex constraints.
+              child is Flexible ? child : Flexible(child: child),
             ]),
           ),
         ),

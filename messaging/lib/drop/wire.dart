@@ -1,9 +1,11 @@
+// The exchange behind Drop and Share Location: the receiver gives a fresh key before anything leaves the sender.
+// Knows nothing of the app or the network. lib/drop/host.dart sends its packets and checks who they are from.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import '../friends/file_card.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 typedef Json = Map<String, dynamic>;
 typedef Permit = bool Function();

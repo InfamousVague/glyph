@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../l10n/words.dart';
 import 'context_menu.dart';
 import 'semantic_colors.dart';
@@ -36,7 +35,7 @@ abstract class MessageReactions extends StatelessWidget {
             : 'React $emoji',
         toggled: emoji == null ? null : selected,
         builder: (_, state) {
-          final active = state.pressed || state.hovered || state.focused;
+          final active = state.pressed || state.focused;
           return Container(
             width: side,
             height: side,
@@ -148,7 +147,7 @@ Widget messageActionRow(
   required bool tip,
 }) {
   final ink = danger ? Color.lerp(t.danger, t.color('app-ink'), t.isDark ? .28 : .14)! : t.color('app-ink');
-  final active = state.hovered || state.pressed || state.focused;
+  final active = state.pressed || state.focused;
   return Container(
     constraints: BoxConstraints(minHeight: t.lenOf('1.8125rem')),
     padding: EdgeInsets.symmetric(horizontal: t.space(2) + 1, vertical: t.space(1)),

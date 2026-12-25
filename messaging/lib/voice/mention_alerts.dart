@@ -20,8 +20,7 @@ class MentionAlert {
   final String body;
 }
 
-/// A notification when someone mentions you in a space (Matt, 2026-11-19: "Add mentions support to spaces and circles
-/// with the @user prefix"), until then the only thing a space's chat notified of.
+/// A notification when someone mentions you in a space, until then the only thing a space's chat notified of.
 ///
 /// Told of each message a space's chat takes in (HangoutRoom.onFresh, set by Voice): one from someone else that
 /// mentions this device, newer than it last read that space, is notified, unless the space is the one on the screen
@@ -39,7 +38,7 @@ class MentionAlerts {
   /// Whether mentions are to be notified (the person's choice).
   final bool Function() on;
 
-  /// The space whose chat is on the screen, by its seed (set by its page, lib/ui/hangout_screen.dart): not notified
+  /// The space whose chat is on the screen, by its seed (set by its page, lib/ui/calls/hangout_screen.dart): not notified
   /// while Uplink is in front.
   static String? showing;
 

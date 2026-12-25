@@ -1,6 +1,5 @@
-/// The songs a call is played from Spotify, and what is said of them in the call (lib/voice/spotify.dart; Matt,
-/// 2026-11-25: "add a spotify plugin for circles that allows a user to add songs to a queue and play them from
-/// spotify"). No Spotify and no call here: the queue and its rules, a pasted link read, and what came from the room
+/// The songs a call is played from Spotify, and what is said of them in the call (lib/voice/spotify.dart). No Spotify
+/// and no call here: the queue and its rules, a pasted link read, and what came from the room
 /// checked before it is believed.
 ///
 /// Nothing from the room is a link or goes into one as it came: a song is its track's id, 22 letters and digits, and a
@@ -226,7 +225,7 @@ class MusicState {
     return l > Duration.zero && p > l ? l : p;
   }
 
-  /// The most of a state in one message, well under what the relay carries (relay/lib/hub.dart, maxPacket).
+  /// The most of a state in one message, well under what the relay carries (services/relay/lib/hub.dart, maxPacket).
   static const bytesMost = 56 * 1024;
 
   /// As said in the call. The people are named once each and pointed at, so that a full queue stays small.

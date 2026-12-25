@@ -3,12 +3,12 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
-import 'crypto.dart';
-import 'forward_secrecy.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'moves.dart';
-import 'packet.dart';
-import 'seen.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/seen.dart';
 
 /// What became of something sent.
 class Delivery {
@@ -89,12 +89,10 @@ abstract class PeerBook {
   Peer? byId(String id);
 }
 
-/// Chooses a route for each thing sent, and makes one stream of what all of them bring (Matt, 2026-11-14:
-/// "implement a full relay system for the app that's replacable and swappable", "multiple sources to feed data to
-/// eachother from wifi locally, p2p, internet, sms, etc").
+/// Chooses a route for each thing sent, and makes one stream of what all of them bring.
 ///
 /// **Sending.** The routes are tried in the person's order ([order]; the relay's hub, then the direct route, then
-/// the local network, then SMS, where they have not said: the relay comes first, docs/OPEN_NETWORK.md). One is
+/// the local network, then SMS, where they have not said: the relay comes first, docs/network/open-network.md). One is
 /// passed over when it is switched off ([off]), is not up, does not reach that person, cannot hold the packet even
 /// in pieces, or costs money and this is not something worth money ([send]'s `metered`). On a route where an answer
 /// comes at once the answer is waited for, and with none the next route is tried; the other end knows a second copy
@@ -118,13 +116,13 @@ abstract class PeerBook {
 /// takes the other's answer, and what is sent again goes again by each ([_sendAgain]).
 ///
 /// **Sealing.** Everything is sealed with the key the two installs share unless the sender says not to, and
-/// nothing unsealed is taken from someone a key is held for (Matt: "everything should habe the option for
-/// encryption"). With no key yet, only a greeting in the clear passes ([strangers]).
+/// nothing unsealed is taken from someone a key is held for. With no key yet, only a greeting in the clear passes
+/// ([strangers]).
 ///
 /// **Arriving.** A packet is put back together if it came in pieces, opened, told apart from copies that came
 /// another way, answered, and passed on ([received]).
 ///
-/// **Forward secrecy** (GMFB-26, lib/net/forward_secrecy.dart). With [fs] given, everything sealed carries this
+/// **Forward secrecy** (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart). With [fs] given, everything sealed carries this
 /// device's prekey, and what goes to someone whose devices offered theirs is sealed under a one-off key for those
 /// devices; to anyone else (a build from before, or someone not heard from in a week) it goes sealed the old way. A
 /// route that carries only small packets (a data text) takes the old sealing, without the prekey. A packet sealed for
@@ -132,7 +130,7 @@ abstract class PeerBook {
 /// is answered with this device's prekey (`fsk`), so the sender's next try (Friends sends again until answered)
 /// reaches it.
 ///
-/// **The ledger** (lib/net/ledger.dart, docs/OPEN_NETWORK.md section 3). Where [log] is given it is told what each
+/// **The ledger** (lib/net/ledger.dart, docs/network/open-network.md section 3). Where [log] is given it is told what each
 /// route took and what the route said of it, what came and by which route, what was answered, and what came that
 /// could not be opened here ([SendLog]). What the ledger's comparing over a direct link finds is said back through
 /// [held] (what is still held to send again), [sendOn] (by the link that asked, never another way) and [answeredBy] (an
@@ -416,7 +414,7 @@ class Switchboard {
   Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool urgent = false, bool sealed = true, Set<String>? only, Arrived? answering, bool linksOnly = false}) async {
     if (answering != null) only = {answering.carrier};
     // An identity that started over with new keys (lib/net/moves.dart) is no one now: whoever still holds its key is
-    // likely the one who copied it (docs/COMPROMISE_RECOVERY.md, section 5).
+    // likely the one who copied it (docs/security/compromise-recovery.md, section 5).
     if (Moves.instance.retired(peer.id)) return Delivery(envelope.id, tried: const ['they started over with new keys']);
     // And this device's own identity, moved from another device: it sends nothing until it signs in again with the new
     // words (section 7), since its key is one the copier holds too.
@@ -443,7 +441,7 @@ class Switchboard {
       // forward-secret packets (a build from before, or one gone quiet), everything goes so that it can.
       final old = envelope.kind == 'ack' || envelope.kind == fsAsk || targets.isEmpty;
       // Post-quantum where it is used with them and every device sealed for has offered its ML-KEM key, and the packet,
-      // 1,088 bytes a device bigger, still fits the largest route that takes big packets (docs/POST_QUANTUM.md).
+      // 1,088 bytes a device bigger, still fits the largest route that takes big packets (docs/security/post-quantum.md).
       final pq = !old && fs.pqReady(peer.id, targets, me: me) && Packet.head + ForwardSecrecy.pqSize(targets.length, clear.length) <= _bigRoom;
       // Their devices all read what the audit of 2026-12-11 added: what goes sealed the old way goes under the key of
       // its own direction (M1), and a post-quantum packet bound to the keys it was sealed to (L5).
@@ -508,8 +506,8 @@ class Switchboard {
       // Only something sealed is answered: an answer goes sealed with the key held for whoever sent it, and the other
       // end takes nothing in the clear but a greeting, which it never answers ([_arrived]). A friend request, or a
       // move passed on, asks an answer all the same (an envelope does unless told not to), and waited [ackWait] for
-      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11; Matt:
-      // "start on … anything else you found"). What the route itself says of it (handed, kept, passed to another
+      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11). What
+      // the route itself says of it (handed, kept, passed to another
       // relay or refused) is what tells, and comes with the route's own answer.
       final wait = sealed && envelope.ack && c.traits.live ? (_waiting[envelope.id] ??= Completer<void>()) : null;
       if (wait != null) waits = true;
@@ -871,6 +869,8 @@ class Switchboard {
     }
     if (clear == null) return;
     final envelope = Envelope.decode(clear);
+    // That it came is written in two seconds, but for what only passes, which waits some minutes (remembered either way).
+    if (whole.fs && !replay && !(envelope?.passing ?? false)) fs?.saveSoon();
     if (envelope == null) return;
     // Not before the list of envelopes seen is read: until it is, one that came before, or this device's own handed
     // back, can't be known for it. The app starts reading it as it starts and doesn't wait (lib/net/net.dart), so what
@@ -947,7 +947,7 @@ class Switchboard {
     // And not come before in the last forty days, whatever was closed or forgotten since (M2). What nobody wrote
     // (typing, a receipt, a profile) is not kept: it says nothing twice that it didn't say once. A packet sealed the old
     // way opens for ever, so its envelope is held to its date besides (above); a forward-secret one's prekey is its limit.
-    if (seen != null && seen.loaded && !envelope.nobodyWrote && seen.take('${peer.id}:${envelope.id}', envelope.at, aged: !whole.fs) != Seen.fresh) return;
+    if (seen != null && seen.loaded && !envelope.nobodyWrote && seen.take('${peer.id}:${envelope.id}', envelope.at, aged: !whole.fs, slow: envelope.passing) != Seen.fresh) return;
     maybeOld();
     _logged(() => log?.came(peer, envelope, via: a.carrier));
     _received.add(Received(peer, envelope, a.carrier, arrived: a));

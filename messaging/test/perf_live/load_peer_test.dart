@@ -4,8 +4,8 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -14,7 +14,7 @@ import '../live/live_kit.dart' show until;
 
 /// The other people in the room while the Mac app is measured (integration_test/perf_app_test.dart): people as the
 /// live suite makes them (test/live/circles_live_kit.dart: a new identity, the app's own Circles and HangoutRoom over
-/// its connection) on the relay PERF_HUB names, a local one (`dart run relay/bin/relay.dart --port 8799`), so nothing
+/// its connection) on the relay PERF_HUB names, a local one (`dart run services/relay/bin/relay.dart --port 8799`), so nothing
 /// of it reaches Uplink's relays. They make a circle, fill its General space with a history, write its invite link to
 /// PERF_PEER_DIR, and then do what files made in that folder ask, until `stop` or PERF_PEER_MINUTES (30).
 ///

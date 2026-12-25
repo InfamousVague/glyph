@@ -10,8 +10,8 @@
 /// - [highlightSegments] slices as JavaScript's `slice` does, clamping to the string, because Dart's `substring`
 ///   throws where a lower-cased haystack is longer than its label (a dotted capital I) and JavaScript shrugs.
 /// - [CommandDescriptor.band] and [CommandDescriptor.detail] are this port's own, for an app that offers more than
-///   its commands in one list (Ghost.md's Settings and plugins after its notes and commands; Matt, 2026-10-29: "Add
-///   the ability to search settings and plugins from the command search"). Left at their defaults, every row is in
+///   its commands in one list (Ghost.md's Settings and plugins after its notes and commands). Left at their defaults,
+/// every row is in
 ///   band 0 with no detail, and the list is the TypeScript's.
 library;
 
@@ -135,7 +135,7 @@ const int _keywordSnippetMaxWords = 12;
 /// a phrase typed against long keyword text (a lyric, a description) surfaces the line it landed on rather than one
 /// lonely word out of it, and the caller can highlight every term inside that run. Ellipses mark a snippet clipped
 /// from a longer keyword string.
-String? _keywordSnippet(String keywords, List<String> terms) {
+String? commandKeywordSnippet(String keywords, List<String> terms) {
   final words = keywords.split(_spaces).where((word) => word.isNotEmpty).toList();
   if (words.isEmpty) return null;
 
@@ -248,7 +248,7 @@ List<CommandMatch<T>> matchCommands<T extends CommandDescriptor>(List<T> items, 
 
     // Only worth naming when the label alone would not explain the hit: the row otherwise looks unrelated to what
     // the user typed.
-    final matchedKeyword = terms.every((term) => _rankTerm(item, term) == 3) ? _keywordSnippet(item.keywords ?? '', terms) : null;
+    final matchedKeyword = terms.every((term) => _rankTerm(item, term) == 3) ? commandKeywordSnippet(item.keywords ?? '', terms) : null;
 
     scored.add(_Scored(item, worst, order, matchedKeyword));
   }

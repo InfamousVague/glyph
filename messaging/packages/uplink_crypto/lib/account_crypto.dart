@@ -10,9 +10,7 @@ import 'bip39_words.dart';
 import 'gzip.dart';
 import 'fast_gcm.dart';
 
-/// The cryptography of an Uplink account (Matt, 2026-11-17: "We need to have a way to login to existing accounts. We might
-/// need to add password based authentication as well as SMS verification for verified numbers", and "i also want
-/// accounts to be generated based on ethereum type addresses with a recovery seed we can back up"):
+/// The cryptography of an Uplink account:
 ///
 /// - **Recovery words**: twelve BIP-39 words, 128 bits from the system's secure random. Twelve rather than twenty-four
 ///   because 128 bits is already the strength of the secp256k1 key they make (an attacker's best is about 2^128 either
@@ -79,10 +77,18 @@ class AccountCrypto {
   /// Whether [words] are recovery words whose checksum adds up ([entropyOf]).
   static bool validWords(List<String> words) => entropyOf(words) != null;
 
+  /// How many times words were stretched into their seed on this isolate, by [seedOf] or a Mac's own (the app's
+  /// lib/account/apple_seed_io.dart), for a test that counts them; only where asserts run.
+  static int stretches = 0;
+
   /// BIP-39's seed: PBKDF2-HMAC-SHA512 of the words joined by spaces, salted "mnemonic" and [passphrase], 2048 rounds,
   /// 64 bytes. Uplink never asks for a passphrase; it is here for the BIP's own test vectors. The words are the list's,
   /// all ASCII, so NFKD changes nothing.
   static Uint8List seedOf(List<String> words, {String passphrase = ''}) {
+    assert(() {
+      stretches++;
+      return true;
+    }());
     final kdf = PBKDF2KeyDerivator(HMac(SHA512Digest(), 128))..init(Pbkdf2Parameters(Uint8List.fromList(utf8.encode('mnemonic$passphrase')), 2048, 64));
     return kdf.process(Uint8List.fromList(utf8.encode(words.join(' '))));
   }
@@ -425,7 +431,7 @@ class PasswordKey {
   }
 
   /// The proof that whoever has this key knows the password: what the relay is shown before it hands the password's
-  /// copy over (relay/lib/accounts.dart's `acct-get`). HKDF of the key under its own label, so it opens nothing.
+  /// copy over (services/relay/lib/accounts.dart's `acct-get`). HKDF of the key under its own label, so it opens nothing.
   Uint8List get auth => AccountCrypto.hkdf(key, 'ghost-account v1', 'password auth v1');
 
   /// The SHA-256 of [auth], as the relay keeps it (`pwv`), in hex.

@@ -13,7 +13,7 @@
 /// - nothing put where real people see it: no Alpha Testers, no Break Uplink, no Notion tickets, no texts sent;
 /// - every circle, room and Files space it makes is cleared before it ends;
 /// - on the chain, reads only, except where a test says what it writes and checks the payer can afford it;
-/// - never tool/stardust_check.dart, never a deploy.
+/// - never services/relay/tool/stardust_check.dart, never a deploy.
 library;
 
 import 'dart:async';
@@ -21,8 +21,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
@@ -137,8 +137,8 @@ class Testnet {
   static const chainId = 10143;
   static const rpcUrl = 'https://testnet-rpc.monad.xyz';
 
-  /// The deployment record: contracts/stardust/deployments/monad-testnet.json.
-  static Map<String, Object?> get deployments => jsonDecode(File('contracts/stardust/deployments/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
+  /// The deployment record, copied from github.com/UplinkMessenger/contracts by tool/vectors/contracts-fixture.mjs.
+  static Map<String, Object?> get deployments => jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
 
   static int _id = 1;
 

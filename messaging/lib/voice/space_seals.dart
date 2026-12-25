@@ -2,15 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../mentions.dart';
-import '../net/crypto.dart';
-import 'p256_check.dart';
+import '../chat/mentions.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/p256_check.dart';
 import 'seal_check.dart';
 
 export 'seal_check.dart' show SealJob;
 
-/// Each author's signature on what they say in a space's chat: a message, an edit, a deletion, a vote, a reaction
-/// (Matt, 2026-12-11: "start on the per-message author signatures").
+/// Each author's signature on what they say in a space's chat: a message, an edit, a deletion, a vote, a reaction.
 ///
 /// **Why.** What is said live comes stamped by the relay with who sent it; what a device hands a newcomer in a history
 /// answer (`hist`, `votes`, `reacts`) carries only that device's word. A member's changed app could put words in the
@@ -34,7 +33,7 @@ export 'seal_check.dart' show SealJob;
 ///   (1 byte).
 /// - `uplink-space react v1`: the room, who, the message's id, the emoji, on or off (1 byte), the time (8 bytes).
 ///
-/// **Not `sg`.** That is the SDK's signature on the same packets (uplink-sdk, PROTOCOL.md, "Signed packets"), in another
+/// **Not `sg`.** That is the SDK's signature on the same packets (sdk, PROTOCOL.md, "Signed packets"), in another
 /// form: hex, with its key in `k`, over the packet's own text. Both were called `sg` for a day (2026-12-11), and then
 /// each took the other's for a forgery and dropped the message. The SDK's chat drops anything with an `sg` it can't
 /// check, so no seal here goes under that name; and its `sg` is passed over here, its messages taken on the relay's word
@@ -115,7 +114,7 @@ class SpaceSeals {
         ..time(at))
       .done();
 
-  /// A packet with the SDK's signature on it (uplink-sdk, PROTOCOL.md, "Signed packets"), beside its seal: [sdkFields]
+  /// A packet with the SDK's signature on it (sdk, PROTOCOL.md, "Signed packets"), beside its seal: [sdkFields]
   /// are [what]'s but for `t`, with the signer's [key] in `k`; [sdkBytes] is what is signed, those as the JSON they go
   /// as; and [sdkPacket] is what goes. The SDK reads the text to the letter (`t`, `sg`, then what was signed), and a
   /// map's order is its text's, so it must go as it is made here.

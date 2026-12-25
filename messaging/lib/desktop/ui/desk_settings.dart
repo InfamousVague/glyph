@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
-import '../../ui/boned.dart';
-import '../../ui/whats_new.dart' show showWhatsNew;
+import '../../ui/common/boned.dart';
+import '../../ui/shell/whats_new.dart' show showWhatsNew;
 import 'package:flutter/widgets.dart';
 
 import '../platform.dart';
@@ -8,21 +8,19 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_kit.dart';
-import '../../ui/common.dart';
-import '../../ui/computers.dart';
-import '../../ui/gm_guide_screen.dart';
-import '../../ui/jump_to_latest.dart' show ScrollMemory;
-import '../../ui/settings.dart';
-import '../../ui/settings_panes.dart' show aboutLicences, versionTapped;
+import '../../ui/common/common.dart';
+import '../../ui/account/computers.dart';
+import '../../ui/inbox/gm_guide_screen.dart';
+import '../../ui/chat/jump_to_latest.dart' show ScrollMemory;
+import '../../ui/settings/settings.dart';
+import '../../ui/settings/settings_panes.dart' show aboutLicences, versionTapped;
 import '../../gm/google_signin.dart';
 import '../../gm/google_signin_flow.dart';
 import '../../gm/rcs_share.dart';
 import '../../me/me.dart' show Me;
 import '../../sms.dart' show Sms;
-import '../../ui/account_screens.dart' show SignInScreen;
+import '../../ui/account/account_screens.dart' show SignInScreen;
 import '../desk_texts.dart' show DeskPhoneAccount;
 import '../gm_web.dart';
 import '../private_browser.dart';
@@ -34,10 +32,9 @@ import 'update_bar.dart';
 import 'wizard.dart';
 import '../../l10n/words.dart';
 
-/// What a computer adds to Settings. A computer has the phone's Settings and its pages (Matt, 2026-11-14: "desktop
-/// and mobile should also share the same settings pages", and "a full features settings page like the ghost
-/// markdown app ... instead of the one small settings panel we have now"); these are the sections that are the
-/// computer's alone, which stand where the phone has its own (Computers, Updates, About): the phone it is paired
+/// What a computer adds to Settings. A computer has the phone's Settings and its pages; these are the sections that
+/// are the computer's alone, which stand where the phone has its own (Computers, Updates, About): the phone it is
+/// paired
 /// with and how the two connect, what is kept on this Mac, the Mac app's updates, and what it is.
 ///
 /// The frame makes one while a phone is paired (lib/desktop/ui/shell.dart) and hands its sections to Settings
@@ -70,8 +67,10 @@ class DeskSettings extends ChangeNotifier {
     });
   }
 
-  /// What Settings is drawn again for.
+  /// What Settings is drawn again for; and what it shows that is told of among the phone's changes alone: whether Google
+  /// Messages can be here, and how many texts wait for the phone.
   List<Listenable> get watch => [this, link, ?updates];
+  List<Object?> aside(SettingsModel _) => [GmWeb.instance.available, calls.waiting];
 
   /// Before the app's own sections: the phone.
   List<SettingsSection> first() => [
@@ -177,7 +176,7 @@ String _updateShort(MacUpdates u) {
 
 // --- Google Messages --------------------------------------------------------------------------------------------------
 
-/// Pairing with Google Messages, as messages.google.com is paired (Matt, 2026-11-15: "Yes, mautrix sidecar"): a QR
+/// Pairing with Google Messages, as messages.google.com is paired: a QR
 /// code to scan in Google Messages on the phone, and how it stands once paired.
 class _GmPage extends StatefulWidget {
   const _GmPage();
@@ -249,11 +248,15 @@ class _GmPageState extends State<_GmPage> {
                   label: 'Unpair Google Messages',
                   hint: const Tr('This computer stops showing Google Messages\' conversations. Google Messages lists it under Device pairing until then.'),
                   onPress: () => showChoices(context, title: 'Unpair Google Messages from this computer?', choices: [
-                    // Where each conversation was left goes too (lib/ui/jump_to_latest.dart): paired again, perhaps with another phone,
+                    // Where each conversation was left goes too (lib/ui/chat/jump_to_latest.dart): paired again, perhaps with another phone,
                     // the same thread numbers name other conversations.
-                    Choice('Unpair', Lucide.unlink, () {
-                      ScrollMemory.forgetAll('sms:');
-                      gm.unpair();
+                    Choice('Unpair', Lucide.unlink, () async {
+                      try {
+                        await gm.unpair();
+                        ScrollMemory.forgetAll('sms:');
+                      } catch (_) {
+                        if (context.mounted) toast(context, "Couldn't unpair Google Messages. Try again.", tone: GlacierToastTone.danger);
+                      }
                     }, danger: true),
                   ]),
                 ),
@@ -280,8 +283,7 @@ class _GmPageState extends State<_GmPage> {
             ),
           ]
           else ...[
-            // Google-account pairing, all in one place (lib/gm/google_signin_flow.dart; Matt, 2026-11-15: "Please make
-            // setting up google messages a onboarding flow that is all in one place"): QR pairing is gone from Google
+            // Google-account pairing, all in one place (lib/gm/google_signin_flow.dart): QR pairing is gone from Google
             // Messages signed in to an account.
             PaneSection(
               title: 'Set up Google Messages on this computer',
@@ -321,13 +323,13 @@ extension on String {
 List<Widget> _phonePage(BuildContext context, DeskSettings d) {
   final link = d.link;
   final phone = link.phone;
-  // None linked: linking one is offered, never needed (Matt, 2026-11-18: "make setting up SMS and such and linking to a
-  // phone an optional step"). Once it is, the app opens again on it (lib/desktop/main.dart, DeskHome).
+  // None linked: linking one is offered, never needed. Once it is, the app opens again on it (lib/desktop/main.dart,
+  // DeskHome).
   if (phone == null) {
     return [
       PaneSection(
         title: 'Texts from an Android phone',
-        // The computer is whole without a phone (Matt, 2026-12-11: "desktop stands on it's own by default"): a phone
+        // The computer is whole without a phone: a phone
         // adds its texts, and nothing else of the computer becomes the phone's.
         description: Tr('Optional. Everything else already works on this computer on its own. Link Uplink on your Android phone to read and send its texts here too; with the same Uplink account on both, your chats, friends and circles are the same on each.'),
         children: [
@@ -344,14 +346,13 @@ List<Widget> _phonePage(BuildContext context, DeskSettings d) {
   }
   return [
     // Which account each is on: the phone's texts come through either way, and one account on both is what keeps the
-    // rest the same on each (Matt, 2026-12-11).
+    // rest the same on each.
     if (Sms.phoneTexts) const _PhoneAccountSection(),
     PaneSection(title: 'Paired with', children: [
       SettingRow(
         icon: _icon(LucideMore.smartphone),
         label: phone.name,
-        // How the two are connected lives here alone (Matt, 2026-11-14: "move the "connected to the relay" into the
-        // settings only we don't need to show it on the sidebar"), with any texts waiting for the phone.
+        // How the two are connected lives here alone, with any texts waiting for the phone.
         hint: Text('${linkLine(link)}${d.calls.waiting > 0 ? ' · ${d.calls.waiting} ${d.calls.waiting == 1 ? 'text' : 'texts'} waiting' : ''} · paired ${listWhen(phone.since)}'),
       ),
     ]),
@@ -492,8 +493,7 @@ class _AddressFieldState extends State<_AddressField> {
 
 // --- Kept on this Mac -------------------------------------------------------------------------------------------------
 
-/// What was read from the phone is kept here (Matt, 2026-11-14: "cache messages on the desktop app so that we don't
-/// need to fetch them all from the phone every time"): how much, and a way to clear it.
+/// What was read from the phone is kept here: how much, and a way to clear it.
 List<Widget> _keptPage(BuildContext context, DeskSettings d) {
   d.countKept();
   final k = d.kept;
@@ -576,7 +576,7 @@ List<Widget> _aboutPage(BuildContext context, DeskSettings d, AppState app) {
   return [
     PaneSection(title: 'Uplink for $desktopName', children: [
       SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(d.link.app), onPress: () => versionTapped(context, app, updateRow: 'Look for an update', check: d.updates?.installed == null ? null : d.updates!.check)),
-      // The release notes again (lib/ui/whats_new.dart).
+      // The release notes again (lib/ui/shell/whats_new.dart).
       SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
       SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
       // Only with a phone linked: a computer of its own sends and receives itself.

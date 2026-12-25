@@ -1,7 +1,6 @@
-/// The oldest version of Uplink still let on (Matt, 2026-12-07: "Is there a way to force update all users", of a friend
-/// whose app said every relay was down while the relays stood): each update feed (apk.json, mac.json, windows.json,
-/// linux.json) may carry `minVersion`, set by tool/require-version.mjs and kept by each release after. A copy older than
-/// it covers itself with [RequiredVersionGate] (lib/ui/required_version_gate.dart) until the update is in.
+/// The oldest version of Uplink still let on: each update feed (apk.json, mac.json, windows.json,
+/// linux.json) may carry `minVersion`, set by tool/release/require-version.mjs and kept by each release after. A copy older than
+/// it covers itself with [RequiredVersionGate] (lib/ui/shell/required_version_gate.dart) until the update is in.
 ///
 /// A feed's minimum is taken only where that same feed offers a version that meets it: a platform whose release has
 /// not gone out yet is never left with nothing to update to.
@@ -9,7 +8,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 
 class RequiredVersion extends ChangeNotifier {
   RequiredVersion({this.installed = appVersion});

@@ -1,4 +1,4 @@
-/// Keeps a network's helper running (the second audit of the bridges, 2026-12-12; Matt: "fixed in the app"): a helper
+/// Keeps a network's helper running (the second audit of the bridges, 2026-12-12): a helper
 /// that ended stayed ended until Uplink was started again, its network quiet and still shown as signed in.
 library;
 
@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../app_state.dart';
 import '../l10n/words.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 
 /// A helper that ended is started again after a wait, longer each time it ends: a minute at most for the first ten, then
 /// every ten minutes. And after a few times in a row the person is told ([keepsStopping]).

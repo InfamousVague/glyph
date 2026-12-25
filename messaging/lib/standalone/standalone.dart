@@ -1,25 +1,28 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:uplink_crypto/aside.dart';
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
+import 'bookkeeping.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
+import 'history_codec.dart';
+import 'restore.dart';
 import 'store.dart';
 import 'store_files.dart';
 
-/// Uplink on an iPhone of its own (Matt, 2026-11-15: "investigate if we can within apples rules make a
-/// bridge for messaging through RCS like we're doing with mautrix on android and if not we'll want to roll a version
-/// of the app that works without sms"; "it's unlikely the user will ever have two phones").
+/// Uplink on an iPhone of its own.
 ///
 /// iOS lets no app read or send texts (outside the EU, where iOS 26 gives the default messaging app a framework for
 /// it), and the Google Messages bridge needs an Android phone running Google Messages. So here there are no texts:
@@ -108,25 +111,46 @@ class StandaloneCalls implements SmsCalls {
   /// start is not made, and its caller says so and tries again ([loadAgain]). Started empty, its first write would
   /// have replaced the conversations it couldn't read.
   Future<void> load() async {
+    await _load();
+    UsernameChats.app = chats;
+  }
+
+  Future<void> _load() async {
     await store.open();
     _historyFields = null;
+    _historyVersion++;
+    _held = const {};
+    _whole = true;
+    _revised = false;
     var split = false;
-    final text = await store.readState();
-    if (text != null) {
+    final files = store;
+    final path = files is StandaloneFiles && !kIsWeb ? files.largeStatePath(_long) : null;
+    final text = path == null ? await store.readState() : null;
+    if (path != null || text != null) {
       try {
-        final j = jsonDecode(text) as Map;
-        _prefs = {for (final e in ((j['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
-        _buddies = (j['buddies'] as String?) ?? '[]';
-        split = j['history'] == 1 && !j.containsKey('threads');
-        if (!split) chats.load(j);
-      } catch (_) {
-        // Read, and it makes no sense: kept aside (a browser's store is lost instead), and the app starts without it.
+        final (record, length) = path != null
+            ? await _decodeFileAside(path)
+            : (!kIsWeb && text!.length >= _long ? await _decodeStringAside(text) : (jsonDecode(text!) as Map, text.length));
+        _prefs = {for (final e in ((record['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
+        _buddies = (record['buddies'] as String?) ?? '[]';
+        split = record['history'] == 1 && !record.containsKey('threads');
+        if (!split) {
+          chats.load(record);
+          final revision = record['rev'] is String ? record['rev'] as String : null;
+          _revised = revision != null;
+          _record = _Record(revision, Map.of(_prefs), _buddies, length);
+          _whole = false;
+        }
+      } catch (error) {
+        // I/O failures must abort startup without moving or replacing the original.
+        if (error is! FormatException && error is! TypeError) rethrow;
         _prefs = {};
         _buddies = '[]';
         chats.load(const {});
         await store.unreadableState();
       }
     }
+    if (!_whole) await _readBeside();
     if (split) {
       // A missing, unreadable or malformed side record must leave both
       // originals intact. A newer combined record always wins on restart.
@@ -190,18 +214,77 @@ class StandaloneCalls implements SmsCalls {
 
   bool _queued = false;
   Timer? _preferences;
-  Future<String>? _historyFields;
+  String? _historyFields;
+  int _historyVersion = 0;
 
-  // Keep the original top-level next and threads fields on every durable
-  // write. Reuse their encoded JSON until a conversation actually changes.
+  /// Maximum encoded history snapshot size retained in memory between writes.
+  /// Larger histories are streamed on demand off the drawing thread instead of pinning megabytes in Dart heap.
+  static const historySnapshotCacheMax = _long;
+
+  /// For tests: whether a serialized history snapshot is currently retained in memory.
+  @visibleForTesting
+  bool get hasCachedHistorySnapshot => _historyFields != null;
+
+  /// The record as it was last read or written; and whether the next write is the record whatever has changed since: a
+  /// conversation did, there is no record yet, or the write before failed.
+  _Record? _record;
+  bool _whole = true;
+
+  /// Whether the record says its revision, for the files beside it to name ([FolderStore]): from the first time there is
+  /// something to keep there, so that a store that needs none is written as it always was.
+  bool _revised = false;
+
+  FolderStore? get _folder {
+    final s = store;
+    return s is FolderStore ? s : null;
+  }
+
+  /// Takes in what is kept beside the record just read. What can't be read, or goes with another record, is only older
+  /// bookkeeping: the app starts without it.
+  Future<void> _readBeside() async {
+    final record = _record!, revision = record.revision, folder = _folder;
+    if (revision == null || folder == null) return;
+    for (final MapEntry(key: name, value: of) in Bookkeeping.files.entries) {
+      final text = await folder.readBeside(name);
+      if (text != null) _prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
+    }
+    record.kept = Map.of(_prefs);
+  }
+
+  /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping has changed
+  /// since it was written ([Bookkeeping.beside]); null where the record is to be written.
+  Map<String, String>? _beside(Map<String, String> prefs, String buddies) {
+    final record = _record;
+    if (_whole || record == null || record.buddies != buddies || _folder == null) return null;
+    final changes = Bookkeeping.beside(base: record.prefs, kept: record.kept, now: prefs);
+    final texts = changes?.map((name, changes) => MapEntry(name, Bookkeeping.write(record.revision ?? '', changes)));
+    if (texts == null || Bookkeeping.tooLong(texts['marks']?.length ?? 0, record.length)) return null;
+    if (texts.isEmpty || record.revision != null) return texts;
+    _revised = true;
+    return null;
+  }
+
+  // Keep the original top-level next and threads fields on every durable write.
+  // Cache small encoded snapshots for repeated pref saves, but never retain large histories in memory.
   Future<String> _encodeFields() async {
+    final cached = _historyFields;
+    if (cached != null) return cached;
+    final version = _historyVersion;
     final json = await chats.encodeHistory();
-    return json.substring(1, json.length - 1);
+    final fields = json.substring(1, json.length - 1);
+    if (!_closed && version == _historyVersion && fields.length <= historySnapshotCacheMax) {
+      _historyFields = fields;
+    }
+    return fields;
   }
 
   void _save({bool history = true}) {
     if (_closed) return;
-    if (history) _historyFields = null;
+    if (history) {
+      _historyFields = null;
+      _historyVersion++;
+      _whole = true;
+    }
     if (_queued) return;
     if (history) {
       _queueWrite();
@@ -211,20 +294,152 @@ class StandaloneCalls implements SmsCalls {
     }
   }
 
+  /// For a test: how many characters of the choices and the friends' list writes of the record have made into JSON.
+  @visibleForTesting
+  static int escaped = 0;
+
+  // A browser keeps its spaces' messages with the choices, a hundred thousand characters for a busy one, and each was
+  // made into JSON again for a word said in another. The long values of the last record made here are held with their
+  // JSON, at most four million characters of it, which is used again while the value is the same.
+  Map<String, ({String of, String json})> _held = const {};
+
+  /// The record, to the letter as jsonEncode writes it: [prefs], [buddies], its [revision] where it says one, and the
+  /// conversations' [fields] as they are.
+  String _compose(Map<String, String> prefs, String buddies, String? revision, String fields) {
+    final had = _held, hold = _held = <String, ({String of, String json})>{};
+    var room = 4 * 1024 * 1024;
+    // `"key":"value"` for every one of [values], with commas between.
+    String fresh(Map<String, String> values) {
+      assert(() {
+        escaped += values.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
+        return true;
+      }());
+      final json = jsonEncode(values);
+      return json.substring(1, json.length - 1);
+    }
+
+    String long(String key, String value) {
+      final was = had[key], json = was != null && was.of == value ? was.json : fresh({key: value});
+      if (json.length <= room) {
+        room -= json.length;
+        hold[key] = (of: value, json: json);
+      }
+      return json;
+    }
+
+    final parts = <String>[], short = <String, String>{};
+    void add() {
+      if (short.isNotEmpty) parts.add(fresh(short));
+      short.clear();
+    }
+
+    for (final MapEntry(:key, :value) in prefs.entries) {
+      if (value.length < 4096) {
+        short[key] = value;
+      } else {
+        add();
+        parts.add(long(key, value));
+      }
+    }
+    add();
+    final friends = long('buddies', buddies), says = revision == null ? '' : '"rev":"$revision",';
+    return '{"prefs":{${parts.join(',')}},$friends,$says$fields}';
+  }
+
+  /// The same record in UTF-8, made by a worker: made here, a long one held the screen for tens of milliseconds at every
+  /// message. Nothing waits that did not before: the write is the same link of [_last], and is over sooner.
+  static Future<Uint8List> _composeAside(Map<String, String> prefs, String buddies, String? revision, String fields) => runAside(() {
+        final header = JsonUtf8Encoder().convert({'prefs': prefs, 'buddies': buddies, 'rev': ?revision});
+        // A comma for its closing brace, and the conversations.
+        header.last = 0x2c;
+        return (BytesBuilder(copy: false)..add(header)..add(utf8.encode(fields))..addByte(0x7d)).takeBytes();
+      });
+
+  /// From how many characters a folder's record is made by a worker. A shorter one is made here sooner than one starts.
+  static const _long = 256 * 1024;
+
+  // The SDK handles JSON syntax, UTF-8 boundaries and legacy escaping. Pack
+  // completed conversations as they arrive, so their row maps can be collected
+  // before the next conversation is decoded.
+  static Object? _reviveThread(Object? key, Object? value) {
+    if (key is int && value is Map && value['id'] is num && value['a'] is String && value['rows'] is List) {
+      return ChatThread.fromJson(value);
+    }
+    return value;
+  }
+
+  static Future<(Map, int)> _decodeFileAside(String path) => runAside(() async {
+    final packed = restorePackedHistory(path);
+    if (packed != null) return packed;
+    final file = File(path);
+    final record = await file.openRead().transform(utf8.decoder).transform(const JsonDecoder(_reviveThread)).single;
+    return (record as Map, await file.length());
+  });
+
+  static Future<(Map, int)> _decodeStringAside(String text) =>
+      runAside(() => (jsonDecode(text, reviver: _reviveThread) as Map, text.length));
+
+  // Build isolate closures outside the write queue so the captured context
+  // cannot include the store or its pending futures.
+  static Future<int> _writeHistoryAside(String path, Map<String, String> prefs, String buddies, String? revision, HistoryWriteSnapshot snapshot) =>
+      runAside(() => writeStandaloneStateToFile(path, prefs, buddies, revision, snapshot));
+
+  static Future<Uint8List> _historyBytesAside(Map<String, String> prefs, String buddies, String? revision, HistoryWriteSnapshot snapshot) =>
+      runAside(() => encodeStandaloneStateBytes(prefs, buddies, revision, snapshot));
+
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
     _queued = true;
     _last = _last.catchError((_) {}).then((_) async {
       _queued = false;
-      final header = jsonEncode({'prefs': _prefs, 'buddies': _buddies});
+      final prefs = Map.of(_prefs), buddies = _buddies;
+      final beside = _beside(prefs, buddies);
+      _whole = false;
       try {
-        final fields = await (_historyFields ??= _encodeFields());
-        await store.writeState('${header.substring(0, header.length - 1)},$fields}');
+        if (beside != null) {
+          for (final MapEntry(key: name, value: text) in beside.entries) {
+            await _folder!.writeBeside(name, text);
+          }
+          _record!.kept = prefs;
+          return;
+        }
+        final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
+        final folder = _folder;
+        final estimated = prefs.values.fold(buddies.length + chats.estimatedJsonLength(), (n, value) => n + value.length);
+        final int length;
+        if (folder != null && estimated >= _long) {
+          _historyFields = null;
+          _held = const {};
+          final snapshot = chats.snapshotForWrite();
+          if (folder is StandaloneFiles && !kIsWeb) {
+            length = await folder.writeStateStreaming(
+              (path) => _writeHistoryAside(path, prefs, buddies, revision, snapshot),
+            );
+          } else {
+            final bytes = await _historyBytesAside(prefs, buddies, revision, snapshot);
+            length = bytes.length;
+            await folder.writeStateBytes(bytes);
+          }
+        } else {
+          final fields = await _encodeFields();
+          length = prefs.values.fold(buddies.length + fields.length, (n, value) => n + value.length);
+          if (folder != null && length >= _long) {
+            _historyFields = null;
+            _held = const {};
+            await folder.writeStateBytes(await _composeAside(prefs, buddies, revision, fields));
+          } else {
+            await store.writeState(_compose(prefs, buddies, revision, fields));
+          }
+        }
+        _record = _Record(revision, prefs, buddies, length);
       } catch (_) {
         _historyFields = null;
+        _whole = true;
         rethrow;
       }
+      // All of it is in the record now. Where a file can't be deleted, it names a record that is gone.
+      await _folder?.removeBeside().catchError((_) {});
     });
     // The caller can await flushed() for errors. A subsequent save always
     // captures the entire current state, including any failed write.
@@ -249,6 +464,8 @@ class StandaloneCalls implements SmsCalls {
     _preferences?.cancel();
     _preferences = null;
     _historyFields = null;
+    _historyVersion++;
+    _held = const {};
     store.close();
   }
 
@@ -263,6 +480,8 @@ class StandaloneCalls implements SmsCalls {
     _preferences = null;
     await _last.catchError((_) {});
     _historyFields = null;
+    _historyVersion++;
+    _held = const {};
     await store.wipe();
     endNote = note;
     chats.forgetPeers();
@@ -314,7 +533,7 @@ class StandaloneCalls implements SmsCalls {
       case 'netPeers':
         return chats.peers(_keys!);
 
-      // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"): this
+      // An Uplink account (lib/account): this
       // install's key to seal into the account's backup, a restored key put in its place, the account's words kept
       // beside the key in the Keychain, and a clean start once a device has signed in.
       case 'identityExport':
@@ -350,7 +569,7 @@ class StandaloneCalls implements SmsCalls {
         // A friend no longer labelled by their relay: their conversation under that label joins their own.
         chats.joinRelabelled();
         _save(history: false);
-        Sms.instance.prefsChanged.add(null);
+        if (a['quiet'] != true) Sms.instance.prefsChanged.add(null);
         return null;
       case 'buddiesKept':
         return _buddies;
@@ -383,7 +602,7 @@ class StandaloneCalls implements SmsCalls {
         // read already on another device, nor in a conversation that is muted or open in front of the person; nor of
         // one that is here already (its copy, or the friend's app sending it again): the person was told when it came.
         final t = chats.threadWith(address);
-        if (kept.added && !t.muted && t.unread) notices.soon(t, body);
+        if (kept.added && !t.muted && t.unread) notices.soon(t, body, score: a['score']);
         // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
         return kept.at;
 
@@ -431,8 +650,9 @@ class StandaloneCalls implements SmsCalls {
       case 'threadFor':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length != 1) return -1;
-        final t = chats.threadWith(addresses.first);
-        _save();
+        final had = chats.threads.length, t = chats.threadWith(addresses.first);
+        // One that was there is only looked up; what a write before failed to keep is written now ([_whole]).
+        if (chats.threads.length > had || _whole) _save();
         return t.id;
       case 'send':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
@@ -464,6 +684,7 @@ class StandaloneCalls implements SmsCalls {
         return chats.draft(thread());
       case 'setDraft':
         chats.setDraft(thread(), '${a['text'] ?? ''}');
+        if (_whole) _save();
         return null;
       case 'contact':
         return chats.person('${a['address']}');
@@ -494,15 +715,18 @@ class StandaloneCalls implements SmsCalls {
       case 'blockedNumbers':
         return const [];
 
-      // A link opened in this device's own browser: a link in a message, and signing up with Discord (Matt,
-      // 2026-11-20: "when clicking sign up with discord it says "no browser could be opened""), which had nothing here.
+      // A link opened in this device's own browser: a link in a message, and signing up with Discord, which had
+      // nothing here.
       case 'openLink':
         return openLink('${a['url'] ?? ''}');
 
-      // A picture picked to send, by its path here: what the composer shows of it before it goes.
+      // A picture picked to send, by its path here: what the composer shows of it before it goes. With `head`, no more
+      // than that many of its first bytes (Sms.partToDraw).
       case 'photo':
         final uri = '${a['uri'] ?? ''}';
-        return uri.startsWith('/') && await File(uri).exists() ? await File(uri).readAsBytes() : null;
+        if (!uri.startsWith('/') || !await File(uri).exists()) return null;
+        final head = (a['head'] as num?)?.toInt();
+        return head == null ? await File(uri).readAsBytes() : Uint8List.fromList(await File(uri).openRead(0, head).expand((b) => b).toList());
 
       // The iPhone's own: pictures, the microphone, playing (ios/Runner/DeskChannels.swift, as on a Mac).
       case 'pickImages':
@@ -525,6 +749,19 @@ class StandaloneCalls implements SmsCalls {
     // Everything else is the Android phone's alone (texts, MMS, the default app, its updates): nothing here.
     return null;
   }
+}
+
+/// The record as it was last read or written whole: what a change since is told from.
+class _Record {
+  _Record(this.revision, this.prefs, this.buddies, this.length) : kept = prefs;
+
+  final String? revision;
+  final Map<String, String> prefs;
+  final String buddies;
+  final int length;
+
+  /// Its choices with what is kept beside it.
+  Map<String, String> kept;
 }
 
 /// Sets the app up as an iPhone of its own, before anything is drawn: the calls answered here, and the routes,

@@ -3,15 +3,16 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
-/// Groups of spaces in the Spaces tab, named by the person (Matt, 2026-11-16: "add grouping options to spaces so we
-/// can group all of a servers spaces under one group"): each a heading the spaces under it can be folded away beneath.
-/// Spaces in no group stand at the top, as before. A linked Discord server is a group of its own (lib/voice/discord.dart),
+/// Groups of spaces in the Spaces tab, named by the person: each a heading the spaces under it can be folded away
+/// beneath. Spaces in no group stand at the top, as before. A linked Discord server is a group of its own
+/// (lib/voice/discord.dart),
 /// not one of these.
 ///
 /// Kept with the device's choices (`space_groups`): the groups in order, which space is in which (by its seed), and which
-/// are folded.
+/// are folded. The account's devices have the same groups with the same spaces in them (lib/account/shared_parts.dart);
+/// which are folded is each one's own.
 @immutable
 class SpaceGroup {
   const SpaceGroup(this.id, this.name);
@@ -34,6 +35,27 @@ class SpaceGroups extends ChangeNotifier {
 
   List<SpaceGroup> get groups => _groups;
 
+  /// Which group each space filed in one is in, by its seed; and whether what was kept has been read ([start]).
+  Map<String, String> get filed => Map.unmodifiable(_of);
+  bool get started => _app != null;
+
+  /// Whether what was kept could not be read as the app started, so that the groups there were are not here.
+  bool unread = false;
+
+  /// Takes the groups as the account's other devices have them (lib/account/shared_parts.dart); what is folded here
+  /// stays folded.
+  void take(List<SpaceGroup> groups, Map<String, String> of) {
+    final ids = {for (final g in groups) g.id};
+    final filed = {for (final e in of.entries) if (ids.contains(e.value)) e.key: e.value};
+    final same = groups.length == _groups.length && [for (var i = 0; i < groups.length; i++) groups[i].id == _groups[i].id && groups[i].name == _groups[i].name].every((x) => x);
+    if (same && mapEquals(filed, _of)) return;
+    _groups = List.of(groups);
+    _of
+      ..clear()
+      ..addAll(filed);
+    _keep();
+  }
+
   /// Loads what was kept in [app]'s choices; a space filed under a group that is gone is left in none. Only the first
   /// call does anything.
   void start(AppState app) {
@@ -50,13 +72,16 @@ class SpaceGroups extends ChangeNotifier {
         if (ids.contains(e.value)) _of['${e.key}'] = '${e.value}';
       }
       _folded.addAll([for (final f in (j['folded'] as List? ?? const [])) '$f']);
-    } catch (_) {}
+    } catch (_) {
+      unread = true;
+    }
     notifyListeners();
   }
 
   @visibleForTesting
   void reset() {
     _app = null;
+    unread = false;
     _groups = const [];
     _of.clear();
     _folded.clear();

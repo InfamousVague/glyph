@@ -1,12 +1,12 @@
 // ignore_for_file: avoid_print
-/// Files spaces on Uplink's real relays (relay/lib/files.dart, relay/lib/shares.dart; lib/files/), as the app's own
+/// Files spaces on Uplink's real relays (services/relay/lib/files.dart, services/relay/lib/shares.dart; lib/files/), as the app's own
 /// FilesStore, DealRooms and FolderSyncEngine use them: every Files space is kept by the box whichever relay a device is
 /// on (lib/net/official_relays.dart sharedHubFor), and a space's chat room tells its members the list grew.
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/files_live_test.dart
 ///
 /// Folded in from tool/net/live_files_test.dart and tool/net/live_deal_test.dart (which take dart-defines); the end to
-/// end cases of test/files_space_test.dart, test/folder_sync_test.dart and test/my_files_drive_test.dart, on the box.
+/// end cases of test/files/files_space_test.dart, test/files/folder_sync_test.dart and test/files/my_files_drive_test.dart, on the box.
 ///
 /// What it leaves: nothing. The relay counts Files spaces made from one address in a day (FilesConfig.spacesPerAddress,
 /// 20 by default, and the address is Matt's own), so one run makes two: one Files space for every Files and deal-room
@@ -31,14 +31,15 @@ import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost;
-import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/website.dart';
 import 'live_kit.dart';
 
 /// Random bytes, the same for the same [seed].
@@ -51,7 +52,7 @@ Uint8List bytesOf(int n, int seed) {
 Uri filesBaseFor(OfficialRelay on) => FilesApi.baseFor(sharedHubFor(on.hub));
 
 /// [method] [path] (with its query) on [base]'s server, signed as the app signs a Files write (FilesApi._headers,
-/// relay/lib/files.dart signedWords) by [by], with [token] as the space's where given: its status and its JSON.
+/// services/relay/lib/files.dart signedWords) by [by], with [token] as the space's where given: its status and its JSON.
 Future<({int status, Map<String, dynamic> json})> signedFiles(Uri base, String method, String path, NetSigner by, {String? token, Object? json}) async {
   final body = json == null ? const <int>[] : utf8.encode(jsonEncode(json));
   final time = DateTime.now().millisecondsSinceEpoch;
@@ -82,7 +83,7 @@ Future<({int status, Map<String, dynamic> json})> signedFiles(Uri base, String m
   }
 }
 
-/// A plain request to [url], as a browser with nothing of the space's sends it (the deal room's viewer, site/d/deal.js):
+/// A plain request to [url], as a browser with nothing of the space's sends it (the deal room's viewer, website/public/d/deal.js):
 /// its status, its bytes, and its JSON where it is JSON.
 Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String method, Uri url, {Object? json, Map<String, String> headers = const {}}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
@@ -111,7 +112,7 @@ Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String
   }
 }
 
-/// The deal room's viewer (site/d/deal.js) in Dart: what the link's `#` holds, and the relay's address it reads from.
+/// The deal room's viewer (website/public/d/deal.js) in Dart: what the link's `#` holds, and the relay's address it reads from.
 ({String id, Uint8List key, Uri base}) openDealUrl(String url) {
   final hash = url.substring(url.indexOf('#'));
   final m = RegExp(r'^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$').firstMatch(hash);
@@ -191,11 +192,11 @@ void main() {
 
   // Keep rollout parity independent so a pending site deploy cannot suppress
   // the functional assertions for reading, revoking and deleting a share.
-  test('the public share viewer matches this checkout byte for byte', () async {
+  test('the public share viewer matches this checkout byte for byte', skip: withoutWebsite, () async {
     final js = await plain('GET', Uri.parse('$siteUrl/d/deal.js'));
     expect(js.status, HttpStatus.ok);
-    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('site/d/deal.js').readAsBytes()),
-        reason: 'the deployed viewer is not site/d/deal.js');
+    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('website/public/d/deal.js').readAsBytes()),
+        reason: 'the deployed viewer is not website/public/d/deal.js');
   });
 
   // The app in a browser at satellite.im/app/ (lib/web/app.dart): its hub is the page's own address's (hubFor, no
@@ -419,7 +420,7 @@ void main() {
       expect(await a.delete(space, a.of(space).files[blob] ?? mine), isTrue);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
-    // A chat space's attachment (Matt, 2026-11-18: "full support for uploading attachements gifs stickers etc"): sealed
+    // A chat space's attachment: sealed
     // into the Files room its seed makes, in no list; the message carries it. Here under this space's own seed, so the
     // relay is asked for no other space.
     test('a chat message\'s file goes up under its space\'s seed, in no list, and comes down whole from the message alone', () async {
@@ -613,7 +614,7 @@ void main() {
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
     // "Unshared": a Files space has no list of who may read it on the relay (its token is its seed's), so taking
-    // someone out is the circle's keys turning over (D10, test/files_space_test.dart 'in a circle, under its keys'):
+    // someone out is the circle's keys turning over (D10, test/files/files_space_test.dart 'in a circle, under its keys'):
     // the one put out still reaches the log on the relay but opens nothing written after.
     test('in a circle, under its keys: a member put out, holding the seed, reads nothing written after', () async {
       final eve = KeysSigner(NetKeys.generate());

@@ -7,14 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart';
-import 'package:ghost_messaging/net/packet.dart';
-import 'package:ghost_messaging/ui/network.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:ghost_messaging/ui/network/network.dart';
 import 'package:integration_test/integration_test.dart';
 
 /// Direct end to end, the phone's half (Matt's brief, 2026-11-23): this device is account B, on the Android emulator,
@@ -23,7 +23,7 @@ import 'package:integration_test/integration_test.dart';
 /// (https://gogho.st:7843), which the relay names. Its other half is tool/net/direct_e2e_mac_test.dart: account A on the
 /// Mac, a computer of its own, and account C, nobody's friend. Each half goes on as the other does, by what it hears.
 ///
-///     dart run relay/bin/relay.dart --port 18797 --data <scratch>       (GHOST_LINK_HELPERS=https://gogho.st:7843)
+///     dart run services/relay/bin/relay.dart --port 18797 --data <scratch>       (GHOST_LINK_HELPERS=https://gogho.st:7843)
 ///     adb -s emulator-5584 reverse tcp:18797 tcp:18797
 ///     flutter test integration_test/direct_e2e_test.dart -d emulator-5584 --dart-define=E2E_HUB=ws://127.0.0.1:18797/hub \
 ///       --dart-define=E2E_KEYS=<a>,<b>,<c> [--dart-define=E2E_IDLE=5]

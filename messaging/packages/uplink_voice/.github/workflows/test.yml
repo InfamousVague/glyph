@@ -1,10 +1,11 @@
 # This package's own tests and analysis, on every push and pull request (Matt, 2026-12-12: "I'd like to have CI
 # process run tests on every repo"). The Flutter is the one the app is built with.
 # The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
-name: test
+name: Voice
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -12,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -24,4 +25,17 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - name: Require recording fixtures and system codecs
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg
+          command -v afconvert
+          ffmpeg -version
+          ffprobe -version
+      - run: flutter test --no-pub --coverage
+      - name: Save Flutter line coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: flutter-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14

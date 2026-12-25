@@ -9,8 +9,7 @@ import 'package:pointycastle/digests/sha256.dart';
 
 import 'office_runtime.dart';
 
-/// Google Chat, read and answered from here (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and
-/// google chat").
+/// Google Chat, read and answered from here.
 ///
 /// The Google Chat API (`chat.googleapis.com/v1`) with the person's own sign-in. Google lets user sign-in reach the Chat
 /// API from Google Workspace accounts (work or school) only: its docs list "A Business or Enterprise Google Workspace
@@ -401,7 +400,7 @@ class GoogleChat extends GoogleChatConnection {
     _error = null;
     notifyListeners();
     _tick?.cancel();
-    // Asked less often with the app put away, and the open chat not at all (lib/app_seen.dart PacedTimer).
+    // Asked less often with the app put away, and the open chat not at all (lib/app/app_seen.dart PacedTimer).
     _tick = PacedTimer(_idle, _away, refresh);
     refresh();
     if (_watching != null) watching = _watching;

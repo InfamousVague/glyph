@@ -1,15 +1,17 @@
+// Single controls worked on their own: the recording fader and meter, the sync monitor, the Marketplace's forms, emoji
+// shortcodes, bubble colours, subtitles and release notes.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/backgrounds.dart';
+import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/changelog.dart';
-import 'package:ghost_messaging/emoji_data.dart';
-import 'package:ghost_messaging/ui/emoji_suggestions.dart';
+import 'package:ghost_messaging/emoji/emoji_data.dart';
+import 'package:ghost_messaging/ui/chat/emoji_suggestions.dart';
 import 'package:ghost_messaging/ui/market/market_forms.dart';
-import 'package:ghost_messaging/ui/recording_float.dart';
-import 'package:ghost_messaging/ui/sync_watch.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/whats_new.dart';
+import 'package:ghost_messaging/ui/calls/recording_float.dart';
+import 'package:ghost_messaging/ui/settings/sync_watch.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/shell/whats_new.dart';
 
 import 'support/list_harness.dart';
 
@@ -187,10 +189,13 @@ void main() {
     await _show(tester, Center(child: EmojiSuggestions(suggester: suggestions)), rtl: true);
     c.value = const TextEditingValue(text: 'Hi :joy there', selection: TextSelection.collapsed(offset: 7));
     await tester.pump();
+    // Once the list has opened.
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const ValueKey('emoji-suggestion-joy')));
     await tester.pump();
     expect(c.text, 'Hi 😂 there');
     expect(c.selection, const TextSelection.collapsed(offset: 5));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('emoji-suggestions')), findsNothing);
   });
 

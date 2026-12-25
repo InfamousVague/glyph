@@ -1,4 +1,4 @@
-/// The review queue (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review process"): what
+/// The review queue: what
 /// waits for review, what is being reviewed, what waits on its developer's changes and what was decided lately, each
 /// with who sent it and what to look at first (a new plugin or an update, sent again after a note, what it can now do
 /// that its listed version can't, an unverified or blocked developer), and the reports.
@@ -10,15 +10,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../net/net.dart' show Net;
 import '../../wallet/wallet.dart';
@@ -29,7 +27,7 @@ import '../../l10n/words.dart';
 import '../../me/me.dart' show MeError;
 import '../../net/hub_carrier.dart' show NetSigner;
 import '../../plugins/pack/pack.dart' show InstalledPlugins, isReviewKey, signRetirement;
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
 import 'market_forms.dart';
@@ -130,8 +128,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   }
 
   Future<void> _copyKey(NetSigner signer) async {
-    await Clipboard.setData(ClipboardData(text: base64Encode(signer.publicKey)));
-    if (mounted) toast(context, 'Key copied');
+    await copyWithFeedback(context, base64Encode(signer.publicKey), 'Key copied');
   }
 
   /// A retirement of this device's review key, signed by it and copied: kept offline, and sent only if the key is ever
@@ -148,8 +145,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     ]);
     if (!go || !mounted) return;
     final retirement = await signRetirement(signer);
-    await Clipboard.setData(ClipboardData(text: jsonEncode(retirement.toJson())));
-    if (mounted) toast(context, 'Retirement copied: keep it somewhere safe');
+    if (!mounted) return;
+    await copyWithFeedback(context, jsonEncode(retirement.toJson()), 'Retirement copied: keep it somewhere safe');
   }
 
   // An item and reports live on separate routes above the queue. Remove

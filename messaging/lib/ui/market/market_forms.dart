@@ -1,6 +1,5 @@
-/// What the Marketplace's developer and review screens share (Matt, 2026-11-20: "I would like users to be able to develop
-/// and submit their own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a
-/// review process"): a submission's status in words, its date, the blocks that say why a screen can't be used here (no
+/// What the Marketplace's developer and review screens share: a submission's status in words, its date, the blocks
+/// that say why a screen can't be used here (no
 /// identity of this device's own, another server), the line for a Marketplace that couldn't be reached, a box of
 /// several lines, and a submission's tile.
 library;
@@ -12,21 +11,19 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
-import '../../market/market_api.dart' show marketIsOwn;
+import '../../market/market_api.dart' show MarketError, marketIsOwn;
 import '../../market/market_models.dart';
 import '../../net/net.dart';
 import '../../plugins/pack/pack.dart' show PackIssue, PluginPack, packHere, packIssuesMost;
 import '../../plugins/plugin.dart';
 import '../../sms.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
-import '../common.dart';
-import '../settings.dart' show SettingsSectionScreen;
-import '../shell.dart';
+import '../common/common.dart';
+import '../settings/settings.dart' show SettingsSectionScreen;
+import '../shell/shell.dart';
 
 /// A submission's status as its developer and the reviewer read it (SPEC D.9's table).
 String submissionStatusWords(SubmissionView s) => switch (s.status) {
@@ -53,9 +50,7 @@ String marketDate(int ms) {
 /// The words a Marketplace that couldn't be reached is said in, on every screen that reads it.
 const String marketUnreachableWords = 'Couldn\'t reach the Marketplace. Try again in a moment.';
 
-/// Where the app's hub isn't Uplink's own: plugins are reviewed on ours alone (MarketApi.live), so the line
-/// names the server this app uses and where to switch back: Settings › Routes, as that section has been called since
-/// Matt renamed it (2026-11-19: "Rename 'Network' to 'Routes'"), which is on the phone alone.
+/// Explain where plugin reviews are available and how to switch back.
 String marketServerWords(String hub) => 'Plugins are reviewed on Uplink\'s own server, and this app uses ${Uri.tryParse(hub)?.host.ifEmpty(hub) ?? hub}. Switch back in Settings › Routes${Sms.remote ? ' on your phone' : ''} to submit.';
 
 /// The first [most] of [issues] a line each, and one saying how many more where there are more: a stranger's package
@@ -132,6 +127,33 @@ Future<void> pushAdminSignIn(BuildContext context, {required String words, requi
       ),
     );
 
+/// Keep the report busy through the sign-in and the acknowledgement.
+/// Returns false if the reviewer backed out of the sign-in page.
+Future<bool> resolveMarketReport(
+  BuildContext context, {
+  required Future<void> Function() resolve,
+  required Key signInKey,
+  required Future<Map<String, dynamic>> Function(Map<String, Object?> what)? ask,
+}) async {
+  try {
+    await resolve();
+  } on MarketError catch (e) {
+    if (e.code != 'not_admin') rethrow;
+    if (!context.mounted) return false;
+    var signedIn = false;
+    await pushAdminSignIn(
+      context,
+      words: 'The Marketplace wants a fresh admin sign-in for that.',
+      key: signInKey,
+      ask: ask,
+      signedIn: () => signedIn = true,
+    );
+    if (!context.mounted || !signedIn) return false;
+    await resolve();
+  }
+  return true;
+}
+
 /// Keeps a field to [most] UTF-16 code units, which is how the Marketplace counts, never cutting a character in two.
 /// Flutter's own limit counts what shows as one character, so 990 letters and six emoji passed a field of 1,000 and
 /// were refused (review, 2026-11-20). While a word is being composed it is left whole, as Flutter leaves it.
@@ -192,7 +214,7 @@ class _MarketTextAreaState extends State<MarketTextArea> {
     final ink = pageText(t, t.fontSize('md'), color: t.color('app-ink'), height: 1.4);
     return GestureDetector(
       onTap: _focus.requestFocus,
-      child: Container(
+      child: HoverTarget(writing: _focus, child: Container(
         constraints: BoxConstraints(minHeight: t.lenOf('6rem')),
         padding: EdgeInsets.all(t.space(3)),
         decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -218,7 +240,7 @@ class _MarketTextAreaState extends State<MarketTextArea> {
             ),
           ),
         ]),
-      ),
+      )),
     );
   }
 }

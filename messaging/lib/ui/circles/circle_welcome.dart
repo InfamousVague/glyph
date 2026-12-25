@@ -10,13 +10,11 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
-import '../common.dart';
+import '../common/common.dart';
 import '../../l10n/words.dart';
 
 /// Circle settings › Welcome: the welcome's words, the space newcomers land in, the system space, and which spaces are
@@ -36,6 +34,12 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
   final chats = [for (final s in c.manifest.ordered) if (s.kind != SpaceKind.files) s];
   final readOnly = [for (final s in c.manifest.ordered) if (readOnlyOf(s)) s];
   void failed() => toast(context, 'Couldn\'t change the circle', tone: GlacierToastTone.danger);
+
+  Future<void> setLanding(String? seed) async {
+    // The words may have changed while the space picker was open.
+    final have = circles.bySeed(c.seed) ?? c;
+    if (!await circles.setWelcome(have, text: have.manifest.welcomeText, space: seed) && context.mounted) failed();
+  }
 
   return [
     if (!edit) ...[SettingsCallout(child: Text('Whoever has Change the circle sets ${c.name}\'s welcome.')), SizedBox(height: t.space(4))],
@@ -66,12 +70,12 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
           value: Text(spaceName(welcome)),
           onPress: edit
               ? () => showChoices(context, title: 'Where do new members land?', choices: [
-                    Choice('None', welcome == null ? Lucide.check : Lucide.x, () => circles.setWelcome(circles.bySeed(c.seed) ?? c, text: text, space: null)),
-                    for (final s in chats) Choice('# ${s.name}', s.seed == welcome ? Lucide.check : Lucide.messageSquare, () => circles.setWelcome(circles.bySeed(c.seed) ?? c, text: text, space: s.seed)),
+                    Choice('None', welcome == null ? Lucide.check : Lucide.x, () => setLanding(null)),
+                    for (final s in chats) Choice('# ${s.name}', s.seed == welcome ? Lucide.check : Lucide.messageSquare, () => setLanding(s.seed)),
                   ])
               : null,
         ),
-        // Where each member is told of a newcomer and asked to say hello (Matt, 2026-11-29).
+        // Where each member is told of a newcomer and asked to say hello.
         SettingRow(
           key: const ValueKey('circle-greet-space'),
           icon: AppIcon(Lucide.userPlus, size: 18),
@@ -101,7 +105,8 @@ List<Widget> circleWelcomeSection(BuildContext context, Circle c, {required Valu
               ? () => showChoices(context, title: 'Where are system messages written?', choices: [
                     Choice('None', system == null ? Lucide.check : Lucide.x, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, null)),
                     for (final s in chats)
-                      Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: readOnlyOf(s) ? null : 'It becomes read-only'),
+                      if (s.agentMode.allowsHumans)
+                        Choice('# ${s.name}', s.seed == system ? Lucide.check : Lucide.scrollText, () => circles.setSystemSpace(circles.bySeed(c.seed) ?? c, s.seed), hint: readOnlyOf(s) ? null : 'It becomes read-only'),
                   ])
               : null,
         ),
@@ -172,7 +177,7 @@ class _CircleWelcomeWordsState extends State<CircleWelcomeWords> {
               SettingRowBox(
                 child: GestureDetector(
                   onTap: _focus.requestFocus,
-                  child: Container(
+                  child: HoverTarget(writing: _focus, child: Container(
                     constraints: BoxConstraints(minHeight: t.lenOf('7rem')),
                     padding: EdgeInsets.all(t.space(3)),
                     decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -199,7 +204,7 @@ class _CircleWelcomeWordsState extends State<CircleWelcomeWords> {
                         textCapitalization: TextCapitalization.sentences,
                       ),
                     ]),
-                  ),
+                  )),
                 ),
               ),
             ],
@@ -288,8 +293,7 @@ String greetWords(CircleSystemNote note) => '{name} just joined. Say hello!'.tf(
 /// What Wave sends: a welcome in the sender's own name.
 String waveWords(CircleSystemNote note) => note.name.isEmpty ? 'Welcome! 👋'.t : 'Welcome, {name}! 👋'.tf({'name': note.name});
 
-/// One of the greeting space's lines (Matt, 2026-11-29: "sends a message in general chat on alpha testers when a new
-/// user joins inviting others to welcome them"): who just joined, and Wave, which sends them a welcome ([onWave] null
+/// One of the greeting space's lines: who just joined, and Wave, which sends them a welcome ([onWave] null
 /// where this person can't post here, or has waved already).
 class CircleGreetLine extends StatelessWidget {
   const CircleGreetLine({super.key, required this.note, this.onWave});
@@ -314,7 +318,7 @@ class CircleGreetLine extends StatelessWidget {
             semanticLabel: 'Wave'.t,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-              decoration: BoxDecoration(color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
+              decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 AppIcon(Lucide.sparkles, size: 14, color: t.color('app-ink')),
                 SizedBox(width: t.space(1) + 2),

@@ -1,5 +1,4 @@
-/// My submissions (Matt, 2026-11-20: "I would like users to be able to develop and submit their own plugins to our plugin
-/// marketplace and I'd like to be able to verify them for the store through a review process", and "a listing process"):
+/// My submissions:
 /// each plugin a developer has sent, whether it is listed, taking it off the Marketplace and listing it again, and each
 /// version sent with where its review stands, the reviewer's notes, what it can do, its screenshots, withdrawing it,
 /// sending a new version and copying its package.
@@ -16,22 +15,20 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../common/boned.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';
 import '../../net/net.dart';
 import '../../plugins/pack/pack.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
-import '../settings_panes.dart' show appVersion;
-import '../shell.dart';
+import '../../app_version.dart' show appVersion;
+import '../shell/shell.dart';
 import 'market_forms.dart';
 import 'submit_screen.dart';
 import '../../l10n/words.dart';
@@ -46,15 +43,8 @@ String listingWords(PluginState? p) => switch (p?.listing) {
 /// The version "Submit a new version" starts at, from [s]: one higher in its last part where it was approved, the same
 /// where changes were asked for (or it wasn't taken), and in any case higher than [current], the version listed.
 String resubmitVersion(SubmissionView s, {String? current}) {
-  var v = s.status == 'approved' ? nextVersion(s.version) : s.version;
-  if (current != null) {
-    try {
-      if (compareVersions(v, current) <= 0) v = nextVersion(current);
-    } on FormatException {
-      // Not versions: left as it is, for the form to say.
-    }
-  }
-  return v;
+  final v = s.status == 'approved' ? nextVersion(s.version) : s.version;
+  return current != null && needsVersionBump(v, current) ? nextVersion(current) : v;
 }
 
 /// Marketplace › My submissions: a section for each plugin sent, with its listing and a row for each version.

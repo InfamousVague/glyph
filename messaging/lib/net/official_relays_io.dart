@@ -1,6 +1,5 @@
 /// Asking the official relays how they stand, off the web (official_relays.dart). On an isolate of its own, so the
-/// time is the network's and not the app's busy main isolate's (Matt, 2026-12-06, of a phone showing Seattle at 2,432
-/// ms where the way there and back is under 100: "The relays have insane latency"): one connection to each, `/mesh`
+/// time is the network's and not the app's busy main isolate's: one connection to each, `/mesh`
 /// asked once on each. Keep the current route and two finalists open for three more samples.
 ///
 /// One isolate for a round, all the relays asked in it at once (they were an isolate each: sixty a minute), and each
@@ -8,7 +7,7 @@
 /// under it, cannot close a connection whose TLS handshake is not done when the time is up: the socket is out of
 /// anyone's reach and stays open for good. A relay slow to answer, a network that changed, a laptop woken or a
 /// machine too busy to run the handshake each left one, and Matt's Mac held 176 of them an hour and a half after the
-/// app started (docs/performance-audit-2.md, 2026-12-11). Here the TCP socket is kept in hand and closed whatever
+/// app started (docs/reports/performance-audit-2.md, 2026-12-11). Here the TCP socket is kept in hand and closed whatever
 /// became of the TLS over it.
 ///
 /// Not while the app hides this device's address ([Tunnel.on], Tor or a hop): an isolate aside (runAside) has none of
@@ -24,7 +23,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'official_relays.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 

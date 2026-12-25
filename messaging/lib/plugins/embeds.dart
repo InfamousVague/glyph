@@ -1,12 +1,12 @@
 /// Smart embeds: a link in a message drawn as a card under it, its picture, its title and who made it, named by the
-/// service it goes to (Matt, 2026-11-14: "I also want smart embeds added to expand spotify links, youtube, etc").
+/// service it goes to.
 ///
 /// YouTube, Spotify, SoundCloud, Vimeo, TikTok, X and Reddit say what a link is through their oEmbed addresses; any
 /// other web address (Apple Music, a news story, a shop) through the Open Graph lines in its page. The service is
 /// asked as the message is shown, with the link and nothing else; what it answers is kept while the app is open.
 ///
-/// **Through the relay, never from this device** (Matt, 2026-12-04: "Close the link preview gap"). Every page, oEmbed
-/// answer and picture is fetched by the relay in use (relay/lib/peek.dart, `/peek`), so the site a link goes to sees
+/// **Through the relay, never from this device**. Every page, oEmbed
+/// answer and picture is fetched by the relay in use (services/relay/lib/peek.dart, `/peek`), so the site a link goes to sees
 /// the relay's address and not the reader's. Fetched by the app itself, a link to a server of a stranger's own, posted
 /// in a circle's space, told that stranger the network address of everyone who read it. A relay with no `/peek` (an
 /// older one of someone's own), or one hosted in an app, gives no previews: nothing is ever fetched directly. Settings › Link previews can leave every other site unasked, or the plugin can be switched off.
@@ -20,16 +20,16 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+import 'package:uplink_icons/svg_path.dart';
 
-import '../ui/common.dart' show MenuTarget, linkMenu;
-import '../ui/boned.dart';
-import '../ui/photo_stack.dart';
-import '../ui/skeleton.dart' show SkeletonPicture;
+import '../ui/common/common.dart' show MenuTarget, linkMenu;
+import '../ui/common/boned.dart';
+import '../ui/people/photo_stack.dart';
+import '../ui/chat/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/svg_path.dart';
+import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';
-import '../links.dart';
+import '../chat/links.dart';
 import '../net/net.dart';
 import '../net/relay_web.dart' show relayHttpAt;
 import '../sms.dart';
@@ -87,7 +87,7 @@ final List<EmbedService> embedServices = [
   const EmbedService('twitch', 'Twitch', 0xFF9146FF, hosts: ['twitch.tv'], video: true),
   const EmbedService('bandcamp', 'Bandcamp', 0xFF408294, hosts: ['bandcamp.com'], square: true),
   const EmbedService('pinterest', 'Pinterest', 0xFFBD081C, hosts: ['pinterest.com', 'pin.it']),
-  // Where GIFs are kept (Matt, 2026-11-25: "klippy links to gifs are not expanding into gif previews"): a link to one
+  // Where GIFs are kept: a link to one
   // of their pictures is drawn as the picture, moving ([Embed.picture]).
   const EmbedService('klipy', 'KLIPY', 0xFF6E56F8, hosts: ['klipy.com']),
   const EmbedService('tenor', 'Tenor', 0xFF5B6EF5, hosts: ['tenor.com']),
@@ -138,7 +138,7 @@ abstract final class Embeds {
   /// The relay previews are fetched through: its hub's address (`wss://satellite.im/hub`). A test sets its own.
   static String Function() relayHub = () => Net.instance.hubUrl;
 
-  /// Where the relay in use fetches [url] for a preview (relay/lib/peek.dart): `https://<relay>/peek?u=…`, or
+  /// Where the relay in use fetches [url] for a preview (services/relay/lib/peek.dart): `https://<relay>/peek?u=…`, or
   /// `/peek/picture` for a [picture]. Null where the relay is reached no way a page can be (one hosted in an app).
   static Uri? through(String url, {bool picture = false}) => relayHttpAt(relayHub(), '/peek${picture ? '/picture' : ''}', query: {'u': url});
 
@@ -172,7 +172,7 @@ abstract final class Embeds {
   }
 
   /// The service's oEmbed answer where it has one and it says enough; else the page itself, read for what it says.
-  /// KLIPY's app key for this build (`--dart-define=KLIPY_APP_KEY=…`, tool/telegram-defines.mjs reads it from
+  /// KLIPY's app key for this build (`--dart-define=KLIPY_APP_KEY=…`, tool/build/telegram-defines.mjs reads it from
   /// ~/.config/ghostmessaging/klipy.env); empty where the build has none, and then a link to one of KLIPY's pages has no
   /// preview. Set by a test.
   static String klipyKey = const String.fromEnvironment('KLIPY_APP_KEY');
@@ -188,9 +188,9 @@ abstract final class Embeds {
   }
 
   /// A link to one of KLIPY's pages, asked of KLIPY's API by its name (docs.klipy.com: `gifs/items?slugs=`), which is
-  /// how KLIPY has an app ask: its pages refuse anything that is not a browser a person is using (Matt, 2026-11-25:
-  /// "klippy links to gifs are not expanding into gif previews"; asked which, "Page links"). Asked from this device and
-  /// the picture loaded from the address KLIPY gives, as its integration rules say. Null without a key, or where KLIPY
+  /// how KLIPY has an app ask: its pages refuse anything that is not a browser a person is using. Asked from this
+  /// device and the picture loaded from the address KLIPY gives, as its integration rules say. Null without a key, or
+  /// where KLIPY
   /// has no such item.
   static Future<Embed?> _klipy(String url, EmbedService? service) async {
     final item = klipyItem(url);
@@ -331,16 +331,40 @@ abstract final class Embeds {
       request.followRedirects = false;
       final response = await request.close().timeout(const Duration(seconds: 20));
       // A page's head is near its top: no more than half a megabyte is read.
+      const limit = 512 * 1024;
       final bytes = <int>[];
       await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+        final remaining = limit - bytes.length;
+        if (chunk.length >= remaining) {
+          bytes.addAll(chunk.take(remaining));
+          break;
+        }
         bytes.addAll(chunk);
-        if (bytes.length > 512 * 1024) break;
       }
       return (status: response.statusCode, body: utf8.decode(bytes, allowMalformed: true));
     } finally {
       client.close(force: true);
     }
   }
+}
+
+/// The addresses linked in a message's words, each once and in the order written, by the words: every message near the
+/// screen asks at each build of its conversation for the cards under it. Kept here and not by [MessageLink.find], which
+/// the composer asks at every letter typed.
+final _linked = <String, List<String>>{};
+const _linkedKept = 500;
+
+List<String> linksForCards(String text) {
+  final had = _linked[text];
+  if (had != null) return had;
+  EmbedsPlugin.debugScans++;
+  final links = List<String>.unmodifiable(MessageLink.find(text).map((l) => l.address).toSet());
+  _linked[text] = links;
+  // The oldest go first.
+  while (_linked.length > _linkedKept) {
+    _linked.remove(_linked.keys.first);
+  }
+  return links;
 }
 
 class EmbedsPlugin extends UplinkPlugin {
@@ -353,14 +377,17 @@ class EmbedsPlugin extends UplinkPlugin {
           onByDefault: true,
         );
 
+  /// How many times a message's words have been searched for links for the cards under it (a test counts them).
+  @visibleForTesting
+  static int debugScans = 0;
+
   @override
   String get description => 'A link to YouTube, Spotify and the like, or any web page, is shown as a card with its picture and title.';
 
   @override
   LucideIcon get icon => Lucide.link;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
+  // Its card and page on the Plugins page.
   @override
   String get tagline => 'A link in a message shown as a card, with its picture and title.';
 
@@ -369,14 +396,6 @@ class EmbedsPlugin extends UplinkPlugin {
 
   @override
   List<PluginReach> get reaches => const [PluginReach(Lucide.globe, 'The site a link goes to', 'Asked what the link is by your relay, given the link and nothing else, so the site never sees your network address. What it answers is kept while the app is open.')];
-
-  @override
-  List<SlotFill> get slots => [
-        Slots.underMessage.fill((context, place, prefs) {
-          final links = MessageLink.find(place.facts.text).map((l) => l.address).toSet().take(2);
-          return [for (final url in links) EmbedCard(url: url, others: prefs.flag('others'))];
-        }),
-      ];
 
   @override
   PluginSettingsPage? get settingsPage => PluginSettingsPage(
@@ -485,18 +504,21 @@ class EmbedView extends StatelessWidget {
             onPressed: () => Sms.instance.openLink(e.url),
             builder: (context, state) => AnimatedOpacity(
               duration: const Duration(milliseconds: 90),
-              opacity: state.pressed ? 0.8 : state.hovered ? .92 : 1,
+              opacity: state.pressed ? 0.8 : 1,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                ConstrainedBox(
                 key: const ValueKey('embed-picture'),
                 constraints: BoxConstraints(maxWidth: width, maxHeight: PhotoStack.maxHeight(context)),
                 child: ClipRRect(
                   borderRadius: radius,
-                  child: Image.network(
-                    Embeds.pictureAt(e.image!) ?? '',
+                  child: Image(
+                    image: fittedPicture(
+                      NetworkImage(Embeds.pictureAt(e.image!) ?? ''),
+                      (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
+                      PhotoStack.decodeHeight(context, Size.infinite),
+                    ),
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
-                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
                     // Its place while it comes, and nothing at all where it does not.
                     frameBuilder: SkeletonPicture.sized(width * 0.6, width * 0.45),
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
@@ -544,7 +566,7 @@ class EmbedView extends StatelessWidget {
           onPressed: () => Sms.instance.openLink(e.url),
           builder: (context, state) => AnimatedOpacity(
             duration: const Duration(milliseconds: 90),
-            opacity: state.pressed ? 0.8 : state.hovered ? .92 : 1,
+            opacity: state.pressed ? 0.8 : 1,
             child: ClipRRect(
               borderRadius: radius,
               child: Container(

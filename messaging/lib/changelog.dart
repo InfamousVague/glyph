@@ -1,10 +1,9 @@
-/// What each release brought, as people read it (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new
-/// update is released with release notes").
+/// What each release brought, as people read it.
 ///
-/// The newest first. Each release adds its entry here before it goes out: tool/release.mjs, release-mac.mjs and
+/// The newest first. Each release adds its entry here before it goes out: tool/release/release.mjs, release-mac.mjs and
 /// release-windows.mjs refuse a version with no entry (tool/lib/notes.mjs). Write for the people using the app: what
 /// they can now do or what now works, a line each, in plain words, no file names. The first time the app opens after
-/// updating, the entries it has not shown yet come up in What's new (lib/ui/whats_new.dart); Settings › About shows
+/// updating, the entries it has not shown yet come up in What's new (lib/ui/shell/whats_new.dart); Settings › About shows
 /// them again.
 library;
 
@@ -25,6 +24,111 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.6', '2026-12-25', [
+    'Telegram has its current logo in the Connect ring.',
+  ]),
+  ReleaseNotes('0.16.5', '2026-12-25', [
+    'What you set up on one device is now the same on your others: the order and groups on your rail, hidden servers, pinned and muted chats, and more. Update every device you use.',
+    'Your look comes along too. Change your theme, sounds or shortcuts on one device, and the others change with it.',
+    'Friends you remove or block, circles you leave and spaces you remove stay that way on every device.',
+    'A note, picture or banner you change with no connection reaches your other devices once you are back online.',
+    'Someone else who signs in on a device you used no longer finds your picture, note or status there.',
+    'The Connect ring shows the apps you can connect, one after the other.',
+  ]),
+  ReleaseNotes('0.16.4', '2026-12-24', [
+    'Sign in to Slack, Messenger or Instagram on your computer, and your Android phone is signed in too.',
+    'Telegram signs in on your phone by itself while Uplink is open on your computer. X asks only for its chat passcode.',
+    'Every Slack workspace you use on your computer comes along to your phone.',
+    'If you use Uplink in another language, hundreds of phrases that still showed in English are now translated.',
+    'Setting up a computer now shows when your Android texts are already connected.',
+  ]),
+  ReleaseNotes('0.16.3', '2026-12-24', [
+    'Discord connects again after a change on its side on 23 December. Sign in by scanning a code with Discord on your phone.',
+    'On a Mac, Slack, X, Instagram, Messenger and Google Messages open their own sign-in page inside Uplink, with no browser extension.',
+    'Set up a new computer in one window: your language, other apps, look, security and notifications.',
+    'Connect another app from the ring under More, without going through Settings.',
+    'X and Messenger follow recent changes in how both send messages, so fewer go missing.',
+    'You can remove a community\'s TL;DR dashboard from its row or its page.',
+    'A phone paired under the app\'s old name can be unpaired from a Mac again.',
+  ]),
+  ReleaseNotes('0.16.2', '2026-12-23', [
+    'Uplink rests when you look away: decorations pause while you use another app, so an open chat asks far less of your computer.',
+    'Search answers as you type, even across tens of thousands of messages, without holding up the keyboard.',
+    'Sending big files, cutting photos and reopening long recordings take less work.',
+    'See the files Uplink has kept from your chats under Settings › Storage. Clear them there, or set a limit.',
+    'An upload that meets a problem now stops and offers to try again, where it could stay stuck before.',
+    'A see-through picture keeps clean edges as your profile picture or banner, with no dark rim.',
+  ]),
+  ReleaseNotes('0.16.1', '2026-12-23', [
+    'Your callsign now matches your theme, from the rings on your profile to the glow when you play a note.',
+    'On Mac, a signal sweeps out from the Uplink logo to reveal your chats as the app opens.',
+    'When a new message arrives, Uplink keeps the first message of the day in place without redrawing it.',
+  ]),
+  ReleaseNotes('0.16.0', '2026-12-23', [
+    'Orbit brings 17 new sounds to messages, calls and controls. Choose Center, Bounce or Orbit under Sounds to change how they move between speakers.',
+    'Hear a friend’s four-note callsign when they send you a direct message on Uplink.',
+    'Tap the notes around your profile picture to hear them one at a time. Regenerate your callsign or undo the change on the spot.',
+    'Your new callsign follows you across your devices, even if one was offline when you changed it.',
+    'TL;DR has a new front page, and calls have a new light and voice animation.',
+    'Hold Send to say it louder. Your words grow as you hold and arrive that size. Slide up to the clock to send them later instead.',
+    'New polls show who chose what, and a gathering fills up with the people who are coming.',
+    'Busy days in a chat open with the date and when you talked. On a computer, long chats have a timeline in place of the scroll bar.',
+    'Photos light the space around them, payments are engraved once they go through, and long threads look thicker.',
+    'When you and a friend both have your chat open, a soft light falls on it. You can turn this off in Settings › Privacy & security.',
+  ]),
+  ReleaseNotes('0.15.22', '2026-12-22', [
+    'Your callsign is a four-note tune with a matching ring of light. Play it from your profile picture or in profile settings.',
+    'When you create an account, watch your callsign light up one note at a time.',
+    'The opening animation on Mac is calmer. Invites show two stars, one for you and one for your friend.',
+  ]),
+  ReleaseNotes('0.15.21', '2026-12-22', [
+    'Point at the Uplink logo and a line climbs around it. Click it and the line goes out like a signal.',
+    'A busy chat does far less work for each new message, and spaces with many approved messages open sooner.',
+    'Long member lists, invites and the new message screen draw only the people on screen, so they stay smooth.',
+    'When a network drops, Uplink closes the connections it gave up on instead of leaving them open.',
+  ]),
+  ReleaseNotes('0.15.20', '2026-12-22', [
+    'One soft highlight now follows your pointer around Uplink. It slides from one chat, button or setting to the next and fades when you move away.',
+    'More of Uplink moves with what you do: translations, voice messages, link cards, scheduled messages, sorted files, shared screens and pairing a device.',
+    'The animations from 0.15.18 look the same and take about half the work to draw.',
+    'When you react to a Slack or Discord message, your reaction shows once instead of twice.',
+    'Stickers made with image plugins now have transparent edges when a service draws a checkerboard behind them.',
+  ]),
+  ReleaseNotes('0.15.19', '2026-12-22', [
+    'Uplink can now connect to reviewed image plugins on Android and desktop. Preview a picture, sticker or reaction before adding it to your draft.',
+    'The chat and circle sidebars have more room for conversations. You can still join voice and invite people from the space.',
+  ]),
+  ReleaseNotes('0.15.18', '2026-12-22', [
+    'Uplink moves with you now. The mark on the open chat glides to the next one, and a page comes forward from the side you went to.',
+    'Replies, edits, attachments and suggestions open out from behind the message box and go back the same way.',
+    'Sent and read ticks are drawn as they happen, counts roll to their new number, and Copy answers with a tick.',
+    'In a call, people move to their new places as others join or leave, and whoever is speaking comes forward.',
+    'If your device asks for less motion, none of this moves.',
+    'On Mac, Uplink opens with less than half the memory it took before.',
+    'Moving between chats, busy circles and long conversations take much less work, and far less is written to your disk.',
+  ]),
+  ReleaseNotes('0.15.17', '2026-12-21', [
+    'Choose from 15 Android home screen widgets. Long-press your home screen, open Widgets and find Uplink. Resize a widget to see more or less detail.',
+    'Catch up with a TL;DR brief, unread counts and a chat map. Jump to a mention, an unanswered question or a saved draft. Widgets respect your notification preview and app lock settings.',
+    'Pin a space, see who is in voice and revisit a moment from a saved call. Keep plans, reminders and shortcuts to linked apps close by.',
+    'On your phone, tap the grid beside search or swipe left across the empty search bar to open your TL;DR dashboard.',
+    'Paste a GitHub link to add the plugin and preview repositories, issues, pull requests and commits. Connect multiple GitHub accounts for private previews.',
+    'Start typing your next message as soon as you tap Send. Drafts and attachments stay with the right chat when you switch conversations.',
+    'Marking a Slack workspace as read now clears unread channels. Outgoing messages stay in place as they send.',
+    'Expand Markdown, text and code files in chat or download a copy.',
+    'Android and desktop updates work even when the download server sends the whole file instead of the requested part.',
+  ]),
+  ReleaseNotes('0.15.15', '2026-12-21', [
+    'Choose from nine new widgets in the TL;DR dashboard editor. Your current layout stays the same.',
+    'See where linked conversations move between apps, find links shared across chats and compare when topics come up.',
+    'See how far back a mention is, expand the messages around it and follow individual reply branches.',
+    'Review who heard an earlier plan, find friends in voice rooms and jump to the moment a file was shared in a transcribed call.',
+  ]),
+  ReleaseNotes('0.15.14', '2026-12-21', [
+    'Animated names now fit the available width more precisely when you resize a chat or change your text size.',
+    'Updated the desktop helpers that connect your chats to Discord, Google Messages, Instagram, Messenger, Slack and X.',
+    'On Mac, Matrix, Signal and Telegram chats also use updated helpers.',
+  ]),
   ReleaseNotes('0.15.13', '2026-12-20', [
     'Circle invites show the pass price, duration and cost per post when the owner’s terms are available. Joining spends no Stardust.',
     'Paid chats show your remaining time and posts beside the message box. Announcement replies are free.',

@@ -1,6 +1,6 @@
 # Uplink's code quality, reported by CI (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more"). Each
 # language's own tools read the app and its parts, tool/ci/quality_report.dart puts what they said together and compares it
-# with the last run, and the run's page shows it. docs/QUALITY.md says what is measured and why, and what turns a run red.
+# with the last run, and the run's page shows it. docs/development/quality.md says what is measured and why, and what turns a run red.
 #
 # WHERE THIS RUNS. In InfamousVague/glyph, whose messaging/ holds each release, parts and all: Uplink's own repository
 # can't start a job (tool/lib/runners.mjs). This file is the source of glyph's .github/workflows/messaging-quality.yml;
@@ -179,7 +179,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO }}
-          cache-dependency-path: messaging/sidecar/*/go.sum
+          cache-dependency-path: messaging/native/bridges/*/go.sum
 
       - run: go install "honnef.co/go/tools/cmd/staticcheck@$STATICCHECK"
 
@@ -190,9 +190,9 @@ jobs:
           for manifest in $(git ls-files '*go.mod'); do
             module=$(dirname "$manifest")
             name=${module//\//-}
-            # As tool/build-matrixsidecar.sh builds it: encryption in Go, no C.
+            # As tool/build/build-matrixsidecar.sh builds it: encryption in Go, no C.
             tags='' cgo=1
-            [ "$module" = sidecar/matrix ] && tags=goolm cgo=0
+            [ "$module" = native/bridges/matrix ] && tags=goolm cgo=0
             (
               cd "$module"
               export CGO_ENABLED=$cgo

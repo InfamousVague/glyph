@@ -107,7 +107,7 @@ class PairingAttempt {
   bool get expired => DateTime.now().difference(started) > PhoneLink.pairingLife;
 }
 
-/// The Mac's link to the phone (docs/desktop.md): pairing with it, staying connected to it, asking it things.
+/// The Mac's link to the phone (docs/app/desktop.md): pairing with it, staying connected to it, asking it things.
 ///
 /// **Which way.** With the pairing set to both, the local network is tried first: the places the phone may be
 /// listening (where it was last, what Bonjour finds, an address given by hand), one after another. Only when none
@@ -153,7 +153,7 @@ class PhoneLink extends ChangeNotifier {
   /// How the phone is connected now: local, relay, or null when it is not.
   String? get via => shownVia ?? (_session?.live == true ? _session!.transport.via : null);
 
-  /// For pictures of the screens (test/desk_screens_test.dart), which have no phone to be connected to.
+  /// For pictures of the screens (test/desktop/desk_screens_test.dart), which have no phone to be connected to.
   @visibleForTesting
   String? shownVia;
 

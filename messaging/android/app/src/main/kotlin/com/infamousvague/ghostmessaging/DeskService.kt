@@ -27,7 +27,7 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * What keeps the phone reachable by the computers it is paired with (docs/desktop.md): a foreground service of
+ * What keeps the phone reachable by the computers it is paired with (docs/app/desktop.md): a foreground service of
  * Android's "remote messaging" kind, which is the one made for carrying a phone's texts to another of its owner's
  * devices. It runs while a computer is paired, or a pairing is being made, and stops when there is neither.
  *
@@ -46,9 +46,7 @@ class DeskService : Service() {
     companion object {
         private const val TAG = "GhostDesk"
         const val SERVICE_TYPE = "_ghostmsg._tcp"
-        // The quietest a notification can be (Matt, 2026-11-14: "don't show the notification for the phone app and
-        // desktop app being linked it's blocking notifications for text messages", and on 0.7.13 "it still says
-        // paired with matts macbook air"). Android has a foreground service show a notification, and a channel an
+        // The quietest a notification can be. Android has a foreground service show a notification, and a channel an
         // app makes off is turned back on for one (0.7.13's "desk-quiet" was made off and Android raised it to
         // low: shown, in the status bar). The least an app may ask is minimum: folded to one line at the foot of
         // the shade under Silent, with no icon in the status bar, nothing on the lock screen and no sound. Only the
@@ -271,7 +269,7 @@ class DeskService : Service() {
             try { socket.bind(InetSocketAddress(if (remembered in 1024..65535) remembered else 0)) } catch (_: IOException) { socket.bind(InetSocketAddress(0)) }
             port = socket.localPort
             Desk.port = port
-            // The port alone, never who connects: for `adb forward` when trying it on an emulator (docs/desktop.md).
+            // The port alone, never who connects: for `adb forward` when trying it on an emulator (docs/app/desktop.md).
             Log.i(TAG, "listening for paired computers on port $port")
         }
 

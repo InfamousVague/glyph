@@ -1,8 +1,8 @@
-/// Settings › Plugins: what was the Marketplace's ring from 2026-11-20 is a section of Settings again (Matt, 2026-12-04:
-/// "remove shop and rename it to plugins and place it under settings"), its page the Marketplace's list of sections
+/// Settings › Plugins: what was the Marketplace's ring from 2026-11-20 is a section of Settings again, its page the
+/// Marketplace's list of sections
 /// (lib/ui/market/marketplace_screen.dart), each plugin's settings on its page in Discover. Its search page lists the
 /// kit's cards and rows ([pluginsPane]), every plugin with its switch, so Settings' search finds a plugin by name, and a
-/// hit opens Discover at it (lib/ui/settings.dart, AppShellState.settings). Each plugin that is on and has something to
+/// hit opens Discover at it (lib/ui/settings/settings.dart, AppShellState.settings). Each plugin that is on and has something to
 /// set has a page of its own in Settings too ([pluginPages]; GMFB-174), the same cards as its page in Discover.
 library;
 
@@ -14,13 +14,13 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import '../market/market_state.dart';
-import '../ui/inbox_ui.dart' show inboxMark, networkPluginCard, networkSummary;
+import '../ui/inbox/inbox_ui.dart' show inboxMark, networkPluginCard, networkSummary;
 import '../ui/market/marketplace_screen.dart' show MarketplaceScreen;
-import '../ui/settings.dart';
+import '../ui/settings/settings.dart';
 import '../ui/plugins_page/plugin_art.dart' show pluginPicture;
 import '../ui/plugins_page/plugins_page.dart';
 import '../ui/plugins_page/plugin_sync_row.dart';
@@ -35,9 +35,9 @@ import '../l10n/words.dart';
 /// (SettingsSources.around).
 List<SettingsSection> pluginsSettings() => PluginRegistry.instance.isEmpty ? const [] : [pluginsSection(), ...pluginPages()];
 
-/// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s (Matt, 2026-12-04: "remove shop and
-/// rename it to plugins and place it under settings"): a row at the head of Settings' list (SettingsSources.around)
-/// and in the Settings ring's menu, the Marketplace's ring and list as they were, renamed. Its [screen] is that list
+/// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s: a row at the head of Settings' list
+/// (SettingsSources.around) and in the Settings ring's menu, the Marketplace's ring and list as they were, renamed.
+/// Its [screen] is that list
 /// (Discover, Added, Updates, Make your own, the review queue), each row's page over it; Discover is its first
 /// section, with the plugin's own settings on its page. Its [page] is never drawn: it is what Settings' search reads
 /// (every plugin's switch row by name, and the cards of those that are on, packs included), and a hit there opens
@@ -101,7 +101,7 @@ String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.s
 const pluginPagesGroup = 'plugin-pages';
 
 /// The Wallet plugin's settings are Settings › Wallet already, there whether the plugin is on or not
-/// (lib/ui/settings_panes.dart): a second row of the same name would open the same thing.
+/// (lib/ui/settings/settings_panes.dart): a second row of the same name would open the same thing.
 const _drawnByTheApp = {'wallet'};
 
 /// Whether [p] has a page of its own in Settings while it is on: anything to set ([PluginRegistry.hasSettings]), or a
@@ -114,9 +114,9 @@ bool hasPluginPage(GhostPlugin p, PluginRegistry r) =>
 /// Settings' list, by name (Matt, 2026-12-12, GMFB-174: "There should be a section in the settings for plugins in the
 /// sidebar. Plugins should be able to have their own pages in settings, you shouldn't have to go through the plugins page
 /// to get to the settings for a plugin like discord any more"). The app's own, the networks and the packs from other
-/// developers alike. The page is the plugin's switch at the top (Matt, 2026-11-14: "Plugins should be able to be toggled
-/// on and off from the top of each plugin setting page"), then the cards its page in Plugins has ([pluginOwnSettings]).
-/// Switched off, its row and its page go ([SettingsSection.when]), and a link to it opens the plugin in Discover, where
+/// developers alike. The page is the plugin's switch at the top, then the cards its page in Plugins has
+/// ([pluginOwnSettings]). Switched off, its row and its page go ([SettingsSection.when]), and a link to it opens the
+/// plugin in Discover, where
 /// it is added (AppShellState.settings).
 List<SettingsSection> pluginPages([PluginRegistry? registry]) {
   final r = registry ?? PluginRegistry.instance;
@@ -199,11 +199,11 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
 
 /// A plugin's own settings as cards: the rows it describes in words ([GhostPlugin.settings]), a new card at each of
 /// its headings, then what it puts in the settings slot. No card where it has neither.
-List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry registry, PluginStore store, {required String? title, String? description}) {
+List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry registry, PluginStore store, {required String? title}) {
   final prefs = registry.prefsOf(plugin, store);
   final cards = <PaneSection>[];
   var heading = title;
-  Widget? intro = description == null ? null : Text(description);
+  Widget? intro;
   var rows = <Widget>[];
   void close() {
     if (rows.isNotEmpty) cards.add(PaneSection(title: heading, description: intro, children: rows));

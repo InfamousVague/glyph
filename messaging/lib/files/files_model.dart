@@ -3,7 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
+import '../voice/seal_check.dart';
 import 'file_kinds.dart';
 
 /// One file in a Files space, as its description says (sealed in the space's log with the space's files key): what it
@@ -31,7 +32,7 @@ class SpaceFile {
   });
 
   /// Whether who added it is known from their own signature on the entry ([OpTrust.signed]), not only the relay's
-  /// word: false for a file 0.9.2 added (Matt, 2026-11-17: "Finish the missing pieces that went unfinished").
+  /// word: false for a file 0.9.2 added.
   final bool verified;
 
   /// The blob's id on the relay (32 hex digits): also what each sealed chunk is bound to.
@@ -94,7 +95,9 @@ class SpaceFile {
 
   /// The same file with no small picture: a message in a space's chat that would not go in one packet with it
   /// (HangoutRoom.fitted).
-  SpaceFile withoutThumb() => SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, width: width, height: height, verified: verified);
+  SpaceFile withoutThumb() => _withThumb(null);
+  SpaceFile _withThumb(Uint8List? thumb) =>
+      SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, thumb: thumb, width: width, height: height, verified: verified);
 
   /// What the log's `add` carries (the [by] is the relay's, so it is not in here).
   Map<String, Object?> toJson() => {
@@ -114,9 +117,15 @@ class SpaceFile {
         if (height > 0) 'ht': height,
       };
 
+  /// How many times a file was read from what an entry says ([fromJson]), for a test that counts them; only where asserts
+  /// run.
+  @visibleForTesting
+  static int reads = 0;
+
   /// The file a log's `add` describes, added by [by] (the relay's word) and at [at] where it doesn't say; null where
   /// anything in it doesn't hold.
   static SpaceFile? fromJson(Object? j, {required String by, int? at, bool verified = false}) {
+    assert(++reads > 0);
     if (j is! Map) return null;
     try {
       final id = j['id'] as String;
@@ -162,9 +171,8 @@ class SpaceFile {
   }
 
   /// The largest file a space's list believes, and the largest small picture. Above the relay's own limit (50 GB a
-  /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
-  /// the relay kept about 2 GB, a 26 GB film went up whole and was listed, and every device then passed over its entry
-  /// (Matt, 2026-11-21: "it shows that I uploaded the odyssey but I don't see the file in the movies folder").
+  /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, services/relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
+  /// the relay kept about 2 GB, a 26 GB film went up whole and was listed, and every device then passed over its entry.
   /// 2^40 (a tebibyte), written out: `1 << 40` is 0 in a browser, where a shift keeps 32 bits, and every file would be
   /// over it (test/source_guards_test.dart).
   static const maxSize = 0x10000000000;
@@ -186,9 +194,9 @@ class SpaceFile {
 
   /// A folder's path, or null for the space's top: its names from the top down joined with slashes ("Trip/Day 2"),
   /// each one cleaned as a file's name is ([cleanName]) and cut to 80 characters, with no empty names and none of only
-  /// dots (no "..", which would climb out of the space), and at most [maxDepth] of them (Matt, 2026-11-18: "allow root
-  /// level folders in the file sharing tab and nested folders"). A one-level name from before is a path of one name,
-  /// as it was; 0.9.6 and older, which took the slashes out ("Trip_Day 2"), list a nested folder's files in a folder
+  /// dots (no "..", which would climb out of the space), and at most [maxDepth] of them. A one-level name from before
+  /// is a path of one name, as it was; 0.9.6 and older, which took the slashes out ("Trip_Day 2"), list a nested
+  /// folder's files in a folder
   /// of that name.
   static String? cleanFolder(Object? folder) {
     if (folder is! String) return null;
@@ -257,7 +265,7 @@ enum OpTrust {
 /// word, from the request's signature, and for a [OpTrust.signed] entry the entry's own signature's key besides.
 @immutable
 class LoggedOp {
-  const LoggedOp({required this.seq, required this.by, required this.at, required this.op, this.trust = OpTrust.unsigned, this.rv, this.relayRv, this.sh, this.cas = false});
+  LoggedOp({required this.seq, required this.by, required this.at, required this.op, this.trust = OpTrust.unsigned, this.rv, this.relayRv, this.sh, this.cas = false});
   final int seq;
   final String by;
   final int at;
@@ -267,7 +275,7 @@ class LoggedOp {
   final OpTrust trust;
   final int? rv;
 
-  /// The newest roster revision the relay had believed for the space when the entry came (relay/lib/files.dart): the
+  /// The newest roster revision the relay had believed for the space when the entry came (services/relay/lib/files.dart): the
   /// entry is judged by one no older.
   final int? relayRv;
 
@@ -280,13 +288,19 @@ class LoggedOp {
   /// its place was moved by the relay, not by two writing at once, and is not believed ([FilesList.read]).
   final bool cas;
 
+  final _Read _read = _Read();
+
+  /// The file its `add` was read as, as it is kept with the entry; null where it makes none or none was read yet.
+  @visibleForTesting
+  SpaceFile? get kept => _read.file;
+
   /// This entry, checked: its signature, author and place ([FileOp.check]) for the space the relay calls [space].
   LoggedOp checked(String space) {
     final o = op;
-    if (o == null) return LoggedOp(seq: seq, by: by, at: at, op: null, relayRv: relayRv, sh: sh, cas: cas);
-    final c = FileOp.check(o, space: space, seq: seq, by: by);
-    return LoggedOp(seq: seq, by: by, at: at, op: o, trust: c.trust, rv: c.rv, relayRv: relayRv, sh: sh, cas: cas);
+    return _believed(o == null ? (trust: OpTrust.unsigned, rv: null) : FileOp.check(o, space: space, seq: seq, by: by));
   }
+
+  LoggedOp _believed(({OpTrust trust, int? rv}) c) => LoggedOp(seq: seq, by: by, at: at, op: op, trust: c.trust, rv: c.rv, relayRv: relayRv, sh: sh, cas: cas);
 
   /// As kept on this device between runs, with how far it was believed.
   Map<String, Object?> toJson() => {'s': seq, 'by': by, 'at': at, 'op': op, 'tr': trust.wire, 'rv': ?rv, 'rr': ?relayRv, 'sh': ?sh, if (cas) 'c': 1};
@@ -309,15 +323,107 @@ class LoggedOp {
   }
 }
 
+/// What an entry says, read the first time a list is ([FilesList.read]) and kept with the entry: a space's whole log is
+/// read again at every new entry, and each time every file it ever had was made anew, and its small picture with it,
+/// which to the image cache was another picture then, decoded again wherever it showed. An entry never changes
+/// ([LoggedOp.checked] makes another, with nothing read yet), and only what follows from it alone is here: whatever the
+/// rest of the log or anyone's role has a say in is worked out at each reading.
+class _Read {
+  bool _done = false;
+
+  /// The name its signature goes by among those seen: its key and the signature's r. Null where none can be read.
+  String? signature;
+
+  /// An `add`'s file, null where it makes none; and whether it is without its small picture, let go of since no list
+  /// shows it ([letGo]).
+  SpaceFile? file;
+  bool bare = false;
+
+  /// A `ren`'s name, cleaned; and the folders an entry about one names (`d`, and `mvdir`'s `to`).
+  String name = '';
+  String? folder, to;
+
+  /// Reads [e], the first time it is asked.
+  void of(LoggedOp e) {
+    if (_done) return;
+    _done = true;
+    final op = e.op!;
+    if (e.trust == OpTrust.signed || e.trust == OpTrust.moved) {
+      try {
+        final sig = base64Decode(op['gs'] as String);
+        signature = '${(op['g'] as Map)['k']}:${NetCrypto.hex(sig.sublist(0, 32))}';
+      } catch (_) {}
+    }
+    switch (op['t']) {
+      case 'add':
+        whole(e);
+      case 'ren':
+        name = op['n'] is String ? SpaceFile.cleanName(op['n'] as String) : '';
+      case 'mv' || 'dir' || 'rmdir' || 'mvdir':
+        folder = SpaceFile.cleanFolder(op['d']);
+        to = SpaceFile.cleanFolder(op['to']);
+    }
+  }
+
+  /// The file [e] adds, read with its small picture.
+  SpaceFile? whole(LoggedOp e) {
+    bare = false;
+    return file = SpaceFile.fromJson(e.op!['f'], by: e.by, at: e.at, verified: e.trust == OpTrust.signed);
+  }
+
+  /// Lets go of the small picture, the one big thing here, where [listed] doesn't show it (a file deleted, most often).
+  void letGo(Map<String, SpaceFile> listed) {
+    final f = file;
+    if (f == null || f.thumb == null || identical(listed[f.id]?.thumb, f.thumb)) return;
+    file = f.withoutThumb();
+    bare = true;
+  }
+}
+
 /// [log]'s entries checked ([LoggedOp.checked]) for [space]: run on another isolate for a page of them, since each
 /// signature takes a few milliseconds.
 List<LoggedOp> checkAll(List<LoggedOp> log, String space) => [for (final e in log) e.checked(space)];
+
+/// [checkAll], in the same order and to the same end, with the signatures' own arithmetic left to [checker]: for a
+/// browser, which has no other isolate and is held still while Dart does it, some ten milliseconds an entry, but does it
+/// itself beside the page (lib/voice/seal_check.dart). A lot at a time, since a log may be thousands long. An entry is
+/// good only where [checker] says its signature holds; one it could say nothing of is checked here.
+Future<List<LoggedOp>> checkAllBy(List<LoggedOp> log, String space, {Future<List<bool>> Function(List<SealJob> jobs) checker = checkSeals}) async {
+  final out = <LoggedOp>[];
+  while (out.length < log.length) {
+    final lot = <({OpTrust trust, _Seal? seal})>[];
+    for (var bytes = 0; lot.length < _lotEntries && bytes < _lotBytes && out.length + lot.length < log.length;) {
+      final e = log[out.length + lot.length], c = FileOp._sealOf(e.op, space: space, by: e.by);
+      lot.add(c);
+      bytes += c.seal?.job.bytes.length ?? 0;
+    }
+    final jobs = [for (final c in lot) ?c.seal?.job];
+    List<bool>? holds;
+    try {
+      holds = jobs.isEmpty ? const [] : await checker(jobs);
+    } catch (_) {}
+    if (holds?.length != jobs.length) holds = [for (final j in jobs) NetCrypto.verify(j.key, j.bytes, j.sig)];
+    var n = 0;
+    for (final c in lot) {
+      final e = log[out.length];
+      out.add(e._believed(c.seal == null ? (trust: c.trust, rv: null) : FileOp._placed(c.seal!, holds![n++], e.seq)));
+    }
+  }
+  return out;
+}
+
+/// How much is checked in one go: so many entries, or so many bytes of what they say.
+const _lotEntries = 256, _lotBytes = 512 << 10;
+
+/// An entry's signature, left to check, with what it says of its place and of the roster its author held: these count for
+/// nothing until it holds ([FileOp._placed]).
+typedef _Seal = ({SealJob job, int pr, int rv});
 
 /// The operations a space's log holds, each sealed with the files key: a file added (`add`), renamed (`ren`), moved to
 /// a folder (`mv`), removed (`del`), and a folder made (`dir`), let go (`rmdir`) or renamed or moved with all it holds
 /// (`mvdir`). An older build reading a newer kind skips it.
 ///
-/// **Nested folders** (Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders"). A
+/// **Nested folders**. A
 /// folder is a path ([SpaceFile.cleanFolder]) wherever one was a name: a file's `d`, a `mv`'s, a `dir`'s, a `rmdir`'s.
 /// A folder is kept from its `dir` (empty or not) until a `rmdir` lets it go, and a `rmdir` lets go of everything in it
 /// when it holds no file. `mvdir` (`d` to `to`; no `to` empties it into the folder it is in) is one entry, so a folder
@@ -357,8 +463,7 @@ class FileOp {
   /// roster revision [rv].
   ///
   /// `pr` alone is a number the relay hands out, so a relay could have shown different devices different entries
-  /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it
-  /// (Matt, 2026-11-17: "Finish the missing pieces that went unfinished").
+  /// before it, or put one in ahead of it and numbered the rest again; `ph` ties the entry to the very bytes before it.
   static Future<Map<String, Object?>> sign(Map<String, Object?> op, {required String space, required int prev, String prevHash = '', required int rv, required Uint8List publicKey, required Future<Uint8List> Function(List<int>) sign}) async {
     final unsigned = {...op, 'g': {'sp': space, 'pr': prev, 'rv': rv, 'k': NetCrypto.hex(publicKey), 'ph': prevHash}}..remove('gs');
     final sig = await sign(utf8.encode('$signedWords${canonical(unsigned)}'));
@@ -368,30 +473,44 @@ class FileOp {
   /// How far [op], at [seq] in the log of the space the relay calls [space] and written by [by] as the relay says, is
   /// believed, and the roster revision it says it was written under.
   static ({OpTrust trust, int? rv}) check(Map<String, Object?> op, {required String space, required int seq, required String by}) {
-    final g = op['g'], gs = op['gs'];
-    if (g == null && gs == null) return (trust: OpTrust.unsigned, rv: null);
-    if (g is! Map || gs is! String) return (trust: OpTrust.bad, rv: null);
+    final (:trust, :seal) = _sealOf(op, space: space, by: by);
+    if (seal == null) return (trust: trust, rv: null);
+    final j = seal.job;
+    return _placed(seal, NetCrypto.verify(j.key, j.bytes, j.sig), seq);
+  }
+
+  /// [check] but for the arithmetic: the signature left to check; or, where there is none to, how far [op] is believed.
+  static ({OpTrust trust, _Seal? seal}) _sealOf(Map<String, Object?>? op, {required String space, required String by}) {
+    const bad = (trust: OpTrust.bad, seal: null);
+    final g = op?['g'], gs = op?['gs'];
+    if (g == null && gs == null) return (trust: OpTrust.unsigned, seal: null);
+    if (g is! Map || gs is! String) return bad;
     final k = g['k'], sp = g['sp'], pr = g['pr'], rv = g['rv'], ph = g['ph'];
-    if (k is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || sp != space || pr is! int || rv is! int || pr < 0 || rv < 0) return (trust: OpTrust.bad, rv: null);
-    if (ph != null && (ph is! String || !(ph.isEmpty || RegExp(r'^[0-9a-f]{32}$').hasMatch(ph)))) return (trust: OpTrust.bad, rv: null);
+    if (k is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || sp != space || pr is! int || rv is! int || pr < 0 || rv < 0) return bad;
+    if (ph != null && (ph is! String || !(ph.isEmpty || RegExp(r'^[0-9a-f]{32}$').hasMatch(ph)))) return bad;
     final key = NetCrypto.unhex(k);
     // The relay's word on who wrote it must be the key that signed it: a relay can't put another name on it.
-    if (NetCrypto.idOf(key) != by) return (trust: OpTrust.bad, rv: null);
+    if (NetCrypto.idOf(key) != by) return bad;
     Uint8List sig;
     try {
       sig = base64Decode(gs);
     } catch (_) {
-      return (trust: OpTrust.bad, rv: null);
+      return bad;
     }
     // Only the one way of writing it: base64Decode takes the URL-safe letters too, so the same signature written
     // another way would have looked like another entry to a reader looking for one played again.
-    if (sig.length != 64 || base64Encode(sig) != gs) return (trust: OpTrust.bad, rv: null);
-    final unsigned = {...op}..remove('gs');
-    if (!NetCrypto.verify(key, utf8.encode('$signedWords${canonical(unsigned)}'), sig)) return (trust: OpTrust.bad, rv: null);
+    if (sig.length != 64 || base64Encode(sig) != gs) return bad;
+    final unsigned = {...op!}..remove('gs');
+    return (trust: OpTrust.bad, seal: (job: (key: key, bytes: utf8.encode('$signedWords${canonical(unsigned)}'), sig: sig), pr: pr, rv: rv));
+  }
+
+  /// The rest of [check], for an entry at [seq] whose signature [holds] or doesn't.
+  static ({OpTrust trust, int? rv}) _placed(_Seal seal, bool holds, int seq) {
+    if (!holds) return (trust: OpTrust.bad, rv: null);
     // Its place: right after what its author read. Later is a relay from before `?after=` (or one that moved it):
     // believed no further than an unsigned entry. Earlier than its author could have written it, never.
-    if (seq == pr + 1) return (trust: OpTrust.signed, rv: rv);
-    return (trust: seq > pr + 1 ? OpTrust.moved : OpTrust.bad, rv: rv);
+    if (seq == seal.pr + 1) return (trust: OpTrust.signed, rv: seal.rv);
+    return (trust: seq > seal.pr + 1 ? OpTrust.moved : OpTrust.bad, rv: seal.rv);
   }
 
   /// What names a sealed entry for the one after it (`g.ph`): the first 16 bytes of its SHA-256, in hex.
@@ -412,8 +531,10 @@ class FileOp {
   /// the one or what is inside isn't an entry.
   static Uint8List seal(Uint8List filesKey, Map<String, Object?> op) => NetCrypto.seal(filesKey, utf8.encode(jsonEncode(op)));
 
-  static Map<String, Object?>? open(Uint8List filesKey, List<int> sealed) {
-    final clear = NetCrypto.open(filesKey, sealed);
+  static Map<String, Object?>? open(Uint8List filesKey, List<int> sealed) => read(NetCrypto.open(filesKey, sealed));
+
+  /// The entry [clear] is, once opened; null for none, or where it isn't one.
+  static Map<String, Object?>? read(Uint8List? clear) {
     if (clear == null) return null;
     try {
       return (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
@@ -505,8 +626,8 @@ class FilesList {
   /// roster put in the log before it ([rosters] reads those), or the one the relay had believed when the entry came
   /// ([LoggedOp.relayRv]), whichever is newer. So a ban or a demotion later doesn't undo what someone could do then, a
   /// demoted moderator signing under the roster from before can't get by on it once the newer one is shown, and a
-  /// promotion doesn't make good what they couldn't (Matt, 2026-11-17: "Finish the missing pieces that went
-  /// unfinished"). The revision its author says they held is a claim, not a fact: one newer than any shown (a revision
+  /// promotion doesn't make good what they couldn't. The revision its author says they held is a claim, not a fact:
+  /// one newer than any shown (a revision
   /// that doesn't exist yet, which a promotion later would make good) is let do only what both the newest shown and
   /// today's rules allow. Where a revision isn't known here, today's rules.
   ///
@@ -540,6 +661,7 @@ class FilesList {
     // entry however its signature is written (its twin s, the other base64 letters) is one, and two entries never share
     // one.
     final signatures = <String>{};
+    final bare = <LoggedOp>[];
     for (final e in log) {
       if (e.sh != null) hashes[e.seq] = e.sh!;
       final op = e.op;
@@ -554,13 +676,14 @@ class FilesList {
           if (to != null && e.seq > to) continue;
         case OpTrust.moved:
           if (e.cas || (strictAfter != null && e.seq > strictAfter)) continue;
-          if (!_firstSeen(op, signatures, hashes)) continue;
+          if (!_firstSeen(e, signatures, hashes)) continue;
         case OpTrust.signed:
-          if (!_firstSeen(op, signatures, hashes)) continue;
+          if (!_firstSeen(e, signatures, hashes)) continue;
           final shown = math.max(floor, e.relayRv ?? 0);
           final at = byVersion[shown] ?? rules;
           judge = (e.rv ?? 0) > shown ? _Both(at, rules) : at;
       }
+      final said = e._read..of(e);
       switch (op['t']) {
         case 'roster':
           // Its revision first, before any signature is checked: one no newer than what is believed already is passed
@@ -576,19 +699,19 @@ class FilesList {
             last = r;
           }
         case 'add':
-          final f = SpaceFile.fromJson(op['f'], by: e.by, at: e.at, verified: e.trust == OpTrust.signed);
+          final f = said.file;
           if (f != null && seen.add(f.id) && judge.mayAdd(e.by)) {
             files[f.id] = f;
             _keep(folders, f.folder);
+            if (said.bare) bare.add(e);
           }
         case 'ren':
           final f = files[op['id']];
-          final name = op['n'] is String ? SpaceFile.cleanName(op['n'] as String) : '';
-          if (f != null && name.isNotEmpty && judge.mayChange(e.by, f)) files[f.id] = f.copyWith(name: name);
+          if (f != null && said.name.isNotEmpty && judge.mayChange(e.by, f)) files[f.id] = f.copyWith(name: said.name);
         case 'mv':
           final f = files[op['id']];
           if (f != null && judge.mayChange(e.by, f)) {
-            final d = SpaceFile.cleanFolder(op['d']);
+            final d = said.folder;
             files[f.id] = f.copyWith(folder: d, clearFolder: d == null);
             _keep(folders, d);
           }
@@ -596,16 +719,15 @@ class FilesList {
           final f = files[op['id']];
           if (f != null && judge.mayChange(e.by, f)) files.remove(f.id);
         case 'dir':
-          final d = SpaceFile.cleanFolder(op['d']);
+          final d = said.folder;
           if (d != null && judge.mayFolder(e.by)) _keep(folders, d);
         case 'rmdir':
-          final d = SpaceFile.cleanFolder(op['d']);
+          final d = said.folder;
           // Only a folder with no file in it (at any depth) goes, with the empty folders inside it: a file never leaves
           // the list because its folder went.
           if (d != null && judge.mayFolder(e.by) && !files.values.any((f) => SpaceFile.inFolder(f.folder, d))) folders.removeWhere((x) => SpaceFile.inFolder(x, d));
         case 'mvdir':
-          final from = SpaceFile.cleanFolder(op['d']);
-          final to = SpaceFile.cleanFolder(op['to']);
+          final from = said.folder, to = said.to;
           // A `to` that cleans to nothing is no place; none at all empties the folder into the one it is in.
           if (from == null || (op['to'] != null && to == null) || (to != null && SpaceFile.inFolder(to, from)) || !judge.mayFolder(e.by)) break;
           final inside = [for (final f in files.values) if (SpaceFile.inFolder(f.folder, from)) f];
@@ -631,23 +753,27 @@ class FilesList {
           }
       }
     }
+    // Listed after all (a deletion that no longer holds, as someone's role has changed): with its small picture again.
+    for (final e in bare) {
+      final f = files[e._read.file!.id];
+      if (f != null) files[f.id] = f._withThumb(e._read.whole(e)!.thumb);
+    }
+    for (final e in log) {
+      e._read.letGo(files);
+    }
     return FilesList._(files, folders, floor);
   }
 
-  /// Whether signed [op] is seen here for the first time and names the bytes before it truly (where they are known).
-  static bool _firstSeen(Map<String, Object?> op, Set<String> signatures, Map<int, String> hashes) {
-    final g = op['g'] as Map;
+  /// Whether signed [e] is seen here for the first time and names the bytes before it truly (where they are known).
+  static bool _firstSeen(LoggedOp e, Set<String> signatures, Map<int, String> hashes) {
+    final g = e.op!['g'] as Map;
     final ph = g['ph'];
     if (ph is String && ph.isNotEmpty) {
       final before = hashes[g['pr']];
       if (before != null && before != ph) return false;
     }
-    try {
-      final sig = base64Decode(op['gs'] as String);
-      return signatures.add('${g['k']}:${NetCrypto.hex(sig.sublist(0, 32))}');
-    } catch (_) {
-      return false;
-    }
+    final name = (e._read..of(e)).signature;
+    return name != null && signatures.add(name);
   }
 
   /// The plain size of every file listed, in bytes.

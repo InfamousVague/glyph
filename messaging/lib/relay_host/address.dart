@@ -1,16 +1,16 @@
-/// The addresses a relay hosted from the app is reached by (docs/OPEN_NETWORK.md, sections 1 and 5; Matt, 2026-11-22:
-/// "i'd like everyone to be able to host a relay from their client"). Nothing here dials or runs anything: it is what
-/// the relay picker (Settings › Routes) and the host's own screen read and write, on every platform, a browser too.
+/// The addresses a relay hosted from the app is reached by (docs/network/open-network.md, sections 1 and 5). Nothing here
+/// dials or runs anything: it is what the relay picker (Settings › Routes) and the host's own screen read and write,
+/// on every platform, a browser too.
 ///
 /// - **Its own address**, `ghost-relay://<relay name>?n=<node id>&via=<the public relay it stays linked to>`: the
-///   relay's name is made from its key as an install's is (relay/lib/federation.dart); `n` is the device it runs on
+///   relay's name is made from its key as an install's is (services/relay/lib/federation.dart); `n` is the device it runs on
 ///   on the direct network, where it can be reached over Direct (a hub connection on channel 1:
 ///   lib/net/p2p/node.dart); `via` is the public relay it stays linked to. What a home record names for its people
 ///   (lib/net/home_record.dart, hostedAddress), and what the relay picker takes: the app it runs in dials it in memory,
 ///   anyone else over Direct by `n`.
 /// - **On the same network**, `ws://<address>:<port>/hub`: a plain WebSocket, as any relay's hub.
 /// - **A link to open**, `ghostmsg://relay?a=<either of those>`: what the QR code holds and what is shared, which opens
-///   the app at "Use this relay?" (lib/ui/relay_host_section.dart, askToUseRelay).
+///   the app at "Use this relay?" (lib/ui/network/relay_host_section.dart, askToUseRelay).
 library;
 
 import '../net/home_record.dart' show canonicalHub;
