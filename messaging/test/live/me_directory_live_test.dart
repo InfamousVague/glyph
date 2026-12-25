@@ -6,14 +6,14 @@
 ///     UPLINK_LIVE=1 flutter test test/live/me_directory_live_test.dart
 ///
 /// Uplink's twenty relays are one directory (lib/net/official_relays.dart, sharedHubFor): every `{"dir": …}` an app
-/// says on one of the nineteen is answered by the box over the link that relay keeps with it (relay/lib/hub.dart,
+/// says on one of the nineteen is answered by the box over the link that relay keeps with it (services/relay/lib/hub.dart,
 /// _sharedWithRooms), and a plain username asked from one of them goes to the box as a lookup on another relay
 /// (Buddies._whoisPlain, Homes.whois with Homes.directoryHost).
 ///
 /// What it leaves behind: nothing it can take back. Every username it claims is a random `e2e_` one, given up again
 /// at the end whether the test passed or not; every kept blob is emptied; the invite word is dropped. It never sends a
 /// text, never files a feedback ticket, never moves Stardust, and never says a real person's name. Each claim leaves
-/// the box a locked welcome entry for that throwaway identity (relay/lib/handles.dart _welcome: locked until a number
+/// the box a locked welcome entry for that throwaway identity (services/relay/lib/handles.dart _welcome: locked until a number
 /// is a month old, which a test identity never has).
 library;
 
@@ -32,14 +32,14 @@ import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart' show numberHash;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/pictures.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/home_record.dart' show HomeRecord;
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/net/packet.dart' show Envelope;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/net/relay_choice.dart' show relayHostForLinks;
 import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/souls/souls_send.dart';
@@ -59,7 +59,7 @@ String _testName() => 'e2e_${List.generate(8, (_) => 'abcdefghijklmnopqrstuvwxyz
 const _fictional = '+15550100199';
 
 /// A connection that says which device it is as it signs in, as an app with a device name does: the hub replaces a
-/// connection of the same identity and device with a newer one (relay/lib/hub.dart, 4409), so two devices of one
+/// connection of the same identity and device with a newer one (services/relay/lib/hub.dart, 4409), so two devices of one
 /// identity in this one process each need their own name (HubCarrier.device is one for the whole process).
 class _DeviceLink implements HubLink, HubLinkEnd {
   _DeviceLink(this._link, this._device);
@@ -405,7 +405,7 @@ void main() {
     // Uplink's relays there is one directory (sharedHubFor), so a name given up while on one relay is given up on all
     // of them. Found 2026-12-11: greeted by another relay it had used, the app found none held, saw no "given up" for
     // that relay's address, and claimed the name it had there again by itself. Now a move between two of them takes
-    // what the one directory says (Me.oneDirectory; test/username_relays_test.dart, in memory).
+    // what the one directory says (Me.oneDirectory; test/me/username_relays_test.dart, in memory).
     test('given up while on Frankfurt, a username is not claimed again by itself when the app goes back to Sydney', () async {
       final name = _testName();
       final m = _Mover(NetKeys.generate(), 'e2e-mover');
@@ -506,16 +506,15 @@ void main() {
       await expectLater(b.homes.whois(name, '127.0.0.1'), throwsA(isA<HomeError>()));
     }, skip: unlessLive, timeout: long);
 
-    // Uplink's relays are one directory (Matt, 2026-12-06: "usernames are not suffixed and all users can be on
-    // different relays and still part of the same overall network"), and the box goes by several names: its own
+    // Uplink's relays are one directory, and the box goes by several names: its own
     // (deepspaceshipping.co, sea.deepspaceshipping.co), the site's (satellite.im) and the ones from before (gogho.st).
     // On the box every one of them is "here" (Homes.isHere, by _ownRelayByAlias), so `maya@satellite.im` is @maya. Found
     // 2026-12-11: on the nineteen others only deepspaceshipping.co and the relays' own names worked: `maya@satellite.im`
     // was asked of a relay called satellite.im over the relay's links (Buddies.add -> Homes.whois -> federation's
     // _whoisFromApp), which refused, and the person was told "satellite.im doesn't take messages from your relay." The
     // add-me page asks exactly that where a link's plain name finds nobody from a relay other than the box
-    // (lib/ui/add_me.dart addPlan: onDefault is false there, so `then` is name@satellite.im). Now every one of the box's
-    // names is "here" from any official relay (Homes.isHere; test/homes_box_names_test.dart, in memory).
+    // (lib/ui/people/add_me.dart addPlan: onDefault is false there, so `then` is name@satellite.im). Now every one of the box's
+    // names is "here" from any official relay (Homes.isHere; test/net/homes_box_names_test.dart, in memory).
     test('a username written with any of Uplink\'s own names after it is the same person, from the box and from Frankfurt alike', () async {
       final name = _testName();
       final a = await _up(relay('syd'), me: true, homes: true);
@@ -678,7 +677,7 @@ void main() {
       expect(await timed('found from Frankfurt', () => theirs.resolve(word)), link);
       await expectLater(theirs.claim(word, link), throwsA(isA<InviteRelayError>()));
       await expectLater(theirs.drop(word), throwsA(isA<InviteRelayError>()));
-      // The site's /c/ page asks its own address (site/c/index.html), and the box answers it too.
+      // The site's /c/ page asks its own address (website/public/c/index.html), and the box answers it too.
       for (final host in [siteHost, backendHost]) {
         final got = await _getJson(host, '/word/${inviteWordHash(word)}');
         expect(got.status, 200, reason: 'GET https://$host/word/…');
@@ -719,7 +718,7 @@ void main() {
       );
       expect(sent, 0);
 
-      // The box, where the app sends feedback from every official relay (lib/ui/feedback_screen.dart, sharedHubFor).
+      // The box, where the app sends feedback from every official relay (lib/ui/settings/feedback_screen.dart, sharedHubFor).
       final keys = NetKeys.generate();
       expect((await relayGet(box, '/feedback')).status, 405);
       final unsigned = await _signedPost(box, '/feedback', utf8.encode('{}'), keys, sign: false);

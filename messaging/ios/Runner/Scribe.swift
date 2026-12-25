@@ -1,3 +1,5 @@
+// Writes out a recorded call on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, and the two
+// must stay the same: tool/ci/mac_media.test.mjs compares them. They differ only in which Flutter they import (`#if`).
 import AVFoundation
 import Foundation
 import Speech
@@ -8,7 +10,7 @@ import Flutter
 #endif
 
 /// Words from a recorded call, on the Mac and the iPhone (the same file in macos/Runner and ios/Runner;
-/// lib/voice/scribe.dart; Matt, 2026-11-19: "Start with the recording plugin, then scribe"): one track of a
+/// lib/voice/scribe.dart): one track of a
 /// recording's MP4 (one person's voice) read, cut where they pause, and each stretch heard by Apple's speech recognition
 /// on the device. As android Scribe.kt: each line has its time from the cut, and the track says whose voice it is.
 final class Scribe: NSObject {
@@ -34,10 +36,8 @@ final class Scribe: NSObject {
         let out = args["out"] as? String ?? ""
         DispatchQueue.global(qos: .userInitiated).async {
           do {
-            let pcm = try Scribe.decode(path: path, track: track, rate: 48000)
-            let data = pcm.withUnsafeBufferPointer { Data(buffer: $0) }
-            try data.write(to: URL(fileURLWithPath: out))
-            DispatchQueue.main.async { result(["rate": 48000, "channels": 1, "samples": pcm.count]) }
+            let samples = try Scribe.decode(path: path, track: track, to: out)
+            DispatchQueue.main.async { result(["rate": 48000, "channels": 1, "samples": samples]) }
           } catch {
             DispatchQueue.main.async { result(FlutterError(code: "decode", message: "\(error)", details: nil)) }
           }
@@ -84,8 +84,36 @@ final class Scribe: NSObject {
     return out
   }
 
-  /// [track] of [path] as mono 16-bit samples at [rate] (16 kHz for speech).
-  static func decode(path: String, track: Int, rate: Int = Scribe.rate) throws -> [Int16] {
+  /// [track] of [path] as mono 16-bit samples at 16 kHz, for speech.
+  static func decode(path: String, track: Int) throws -> [Int16] {
+    var samples: [Int16] = []
+    try read(path: path, track: track, rate: rate) { samples.append(contentsOf: $0) }
+    return samples
+  }
+
+  /// [track] of [path] as 48 kHz mono 16-bit samples in a file of their own at [out], and how many there are. Each piece
+  /// is written as it is read: held whole, a voice is 346 MB an hour.
+  static func decode(path: String, track: Int, to out: String) throws -> Int {
+    let url = URL(fileURLWithPath: out)
+    try Data().write(to: url)
+    do {
+      let file = try FileHandle(forWritingTo: url)
+      var samples = 0
+      try read(path: path, track: track, rate: 48000) { piece in
+        try file.write(contentsOf: piece.withUnsafeBytes { Data($0) })
+        samples += piece.count
+      }
+      try file.close()
+      return samples
+    } catch {
+      // What there is of it is no voice to open.
+      try? FileManager.default.removeItem(at: url)
+      throw error
+    }
+  }
+
+  /// Hands [give] [track] of [path] as mono 16-bit samples at [rate], piece by piece.
+  private static func read(path: String, track: Int, rate: Int, give: ([Int16]) throws -> Void) throws {
     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
     let tracks = asset.tracks(withMediaType: .audio)
     guard track < tracks.count else { throw Failure(description: "no track \(track)") }
@@ -96,15 +124,13 @@ final class Scribe: NSObject {
     ])
     reader.add(output)
     guard reader.startReading() else { throw Failure(description: reader.error?.localizedDescription ?? "can't read") }
-    var samples: [Int16] = []
     while let buffer = output.copyNextSampleBuffer() {
       guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
       let n = CMBlockBufferGetDataLength(block)
       var chunk = [Int16](repeating: 0, count: n / 2)
       chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: n, destination: $0.baseAddress!) }
-      samples.append(contentsOf: chunk)
+      try give(chunk)
     }
-    return samples
   }
 
   /// Where someone is talking, as android Scribe.kt finds it: 30 ms blocks louder than the track's quiet, joined

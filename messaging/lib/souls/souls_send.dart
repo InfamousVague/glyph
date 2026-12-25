@@ -1,10 +1,10 @@
 /// Souls sent to a friend from a chat with them (GMFB-39, "Payments between friends": "Send or request money in a
-/// chat"; Matt, 2026-11-23: "Tip souls in a chat"). Souls are the app's points (lib/ui/souls.dart) and nothing else:
+/// chat"). Souls are the app's points (lib/ui/people/souls.dart) and nothing else:
 /// some of yours become a friend's, and a card in the conversation says so.
 ///
-/// Three parts, none of them drawn here (the page and the card are lib/ui/souls_send.dart):
+/// Three parts, none of them drawn here (the page and the card are lib/ui/people/souls_send.dart):
 ///
-/// - [SoulsApi]: the relay's two routes (relay/lib/souls_send.dart), signed with this account's hub key as feedback
+/// - [SoulsApi]: the relay's two routes (services/relay/lib/souls_send.dart), signed with this account's hub key as feedback
 ///   is. `send` moves the souls and answers a receipt; `receipt` reads one back. A relay from before the routes
 ///   answers something that is not theirs, which is [SoulsSendError.notHere]: said plainly, nothing sent.
 /// - [SoulsCard]: what the card is carried as. A message between friends is words and nothing else, kept and copied
@@ -25,7 +25,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart' show sharedHubHere;
@@ -130,7 +130,7 @@ Uri soulsUrlFor(String hubUrl, String what) {
   return u.replace(scheme: u.scheme == 'ws' ? 'http' : (u.scheme == 'wss' ? 'https' : u.scheme), pathSegments: [...segments, 'souls', what], query: null, fragment: null);
 }
 
-/// The relay's routes for sending souls (relay/lib/souls_send.dart), signed by [signer].
+/// The relay's routes for sending souls (services/relay/lib/souls_send.dart), signed by [signer].
 class SoulsApi {
   SoulsApi({required this.hubUrl, required this.signer, SoulsTransport? transport, DateTime Function()? now})
       : _transport = transport ?? (PlatformInfo.isWeb ? pageHttp : _http),
@@ -254,7 +254,11 @@ Future<({SoulsCard card, SoulsReceipt receipt, int n, bool written})> sendSoulsC
     if (e.code != 'unreachable') rethrow;
     sent = await api.send(to: to, souls: souls, id: id);
   }
-  (receipts ?? SoulsReceipts.instance).keep(sent.receipt);
+  // The relay already confirmed the transfer. A local cache write must
+  // not turn it into a failed payment. The card can fetch its receipt.
+  try {
+    (receipts ?? SoulsReceipts.instance).keep(sent.receipt);
+  } catch (_) {}
   final card = SoulsCard(souls: souls, id: id, note: SoulsCard.tidyNote(note));
   var written = false;
   try {

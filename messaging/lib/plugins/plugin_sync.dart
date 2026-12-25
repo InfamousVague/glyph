@@ -6,7 +6,8 @@
 /// Marketplace pack the version that was on. The app's own plugins, the network plugins (WhatsApp, Matrix, Teams, ...;
 /// lib/plugins/networks.dart) and packs from the Marketplace. Never a plugin in development (it came from this device's
 /// own files), never a plugin's own choices, and never a sign-in: a network plugin synced on is switched on so it
-/// offers its sign-in on that device, nothing more. Sessions stay on the device that made them, both ways.
+/// offers its sign-in on that device, nothing more, and one that has to fetch what it runs on is left off. A phone
+/// fetches it once there is a sign-in to use it with (lib/inbox/curl_sync.dart, which asks [PluginSync.saidOn]).
 ///
 /// **Where it lives.** Beside the extension's cURL entries in the account's one sealed blob on the relay (`curl-keep`,
 /// lib/inbox/curl_sync.dart), under `plugins`: `{v:1, entries:{...}, plugins:{v:1, list:{<id>:{on, at, ver?}}}}`. The
@@ -48,7 +49,7 @@ import '../app_state.dart';
 import '../inbox/inbox.dart';
 import '../market/market_state.dart';
 import '../me/me.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'catalog.dart' show featureHomes;
 import 'networks.dart';
 import 'pack/format.dart' show compareVersions, packIdOf;
@@ -272,8 +273,7 @@ class PluginSync {
     MarketState.instance.addListener(_marketChanged);
     WidgetsBinding.instance.addObserver(_Front(this));
     // And every two minutes while the app runs: a computer's window stays open, never "brought to the front", and
-    // another device's switch reached it only at the next start (Matt, 2026-11-21: "Plugins should sync across
-    // devices also").
+    // another device's switch reached it only at the next start.
     var ticks = 0;
     Timer.periodic(const Duration(minutes: 2), (_) {
       if (!Me.instance.syncV2 || ++ticks % 5 == 0) unawaited(sync());
@@ -324,6 +324,15 @@ class PluginSync {
     return _list[id]?.on == false;
   }
 
+  /// Whether the newest line for [id] is on: the person switched it on, here or on another of their devices, by this
+  /// device's own list or by [kept], the account's (its blob's `plugins`) as just read. False where nothing is synced.
+  bool saidOn(String id, Object? kept) {
+    if (!enabled) return false;
+    _load();
+    final here = _list[id], there = PluginSyncList.parse(kept)[id];
+    return (here == null || (there != null && PluginSyncList.wins(there, here)) ? there : here)?.on == true;
+  }
+
   /// The person switched [id] on or off here (a pack added or removed, a network's switch in Settings › Connections):
   /// a line, kept for the other devices a few seconds later.
   void switched(String id, bool on, {String? version}) {
@@ -348,6 +357,15 @@ class PluginSync {
     host.write(onKey, on ? 'on' : 'off');
     if (!on) return;
     _load();
+    // What was switched here while sync was off, of what had a line already: that line had been applied, so neither it
+    // nor the switch did anything more, and this device and the others differed for good.
+    for (final e in host.chosen().entries) {
+      final had = _list[e.key];
+      if (had == null || had.on == e.value.on || _applied[e.key] != had.mark) continue;
+      final line = SyncedPlugin(on: e.value.on, at: math.max(host.now(), had.at + 1), version: e.value.version ?? had.version);
+      _list[e.key] = line;
+      _applied[e.key] = line.mark;
+    }
     _seeded = false;
     _save();
     unawaited(sync());
@@ -584,7 +602,7 @@ class AppPluginSyncHost implements PluginSyncHost {
     if (p == null) return;
     if (p is PackPlugin && (p.source != PluginSource.reviewed || (on && p.pack.portable))) return;
     if (p is NetworkPlugin) {
-      // A synced preference cannot opt this device into downloading a runtime.
+      // A synced preference alone doesn't download a runtime: a sign-in that comes with it does (CurlSync).
       if (on && p.connection?.enabled != true && p.connection?.helperName != null) return;
       return p.turn(on);
     }

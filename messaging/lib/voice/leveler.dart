@@ -5,13 +5,13 @@ import 'package:uplink_voice/leveler.dart';
 
 import '../plugins/auto_leveler.dart';
 import 'channels.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 
 // The leveler's arithmetic (LevelerCore): in the uplink_voice package since 2026-12-10, and still answered here for the
 // app's own imports.
 export 'package:uplink_voice/leveler.dart';
 
-/// The auto leveler (Matt, 2026-11-20: "build the auto leveler plugin that levels everyone's voice levels") on the call
+/// The auto leveler on the call
 /// there is, while the plugin is on in it (lib/plugins/auto_leveler.dart): LevelerCore's arithmetic (packages/uplink_voice)
 /// fed the call's levels, and the gains it gives told to the call's player (RtcMedia.setLevelGain).
 class AutoLeveler extends ChangeNotifier {

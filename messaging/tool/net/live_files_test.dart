@@ -6,16 +6,16 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A Files space on the relay that is really there (relay/lib/files.dart, behind satellite.im/files):
+/// A Files space on the relay that is really there (services/relay/lib/files.dart, behind satellite.im/files):
 ///
 ///     flutter test tool/net/live_files_test.dart --dart-define=FILES=https://satellite.im/files
 ///
-/// The check run after tool/deploy-relay.mjs and tool/deploy-site.mjs --caddy for Files spaces (Matt, 2026-11-17:
-/// "Deploy and release it all"). Two members made up here: one makes a new space and adds a file, sealed; the other
+/// The check run after tool/release/deploy-relay.mjs and tool/release/deploy-site.mjs --caddy for Files spaces. Two members made up
+/// here: one makes a new space and adds a file, sealed; the other
 /// lists it, brings it down and finds it whole; the uploader deletes it. It leaves an empty space of its own behind,
 /// which the relay removes when it has been idle long enough.
 const files = String.fromEnvironment('FILES');

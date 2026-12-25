@@ -4,49 +4,47 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import '../../kit/context_menu.dart';
 
-import '../interaction_motion.dart';
-import '../boned.dart';
+import '../look/interaction_motion.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart' show UsageName;
 import '../../app_state.dart';
-import '../split_handle.dart';
-import '../window_chrome.dart';
+import '../motion/motion.dart';
+import '../shell/split_handle.dart';
+import '../shell/window_chrome.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../call_layouts.dart';
-import '../common.dart' show ButtonFeedback, GhostPage, push;
-import '../connecting_banner.dart';
-import '../headset_line.dart';
-import '../hangout_screen.dart' show callNameInk;
-import '../ripple_avatar.dart';
-import '../tile_grid.dart';
-import '../voice_screen.dart' show showDeviceChoices, TileTool, TileTools, ownVideoTools;
+import '../calls/call_layouts.dart';
+import '../common/common.dart' show ButtonFeedback, GhostPage, push;
+import '../network/connecting_banner.dart';
+import '../calls/headset_line.dart';
+import '../calls/hangout_screen.dart' show callNameInk;
+import '../look/ripple_avatar.dart';
+import '../calls/tile_grid.dart';
+import '../calls/voice_screen.dart' show showDeviceChoices, TileTool, TileTools, ownVideoTools;
 import 'space_design.dart';
 
 /// A space's call, laid out as Telegram's group voice chat (the one way a space's call is drawn: space_design.dart):
 /// headed by the space's name and how many are in voice, video tiles two across above a list of people, and at the foot
-/// one big microphone button with two round buttons either side of it. Drawn in Uplink's own look, light or dark as the app is (Matt,
-/// 2026-11-16: "Change the telegram one to be our colors without the gradients and our voice effects make the chat
-/// window 33% of the screen"): flat paper and ink, hairlines, and the app's wobbly green ripples (RippleAvatar) round
+/// one big microphone button with two round buttons either side of it. Drawn in Uplink's own look, light or dark as
+/// the app is: flat paper and ink, hairlines, and the app's wobbly green ripples (RippleAvatar) round
 /// whoever talks and round the microphone while you are live. No gradients anywhere. Made the app's own in its words
-/// too (Matt, 2026-11-16: "make it ours and less like telegram"): talking, listening, muted; Mic on and Muted; the
+/// too: talking, listening, muted; Mic on and Muted; the
 /// app's RoleTag; no sheet grabber; corners and gaps from the app's tokens.
 ///
 /// On a phone the chat opens as a second sheet over the voice chat; on a computer it is docked beside it, a third of
 /// the window wide, open from the start.
 ///
-/// Its ground is black in every look, and what stands on it is drawn in the look's dark half (Matt, 2026-12-04: "keep
-/// the call controls the same but make the background black on it"; lib/ui/call_layouts.dart's CallGround); the chat
+/// Its ground is black in every look, and what stands on it is drawn in the look's dark half
+/// (lib/ui/calls/call_layouts.dart's CallGround); the chat
 /// beside or over it stays in the app's own theme. How its people are laid out is chosen by one value (CallLayout):
 /// one of the layouts that fit a great many people by themselves (the one that picks for itself, where nobody chose),
 /// or the list below as it was.
 class TelegramCall extends StatefulWidget {
-  const TelegramCall({super.key, required this.call, this.stage});
-  final SpaceCall call;
+  const TelegramCall({super.key, required SpaceCall call, this.stage}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
-  /// What is shown large in the call now (a shared screen, or whoever was pinned: lib/ui/screen_share.dart's
+  /// What is shown large in the call now (a shared screen, or whoever was pinned: lib/ui/calls/screen_share.dart's
   /// ScreenStage), for this page to place: over the whole of it, as it always was, or among the people where the
   /// layout has it there (CallLayout.stagesInline).
   final Widget? stage;
@@ -55,7 +53,7 @@ class TelegramCall extends StatefulWidget {
   State<TelegramCall> createState() => _TelegramCallState();
 }
 
-/// The app's talking green and its red (as lib/ui/voice_screen.dart and lib/ui/ripple_avatar.dart use them).
+/// The app's talking green and its red (as lib/ui/calls/voice_screen.dart and lib/ui/look/ripple_avatar.dart use them).
 Color _green(Tokens t) => t.colorOf('#2fb35a');
 Color _red(Tokens t) => t.colorOf('#dd3a30');
 
@@ -66,8 +64,8 @@ class _TelegramCallState extends State<TelegramCall> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final call = widget.call;
-    final media = MediaQuery.of(context);
+    final call = widget.spaceCall;
+    final pad = MediaQuery.paddingOf(context);
     final layout = CallLayout.at(context);
     return SizedBox.expand(
       child: ColoredBox(
@@ -80,11 +78,11 @@ class _TelegramCallState extends State<TelegramCall> {
           Widget page(Widget Function(Widget? stage) draw) => stage == null || among ? draw(stage) : Stack(children: [draw(null), Positioned.fill(child: stage)]);
           // The top of a computer's pane, its chat under it (SpaceSplit): the computer's panel, without a chat of its own,
           // however short the part it is given.
-          if (call.chatBelow) return page((stage) => _computer(context, call, box, media, false, () {}, layout, stage));
+          if (call.chatBelow) return page((stage) => _computer(context, call, box, pad, false, () {}, layout, stage));
           final chat = _chat ?? wide;
           void toggleChat() => setState(() => _chat = !chat);
-          if (wide) return page((stage) => _computer(context, call, box, media, chat, toggleChat, layout, stage));
-          return page((stage) => _phone(context, call, media, chat, toggleChat, layout, stage));
+          if (wide) return page((stage) => _computer(context, call, box, pad, chat, toggleChat, layout, stage));
+          return page((stage) => _phone(context, call, pad, chat, toggleChat, layout, stage));
         }),
       ),
     );
@@ -93,15 +91,9 @@ class _TelegramCallState extends State<TelegramCall> {
   /// The voice chat, black from the top of the screen (it was a sheet with rounded top corners on a strip of the
   /// page's paper, which on black was an edge under the status bar for nothing); open, the chat is a sheet over it,
   /// behind a dimmed layer that closes it when tapped.
-  Widget _phone(BuildContext context, SpaceCall call, MediaQueryData media, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
+  Widget _phone(BuildContext context, SpaceCall call, EdgeInsets pad, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
     final t = context.tokens;
-    final pad = media.padding;
     final top = BorderRadius.vertical(top: Radius.circular(t.radius('xl')));
-    // Typing, the message bar stands just above the keyboard (Matt, 2026-11-16: "the chatbar doesn't move up when in
-    // the chat section of a space"). The chat adds the screen's own foot to what it is given, so the keyboard's height
-    // less that foot puts the bar on the keyboard; without a keyboard, room for the foot as before.
-    final keyboard = media.viewInsets.bottom;
-    final chatBottom = keyboard > 0 ? math.max(1.0, keyboard - pad.bottom) : pad.bottom;
     return Stack(children: [
       Positioned.fill(
         child: CallGround(
@@ -126,7 +118,9 @@ class _TelegramCallState extends State<TelegramCall> {
           top: pad.top + t.space(2) + 58 + t.space(1),
           child: ClipRRect(
             borderRadius: top,
-            child: _ChatPanel(call: call, onClose: toggleChat, bottom: chatBottom),
+            // Typing, the message bar stands just above the keyboard: the chat sees to that itself (KeyboardFoot), and
+            // passes over the room it is given here, the foot's, while one is up.
+            child: _ChatPanel(call: call, onClose: toggleChat, bottom: pad.bottom),
           ),
         ),
       ],
@@ -134,9 +128,9 @@ class _TelegramCallState extends State<TelegramCall> {
   }
 
   /// The voice chat and, open, the chat docked to its right: the chat a third of the window, the voice chat the rest.
-  Widget _computer(BuildContext context, SpaceCall call, BoxConstraints box, MediaQueryData media, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
+  Widget _computer(BuildContext context, SpaceCall call, BoxConstraints box, EdgeInsets pad, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
     final t = context.tokens;
-    // A third of the window, or as dragged (lib/ui/split_handle.dart): from 280 to what leaves the voice chat 380.
+    // A third of the window, or as dragged (lib/ui/shell/split_handle.dart): from 280 to what leaves the voice chat 380.
     _chatWidth ??= PaneWidth.of(AppState.of(context), 'call_chat');
     double fit(double w) => w.clamp(280.0, (box.maxWidth - 380).clamp(280.0, double.infinity));
     final side = chat ? fit(_chatWidth ?? box.maxWidth / 3) : 0.0;
@@ -153,8 +147,8 @@ class _TelegramCallState extends State<TelegramCall> {
               key: const ValueKey('tg-ground'),
               color: context.tokens.color('glacier-bg'),
               child: Padding(
-                padding: EdgeInsets.only(top: media.padding.top),
-                child: _VoicePanel(call: call, chatOpen: chat, onChat: toggleChat, bottom: media.padding.bottom, compact: true, maxWidth: 620, layout: layout, stage: stage),
+                padding: EdgeInsets.only(top: pad.top),
+                child: _VoicePanel(call: call, chatOpen: chat, onChat: toggleChat, bottom: pad.bottom, compact: true, maxWidth: 620, layout: layout, stage: stage),
               ),
             ),
           ),
@@ -164,13 +158,13 @@ class _TelegramCallState extends State<TelegramCall> {
         Container(
           key: const ValueKey('tg-chat-panel'),
           width: side,
-          padding: EdgeInsets.only(top: media.padding.top),
+          padding: EdgeInsets.only(top: pad.top),
           decoration: BoxDecoration(
             color: t.color('glacier-bg'),
             // Toward the call, whichever side that is: the left, or the right where the app is drawn right to left.
             border: BorderDirectional(start: BorderSide(color: t.color('app-rule'))),
           ),
-          child: _ChatPanel(call: call, onClose: toggleChat, bottom: media.padding.bottom),
+          child: _ChatPanel(call: call, onClose: toggleChat, bottom: pad.bottom),
         ),
       ]),
       if (chat)
@@ -199,10 +193,10 @@ class _TelegramCallState extends State<TelegramCall> {
 
 /// The voice chat itself: header, the people, the buttons. Holds the header's menu.
 class _VoicePanel extends StatefulWidget {
-  const _VoicePanel({required this.call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, required this.layout, this.stage});
-  final SpaceCall call;
+  const _VoicePanel({required SpaceCall call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, required this.layout, this.stage}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
-  /// How the people are laid out: the list ([_People]), or one of lib/ui/call_layouts.dart's.
+  /// How the people are laid out: the list ([_People]), or one of lib/ui/calls/call_layouts.dart's.
   final CallLayout layout;
 
   /// What is shown large, to place among the people (TelegramCall.stage); null where it is over the page or nothing is.
@@ -240,7 +234,7 @@ class _VoicePanelState extends State<_VoicePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final call = widget.call;
+    final call = widget.spaceCall;
     final t = context.tokens;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     Widget narrow(Widget child) => widget.maxWidth == null ? child : Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: widget.maxWidth!), child: child));
@@ -284,10 +278,10 @@ class _VoicePanelState extends State<_VoicePanel> {
 }
 
 /// The space's name and how many are in voice ("Just you" alone); Minimise on the left; on the right the call's view
-/// button (Matt, 2026-12-04: "Add a view button") and the menu.
+/// button and the menu.
 class _Header extends StatelessWidget {
-  const _Header({required this.call, required this.open, required this.onMenu});
-  final SpaceCall call;
+  const _Header({required SpaceCall call, required this.open, required this.onMenu}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
   /// The one of its two menus that is open, and what a press on either's button does.
   final _HeaderMenu? open;
@@ -296,6 +290,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final n = call.count;
     final name = call.channel.name.isEmpty ? 'Space' : call.channel.name;
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -304,7 +299,7 @@ class _Header extends StatelessWidget {
     final edge = (MacChrome.enabled && !call.chatBelow ? MacChrome.lightsRoom - t.space(3) : 0) + t.space(3);
     final before = edge + 38, after = 38 + t.space(2) + 38 + t.space(3);
     // On the Mac this page covers the window, so its header is the top bar: dragged to move the window, and clear of
-    // the three buttons at its left (lib/ui/window_chrome.dart).
+    // the three buttons at its left (lib/ui/shell/window_chrome.dart).
     return WindowDragArea(
       child: SizedBox(
         height: 58,
@@ -326,11 +321,11 @@ class _Header extends StatelessWidget {
           Positioned.fill(
             child: Row(children: [
               SizedBox(width: edge),
-              // A back arrow, as every page's way back is (Matt, 2026-11-17: "make the down chevron a back arrow as well"): it still
+              // A back arrow, as every page's way back is: it still
               // puts the call away to its banner. In a pane the call is the space's own page, with nothing to put it away to.
               if (call.onMinimize != null || !call.chatBelow) _IconButton(icon: Lucide.arrowLeft, label: 'Back', onPressed: call.onMinimize),
               const Spacer(),
-              // How the people are laid out: the views to choose between (lib/ui/call_layouts.dart's CallViewMenu).
+              // How the people are laid out: the views to choose between (lib/ui/calls/call_layouts.dart's CallViewMenu).
               UsageName('Call layout', child: _IconButton(key: const ValueKey('call-view'), icon: CallViewMenu.icon, label: 'Call layout'.t, onPressed: () => onMenu(_HeaderMenu.view), on: open == _HeaderMenu.view)),
               SizedBox(width: t.space(2)),
               _IconButton(icon: Lucide.ellipsisVertical, label: _menuLabel, onPressed: () => onMenu(_HeaderMenu.more), on: open == _HeaderMenu.more),
@@ -381,7 +376,7 @@ class _IconButton extends StatelessWidget {
         builder: (context, state) => Container(
           width: 38,
           height: 38,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(on || state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2')),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(on || state.pressed ? 'app-paper-3' : 'app-paper-2')),
           alignment: Alignment.center,
           child: AppIcon(icon, size: 20, wash: false, color: t.color('app-ink')),
         ),
@@ -392,13 +387,14 @@ class _IconButton extends StatelessWidget {
 
 /// The header's menu: invite, devices, the space's settings, leave.
 class _Menu extends StatelessWidget {
-  const _Menu({required this.call, required this.close});
-  final SpaceCall call;
+  const _Menu({required SpaceCall call, required this.close}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final VoidCallback close;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     void Function()? run(void Function(BuildContext)? action) => action == null
         ? null
         : () {
@@ -460,11 +456,11 @@ class _MenuRow extends StatelessWidget {
 
 /// Video tiles two across, "Invite to space", then everyone in a list.
 class _People extends StatelessWidget {
-  const _People({required this.call, this.compact = false, this.maxWidth});
+  const _People({required SpaceCall call, this.compact = false, this.maxWidth}) : spaceCall = call;
 
   /// How wide the panel is before the people go beside the videos rather than under them, and their column's width.
   static const sideFrom = 760.0, sideWidth = 300.0;
-  final SpaceCall call;
+  final SpaceCall spaceCall;
   final bool compact;
 
   /// The list of people no wider than this, centred (a computer's wide panel). The videos are not held to it.
@@ -473,6 +469,7 @@ class _People extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final videos = call.withVideo;
     final alone = call.others.isEmpty;
     // A face of 38 whose ripples reach 1.85 times its radius (about 35 px) needs rows of about 70 for its rings to
@@ -555,12 +552,12 @@ class _People extends StatelessWidget {
         children: [
           // What the call is still waiting for, above its people: "Connecting… Starting the microphone" with an arc
           // turning, from the press on Join until someone can be heard, then "Connected" for a moment
-          // (lib/ui/connecting_banner.dart). Nothing, and no room kept, once it is through.
+          // (lib/ui/network/connecting_banner.dart). Nothing, and no room kept, once it is through.
           Padding(
             padding: EdgeInsets.symmetric(horizontal: roomy ? math.max(0.0, (box.maxWidth - maxWidth!) / 2) : 0),
             child: ConnectingBanner(wide: true, padding: EdgeInsets.only(bottom: t.space(2))),
           ),
-          // A Bluetooth headset in call mode, with a press to talk through this computer's microphone (lib/ui/headset_line.dart).
+          // A Bluetooth headset in call mode, with a press to talk through this computer's microphone (lib/ui/calls/headset_line.dart).
           Padding(
             padding: EdgeInsets.symmetric(horizontal: roomy ? math.max(0.0, (box.maxWidth - maxWidth!) / 2) : 0),
             child: HeadsetLine(padding: EdgeInsets.only(bottom: t.space(2))),
@@ -592,6 +589,7 @@ class _People extends StatelessWidget {
   /// the list leaves above the buttons, so that nothing is cut and nothing scrolls. In turn: the large face with both
   /// lines; a smaller face; the line alone without the face; without the line under it; nothing.
   List<Widget> _waitingFit(Tokens t, double room) {
+    final call = spaceCall;
     final title = onceThrough(call, Text('Waiting for others to join', key: const ValueKey('tg-waiting'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))));
     final sub = onceThrough(call, Text('Invite people, and they\'ll show up here as they join.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));
     // The lines' heights as drawn (a line is about 1.5 times its size), with a little to spare.
@@ -614,17 +612,17 @@ class _People extends StatelessWidget {
 
 
 /// Everyone in the call as the list, on a page of its own: what a press on a layout's count of those who don't fit
-/// opens (lib/ui/call_layouts.dart). It follows the call as people come and go.
+/// opens (lib/ui/calls/call_layouts.dart). It follows the call as people come and go.
 class _Everyone extends StatelessWidget {
-  const _Everyone({required this.call});
+  const _Everyone({required SpaceCall call}) : spaceCall = call;
 
   /// The call as it stood when the page was opened: drawn where there is no call to ask (a test's).
-  final SpaceCall call;
+  final SpaceCall spaceCall;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: call.changes,
-        builder: (context, _) => GhostPage(title: 'People', body: _People(call: SpaceCall.live() ?? call, maxWidth: 620)),
+        listenable: spaceCall.changes,
+        builder: (context, _) => GhostPage(title: 'People', body: _People(call: SpaceCall.live() ?? spaceCall, maxWidth: 620)),
       );
 }
 
@@ -644,7 +642,7 @@ class _InviteRow extends StatelessWidget {
         semanticLabel: _inviteWords,
         builder: (context, state) => Container(
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+            color: state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.vertical(top: Radius.circular(t.radius('xl') - 1)),
           ),
           padding: const EdgeInsetsDirectional.fromSTEB(_rowLeft, 12, 14, 12),
@@ -668,22 +666,22 @@ const double _rowLeft = 18;
 const double _faceGap = 18;
 const double _textStart = _rowLeft + _faceSize + _faceGap;
 
-/// What someone is doing now, in the list's words and colour: green talking, red muted, quiet ink listening.
-({String words, Color color, LucideIcon icon}) _status(Tokens t, SpaceCall call, SpacePerson p, Map<String, double> now) {
+/// What someone is doing now, in the list's words and colour: green [talking], red muted, quiet ink listening.
+({String words, Color color, LucideIcon icon}) _status(Tokens t, SpaceCall call, SpacePerson p, bool talking) {
   // The music played to the call: what plays, or that it is paused.
   if (p.music) return (words: p.doing!, color: p.doing == 'paused' ? t.color('app-ink-3') : _green(t), icon: LucideMore.music);
   // Which mute it is (GMFB-49): a moderator's for everyone, this device's own of them, or theirs of themselves.
   if (p.muted && (p.mutedForAll || p.mutedForMe)) return (words: SpaceWords.mutedWords(p), color: _red(t), icon: SpaceWords.mutedIcon(p));
   if (p.muted) return (words: p.me && call.micLocked && !call.micLockedByRole ? 'muted by a moderator' : 'muted', color: _red(t), icon: LucideMore.micOff);
-  if (call.isTalking(p, now)) return (words: 'talking', color: _green(t), icon: Lucide.mic);
+  if (talking) return (words: 'talking', color: _green(t), icon: Lucide.mic);
   return (words: 'listening', color: t.color('app-ink-3'), icon: Lucide.mic);
 }
 
 /// One person in the list: the face with its talking rings, the name, and what they are doing now ([_status]).
 /// Pressing or holding the row opens what can be done with them.
 class _PersonRow extends StatelessWidget {
-  const _PersonRow({required this.call, required this.person, this.pad = 16, this.last = false});
-  final SpaceCall call;
+  const _PersonRow({required SpaceCall call, required this.person, this.pad = 16, this.last = false}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final double pad;
   final bool last;
@@ -691,20 +689,22 @@ class _PersonRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final p = person;
     final ink = callNameInk(t, call, p) ?? t.color('app-ink');
     return GlacierPressable(
       onPressed: call.onPerson == null ? null : () => call.onPerson!(context, p),
       onLongPress: call.onPerson == null ? null : () => call.onPerson!(context, p),
       semanticLabel: p.shown,
-      builder: (context, state) => ValueListenableBuilder<Map<String, double>>(
-        valueListenable: call.levels,
-        builder: (context, now, _) {
-          final s = _status(t, call, p, now);
-          final level = p.muted ? 0.0 : (now[p.id] ?? 0);
+      builder: (context, state) => VoiceLevelBuilder(
+        levels: call.levels,
+        id: p.id,
+        builder: (context, loud) {
+          final level = p.muted ? 0.0 : loud;
+          final s = _status(t, call, p, level > SpaceCall.talking);
           return Container(
             decoration: BoxDecoration(
-              color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              color: state.pressed ? t.color('app-paper-3') : null,
               borderRadius: last ? BorderRadius.vertical(bottom: Radius.circular(t.radius('xl') - 1)) : null,
             ),
             padding: EdgeInsetsDirectional.fromSTEB(_rowLeft, pad, 14, pad),
@@ -715,7 +715,7 @@ class _PersonRow extends StatelessWidget {
                 child: ExcludeSemantics(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    // Their role's colour, and the owner's crown, instead of a tag (Matt, 2026-11-17).
+                    // Their role's colour, and the owner's crown, instead of a tag.
                     Flexible(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink))),
                     // A guest as the app's call list shows one: the word, quiet, after the name.
                     if (p.guest) ...[SizedBox(width: t.space(2)), Text('guest', maxLines: 1, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))],
@@ -754,23 +754,24 @@ class _MicMark extends StatelessWidget {
 /// Everyone with video on: on a computer 4:3 tiles as large as fit ([roomy]); on a phone two across (one alone, or the
 /// last of an odd number, across the whole width), each the shape of its own picture once that is known.
 class _VideoGrid extends StatelessWidget {
-  const _VideoGrid({required this.call, required this.people, required this.room, this.roomy = false, this.most = double.infinity});
+  const _VideoGrid({required SpaceCall call, required this.people, required this.room, this.roomy = false, this.most = double.infinity}) : spaceCall = call;
 
   /// On a phone, the tallest a tile shaped as its picture may be (GMFB-71): an upright phone's picture across the
   /// whole width would be taller than the screen, so it is drawn narrower, whole, in the middle.
   final double most;
-  final SpaceCall call;
+  final SpaceCall spaceCall;
   final List<SpacePerson> people;
 
   /// The height the list leaves for the grid; its rows shrink to fit it, to no less than 84 each.
   final double room;
 
-  /// On a computer (GMFB-58): tiles shaped 4:3 (Matt, 2026-11-23) and as large as [room] and the width allow, as many across as makes
+  /// On a computer (GMFB-58): tiles shaped 4:3 and as large as [room] and the width allow, as many across as makes
   /// them largest, no row under 240 high (the list scrolls instead); the grid in the middle.
   final bool roomy;
 
   @override
   Widget build(BuildContext context) {
+    final call = spaceCall;
     return LayoutBuilder(builder: (context, box) {
       final gap = context.tokens.space(2);
       if (roomy) {
@@ -822,8 +823,8 @@ class _VideoGrid extends StatelessWidget {
 /// Someone whose camera is on, as a rounded tile: their picture (the face until it comes), edged green while they
 /// talk.
 class _VideoTile extends StatelessWidget {
-  const _VideoTile({required this.call, required this.person, this.whole = false});
-  final SpaceCall call;
+  const _VideoTile({required SpaceCall call, required this.person, this.whole = false}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
 
   /// The tile is the picture's own shape: drawn whole (GMFB-71).
@@ -832,6 +833,7 @@ class _VideoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final p = person;
     // Over one's own camera's picture: the other camera (GMFB-70), or the choice of cameras (GMFB-68).
     final tools = p.me && p.video && !p.screen
@@ -842,23 +844,25 @@ class _VideoTile extends StatelessWidget {
       child: GlacierPressable(
       onPressed: call.onPerson == null ? null : () => call.onPerson!(context, p),
       semanticLabel: '${p.shown}, video',
-      builder: (context, state) => ValueListenableBuilder<Map<String, double>>(
-        valueListenable: call.levels,
-        builder: (context, now, _) {
-          final talking = call.isTalking(p, now);
-          final s = _status(t, call, p, now);
+      builder: (context, state) => VoiceLevelBuilder(
+        levels: call.levels,
+        id: p.id,
+        builder: (context, level) {
+          final talking = !p.muted && level > SpaceCall.talking;
+          final s = _status(t, call, p, talking);
           // Rings round the whole tile, where there is a picture in it and so no face to ring.
           return VoiceRipples(
-            level: p.video && p.stream != null ? now[p.id] ?? 0 : 0,
+            level: p.video && p.stream != null ? level : 0,
             muted: p.muted,
             color: _green(t),
             reach: 14,
             corner: t.radius('xl'),
-            builder: (context, _) => Container(
+            isolate: true,
+            child: Container(
             decoration: BoxDecoration(
               color: t.color('app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('xl')),
-              border: Border.all(color: talking ? _green(t) : t.color(state.hovered || state.focused ? 'app-ink-3' : 'app-rule'), width: talking ? 2.5 : 1),
+              border: Border.all(color: talking ? _green(t) : t.color(state.focused ? 'app-ink-3' : 'app-rule'), width: talking ? 2.5 : 1),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(t.radius('xl') - (talking ? 2.5 : 1)),
@@ -912,16 +916,17 @@ class _VideoTile extends StatelessWidget {
 
 /// The foot: Video and Deafen, the big microphone, Chat and Leave.
 class _Controls extends StatelessWidget {
-  const _Controls({required this.call, required this.chatOpen, required this.onChat, required this.bottom});
-  final SpaceCall call;
+  const _Controls({required SpaceCall call, required this.chatOpen, required this.onChat, required this.bottom}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final bool chatOpen;
   final VoidCallback onChat;
   final double bottom;
 
   @override
   Widget build(BuildContext context) {
+    final call = spaceCall;
     Widget side(Widget child) => Expanded(child: Center(child: child));
-    final leave = _RoundButton(icon: Lucide.x, label: SpaceWords.leave, danger: true, onPressed: call.onLeave);
+    final leave = Leaving(id: Places.leave, child: _RoundButton(icon: Lucide.x, label: SpaceWords.leave, danger: true, place: Places.leave, onPressed: call.onLeave));
     // Under the call with the chat below it (SpaceSplit) the buttons are a group in the middle, each in a slot of the
     // same width, so the gaps between them are even.
     if (call.chatBelow) {
@@ -934,15 +939,14 @@ class _Controls extends StatelessWidget {
           slot('video', _RoundButton(icon: SpaceWords.videoIcon(call), label: SpaceWords.video(call), on: call.video, device: 'videoinput', onPressed: call.videoLocked ? null : call.onVideo)),
           slot('deafen', _RoundButton(icon: SpaceWords.deafenIcon(call), label: SpaceWords.deafen(call), on: call.deafened, device: 'audiooutput', onPressed: call.onDeafen)),
           slot('mic', _MicButton(call: call)),
-          // Share screen beside Leave, where this device can share one (Matt, 2026-11-25: "replace the who hide chat
-          // button with a share screen button"); it was Chat, which put the chat under the call away.
+          // Share screen beside Leave, where this device can share one; it was Chat, which put the chat under the
+          // call away.
           if (call.onScreen != null) slot('screen', _RoundButton(icon: LucideMore.screenShare, label: call.screen ? 'Stop sharing' : 'Share screen', on: call.screen, onPressed: () => call.onScreen!(context))),
           slot('leave', leave),
         ]))),
       );
     }
-    // No rule above the controls: it stopped short of the page's edges (Matt, 2026-11-17: "the border at the bottom for the
-    // controls should span the full width of the page or remove the border completely").
+    // No rule above the controls: it stopped short of the page's edges.
     return Container(
       padding: EdgeInsetsDirectional.fromSTEB(8, 8, 8, bottom + 14),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -967,8 +971,11 @@ const double _slot = 112;
 /// One of the four round buttons round the microphone: a flat circle, its words under it. On, it is filled with the
 /// ink; Leave is the app's red.
 class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.label, required this.onPressed, this.on = false, this.danger = false, this.device});
+  const _RoundButton({required this.icon, required this.label, required this.onPressed, this.on = false, this.danger = false, this.device, this.place});
   final String? device;
+
+  /// What its circle is known by ([Places]), where the call closes into it.
+  final Object? place;
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;
@@ -984,8 +991,15 @@ class _RoundButton extends StatelessWidget {
         onLongPress: device == null ? null : () => showDeviceChoices(context, device!),
         semanticLabel: label,
         builder: (context, state) {
-          final ground = danger ? _red(t) : (on ? t.color('app-accent') : t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'));
+          final ground = danger ? _red(t) : (on ? t.color('app-accent') : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'));
           final mark = danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'));
+          final face = Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
+            alignment: Alignment.center,
+            child: IconChange(icon, size: 22, wash: false, color: mark),
+          );
           return Padding(
             // Level with the middle of the microphone button.
             padding: const EdgeInsets.only(top: (_MicButton.box - 50) / 2),
@@ -993,13 +1007,7 @@ class _RoundButton extends StatelessWidget {
               AnimatedScale(
                 scale: state.pressed ? 0.94 : 1,
                 duration: const Duration(milliseconds: 100),
-                child: Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
-                  alignment: Alignment.center,
-                  child: AppIcon(icon, size: 22, wash: false, color: mark).controlMotion(context, ControlEffect.callTools, value: on, active: !danger),
-                ),
+                child: place == null ? face : Leaving(id: place!, child: face),
               ),
               const SizedBox(height: 6),
               ExcludeSemantics(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2')))),
@@ -1015,11 +1023,10 @@ class _RoundButton extends StatelessWidget {
 /// talk (RippleAvatar's rings, driven by levels['me']); quiet paper while muted; a lock when a moderator has muted
 /// you; and what it means under it.
 class _MicButton extends StatelessWidget {
-  const _MicButton({required this.call});
-  final SpaceCall call;
+  const _MicButton({required SpaceCall call}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
-  /// Only a little bigger than the buttons beside it (50) (Matt, 2026-11-16: "make the mic on button only slightly
-  /// bigger than the other icons").
+  /// Only a little bigger than the buttons beside it (50).
   static const size = 60.0;
 
   /// The ripples are drawn round a hidden face of this size, so that the rings, which run from its edge out to 1.85
@@ -1032,6 +1039,7 @@ class _MicButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final locked = call.micLocked;
     final held = call.whispers?.blocked ?? false;
     final live = !held && !call.muted && !call.deafened && !locked;
@@ -1054,9 +1062,10 @@ class _MicButton extends StatelessWidget {
             child: Stack(alignment: Alignment.center, children: [
               // The app's ripples, the face under them hidden by the button.
               ExcludeSemantics(
-                child: ValueListenableBuilder<Map<String, double>>(
-                  valueListenable: call.levels,
-                  builder: (context, now, _) => RippleAvatar(key: const ValueKey('tg-mic-ripples'), name: ' ', level: live ? (now['me'] ?? 0) : 0, muted: !live, size: ringFace, color: green),
+                child: VoiceLevelBuilder(
+                  levels: call.levels,
+                  id: 'me',
+                  builder: (context, level) => RippleAvatar(key: const ValueKey('tg-mic-ripples'), name: ' ', level: live ? level : 0, muted: !live, size: ringFace, color: green, isolate: true),
                 ),
               ),
               AnimatedScale(
@@ -1069,11 +1078,11 @@ class _MicButton extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: live ? green.withValues(alpha: state.buttonOpacity())
-                        : t.color(locked || state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                        : t.color(locked || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                     border: live ? null : Border.all(color: locked ? t.color('app-ink-4') : t.color('app-rule'), width: locked ? 1.5 : 1),
                   ),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')).controlMotion(context, ControlEffect.microphone, value: (live, deaf, locked)),
+                  child: IconChange(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')),
                 ),
               ),
             ]),
@@ -1089,14 +1098,15 @@ class _MicButton extends StatelessWidget {
 /// The space's chat as a sheet of its own (a phone) or a panel docked beside the voice chat (a computer), in the
 /// app's own paper and ink as its bubbles and composer are.
 class _ChatPanel extends StatelessWidget {
-  const _ChatPanel({required this.call, required this.onClose, required this.bottom});
-  final SpaceCall call;
+  const _ChatPanel({required SpaceCall call, required this.onClose, required this.bottom}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final VoidCallback onClose;
   final double bottom;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final name = call.channel.name.isEmpty ? 'Space' : call.channel.name;
     return ColoredBox(
       color: t.color('glacier-bg'),

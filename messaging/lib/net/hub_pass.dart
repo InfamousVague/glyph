@@ -3,17 +3,17 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2Parameters, SHA256Digest;
 
-import '../aside.dart';
-import 'crypto.dart';
+import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_crypto/crypto.dart';
 
-/// A relay's pass phrase as the app shows it knows it (relay/lib/hub.dart: passKeyOf, passProof): a relay hosted from
+/// A relay's pass phrase as the app shows it knows it (services/relay/lib/hub.dart: passKeyOf, passProof): a relay hosted from
 /// someone's app may ask everyone who uses it for one (lib/relay_host). The phrase never leaves the device: what is
 /// said is a proof for the one connection and the one install signing in, which is no use anywhere else. Seen on a
 /// local network, a phrase can be tried against it as fast as [rounds] allows: so a long phrase is what stands in the
 /// way, and the screens say so.
 abstract final class HubPass {
   /// What the phrase is made into, as the relay makes it: PBKDF2-HMAC-SHA256 over [words], a space and the relay's own
-  /// salt (said in its hello: `"salt"`), [rounds] rounds, 32 bytes (test/relay_host_test.dart holds the two to one
+  /// salt (said in its hello: `"salt"`), [rounds] rounds, 32 bytes (test/relay_host/relay_host_test.dart holds the two to one
   /// value). Each relay salts with its own, so guesses made into keys for one are no use against another.
   static const words = 'ghost-hub pass v2';
   static const rounds = 20000;

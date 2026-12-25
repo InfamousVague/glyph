@@ -1,10 +1,12 @@
+import 'dart:typed_data';
+
 /// Where a device of its own keeps what it keeps (lib/standalone/standalone.dart, [StandaloneCalls]): the JSON
 /// for choices, friends and conversations, the key that is who this device is, and the
 /// secrets kept by name beside it (the account's words, forward secrecy's prekeys, circles' keys).
 ///
 /// On a computer and an iPhone it is a folder and the Keychain (store_files.dart, exactly as before there was this).
 /// A browser has neither: there it is the page's own IndexedDB, every record sealed with a key the page can use and
-/// not read out (lib/web/store.dart; Matt: "the full web client").
+/// not read out (lib/web/store.dart).
 abstract class StandaloneStore {
   /// Made ready, before anything is read.
   Future<void> open();
@@ -56,6 +58,26 @@ class StoreLost implements Exception {
   final String name;
   @override
   String toString() => 'what is kept as $name can\'t be opened';
+}
+
+/// A store that is a folder, a computer's or an iPhone's: it can keep small files beside the record, and takes the
+/// record as bytes from a worker. What moves with nearly every message and is only the app's own bookkeeping
+/// (bookkeeping.dart) is kept beside the record, which is left as it is; everything of the person's stays in the one
+/// record. A browser has the record alone, and no workers.
+abstract interface class FolderStore implements StandaloneStore {
+  /// [writeState] for a record already in UTF-8.
+  Future<void> writeStateBytes(Uint8List record);
+
+  /// What is kept beside the record as [name], or null where nothing is, or nothing that can be read: the record
+  /// stands without it.
+  Future<String?> readBeside(String name);
+
+  /// Keeps [text] there, whole or not at all, and on the disk as [writeState] keeps the record; in the same turn as
+  /// that, never two at once.
+  Future<void> writeBeside(String name, String text);
+
+  /// Everything beside the record deleted, once a record that has all of it is in place.
+  Future<void> removeBeside();
 }
 
 /// Only for importing a short-lived split layout. All new saves use the

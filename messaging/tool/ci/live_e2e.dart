@@ -18,19 +18,19 @@
 //    allowance counted by address, Monad's own server, Tor's network.
 //
 // In --out: summary.md (plain words, for the run's page), result.json ({state, says, …}, for tool/ci/ci-status.sh),
-// e2e.jsonl (both goes as one machine log, for tool/test_status.dart --from), first.jsonl and again.jsonl as they came.
+// e2e.jsonl (both goes as one machine log, for tool/ci/test_status.dart --from), first.jsonl and again.jsonl as they came.
 // It exits 0 whatever the tests came to; 1 only where it could not say.
 //
-// test/live_e2e_ci_test.dart checks the judging, the merging and the words.
+// test/tool/live_e2e_ci_test.dart checks the judging, the merging and the words.
 // ignore_for_file: avoid_print
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// What the live suite is (tool/test_status.dart's e2ePaths).
+/// What the live suite is (tool/ci/test_status.dart's e2ePaths).
 const suitePaths = ['test/live', 'test/live_relays_test.dart'];
-const mediaPath = 'test/relay_media_browser_test.dart';
+const mediaPath = 'test/net/relay_media_browser_test.dart';
 const pairedSuites = {
   'test/live/relay_journey_live_test.dart': 'request, accept,',
   'test/live/files_fleet_live_test.dart': 'file appears in Files,',
@@ -75,7 +75,7 @@ class Went {
   String get key => '$file\n$name';
 }
 
-/// What a `flutter test --machine` log says, in the order the tests ran (the protocol tool/test_status.dart reads, with
+/// What a `flutter test --machine` log says, in the order the tests ran (the protocol tool/ci/test_status.dart reads, with
 /// each error kept whole and each test's line). A test that never finished failed.
 List<Went> readLog(Iterable<String> lines, {required String root}) {
   final at = root.endsWith('/') ? root : '$root/';
@@ -171,7 +171,7 @@ List<Verdict> verdicts(List<Went> first, List<Went> again, {Iterable<String> exp
   return out;
 }
 
-/// [all] written as a `flutter test --machine` log, for tool/test_status.dart --from: one go, of [ms].
+/// [all] written as a `flutter test --machine` log, for tool/ci/test_status.dart --from: one go, of [ms].
 String machineLog(List<Verdict> all, {required int ms, bool browser = false}) {
   final out = StringBuffer();
   void say(Map<String, Object?> e) => out.writeln(jsonEncode(e));
@@ -298,7 +298,7 @@ Future<({int status, String body, DateTime? date, int ms})> _ask(Uri url, {Objec
 }
 
 /// What is wrong with Monad's testnet server asked at [url], or null: its newest block, which a relay's /chain passes on
-/// too (its chain's number it doesn't: relay/lib/chain_pass.dart's methods).
+/// too (its chain's number it doesn't: services/relay/lib/chain_pass.dart's methods).
 Future<String?> _monad(Uri url) async {
   try {
     final r = await _ask(url, post: {'jsonrpc': '2.0', 'id': 1, 'method': 'eth_blockNumber', 'params': <Object>[]});

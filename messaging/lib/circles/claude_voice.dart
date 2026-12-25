@@ -1,5 +1,4 @@
-/// Claude as a member of its own (Matt, 2026-12-01, of Claude in circles: "the claude plugin is not talking as it's own
-/// user it's talking as me").
+/// Claude as a member of its own.
 ///
 /// Until this, the device answering for a circle wrote Claude's answers into the chat itself, as its own install, marked
 /// with a note that each member's app drew as Claude's: on the answering device they were its owner's own messages
@@ -18,8 +17,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
-import '../net/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';

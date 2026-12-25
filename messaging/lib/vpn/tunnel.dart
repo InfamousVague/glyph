@@ -1,5 +1,4 @@
-/// The device's own WireGuard tunnel, as the app's Dart sees it (Matt, 2026-12-08: a VPN in the app, its exits the
-/// official relays for now). Each platform brings it up in its own way: Android's `VpnService` with WireGuard's
+/// The device's own WireGuard tunnel, as the app's Dart sees it. Each platform brings it up in its own way: Android's `VpnService` with WireGuard's
 /// GoBackend, the Mac's and iPhone's Packet Tunnel extension with WireGuardKit. They all speak one channel:
 ///
 /// - MethodChannel `ghost/vpn`: `prepare` → bool (the system's "allow a VPN" asked, where it needs asking), `up`
@@ -7,8 +6,7 @@
 ///   → `{rx, tx}` bytes.
 /// - EventChannel `ghost/vpn/state`: each state as it changes.
 ///
-/// **Uplink's own connections alone** (Matt, 2026-12-08: "is it possible to have the VPN only tunnel traffic in the
-/// app so that we don't use up bandwith super fast?" "Yes, app-only"): wherever the build carries the Rust core
+/// **Uplink's own connections alone**: wherever the build carries the Rust core
 /// (Android, the Mac, Windows, Linux), the tunnel is the core's ([CoreVpnTunnel], core_tunnel.dart): WireGuard with no
 /// tunnel of the system's, a SOCKS5 proxy on loopback that lib/net/tunnel/tunnel.dart sends every connection of the
 /// app's through. Nothing else on the device goes through it, and no system prompt is asked. The channel above is

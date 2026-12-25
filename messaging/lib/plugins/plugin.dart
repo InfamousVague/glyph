@@ -32,8 +32,7 @@ abstract final class SmsFacts {
   static MessageFacts conversation(Conversation c) => MessageFacts(
         thread: c.id,
         senders: [for (final p in c.people) p.address],
-        // What they last sent, where your own words are newer: a pitch answered "STOP" is still a pitch (Matt,
-        // 2026-11-14: "Health insurance sales people are not getting caught by the sales filter").
+        // What they last sent, where your own words are newer: a pitch answered "STOP" is still a pitch.
         text: c.heard ?? c.snippet,
         contact: c.people.any(_known),
         group: c.group,
@@ -57,7 +56,7 @@ abstract final class SmsFacts {
       senders: m.outgoing || m.address.isEmpty ? [for (final p in people) p.address] : [m.address],
       text: m.body,
       contact: sender.any(_known),
-      group: people.length > 1,
+      group: people.length > 1 || gmGroupOf(people) != null,
       date: m.date,
       outgoing: m.outgoing,
       id: m.key,

@@ -5,14 +5,11 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'channels.dart';
 import 'voice.dart';
 
-/// An open space: a call you walk around in (Matt, 2026-11-23: "a new kind of space called a "open space" which has a
-/// top down view and lets you move around in the space so we can hear people louder or quieter depending on where in
-/// the space we are, allow creating groups in the space that display as a targeted circle that expands as more people
-/// enter it so you could have different spaces for games like valorant group casual chat group movie watching").
+/// An open space: a call you walk around in.
 ///
 /// It is an ordinary call ([VoiceSession]) with three things on top, all held here and none of them the relay's:
 /// - **Places.** Everyone stands somewhere on one floor ([OpenWorld]) and says where as they move (`os`: x, y, which way
@@ -28,10 +25,9 @@ import 'voice.dart';
 ///   said again on coming in, so they are there for whoever comes back to an empty room.
 ///
 /// **The figure.** Today each person is drawn as their profile picture with the call's ripple round it
-/// (lib/ui/open_space_view.dart). What is said about a place already carries which way they face and whether they are
+/// (lib/ui/spaces/open_space_view.dart). What is said about a place already carries which way they face and whether they are
 /// walking, and the view draws people through one builder ([OpenFigure] is what it is handed), so a character in the
-/// picture's place (Matt: "plan for a actual character to be used in the near future like a ghost we can customize with
-/// cosmetics") is a new builder and, for its cosmetics, one more field (`f`) beside these: nothing here changes.
+/// picture's place is a new builder and, for its cosmetics, one more field (`f`) beside these: nothing here changes.
 class OpenWorld {
   OpenWorld._();
 
@@ -323,6 +319,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// Walks the way ([dx], [dy]) points (keys held: -1, 0 or 1 each way) until told otherwise; 0, 0 stops.
   void head(double dx, double dy) {
+    if (_disposed) return;
     final len = math.sqrt(dx * dx + dy * dy);
     _dx = len == 0 ? 0 : dx / len;
     _dy = len == 0 ? 0 : dy / len;
@@ -332,6 +329,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// Walks to [to] and stops there (a press on the floor).
   void walkTo(Offset2 to) {
+    if (_disposed) return;
     _dx = _dy = 0;
     _target = Offset2(OpenWorld.clampX(to.x), OpenWorld.clampY(to.y));
     _walking();
@@ -407,7 +405,11 @@ class OpenSpace extends ChangeNotifier {
       case 'os':
         final x = m['x'], y = m['y'], d = m['d'];
         if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
-        _places[from] = Place(Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())), facing: d is num && d.isFinite ? d * math.pi / 180 : 0, walking: m['w'] == 1);
+        final place = Place(Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())), facing: d is num && d.isFinite ? d * math.pi / 180 : 0, walking: m['w'] == 1);
+        // Said again while they stand still ([beatEvery]), for whoever missed it: where they stood already is no news.
+        final had = _places[from];
+        if (had != null && had.at == place.at && had.facing == place.facing && had.walking == place.walking) return;
+        _places[from] = place;
         _settle();
         notifyListeners();
       case 'osg':
@@ -472,6 +474,7 @@ class OpenSpace extends ChangeNotifier {
 
   /// Makes a group called [name] round where this device stands. Null where the name is empty or the space is full.
   SpaceGroup? addGroup(String name) {
+    if (_disposed) return null;
     final words = _clean(name);
     if (words.isEmpty || groups.length >= OpenWorld.mostGroups) return null;
     final id = NetCrypto.hex(NetCrypto.randomBytes(6));
@@ -502,6 +505,9 @@ class OpenSpace extends ChangeNotifier {
   }
 
   void _change(SpaceGroup g) {
+    // A menu or name editor may outlive its call. Never persist a change
+    // for a closed floor or notify listeners after disposal.
+    if (_disposed) return;
     _groups[g.id] = g;
     _keep();
     _settle();
@@ -560,7 +566,7 @@ class OpenSpaces extends ChangeNotifier {
 
   /// Whether [s] is an open space's call. Every surface that draws a call asks this, not whether a floor is followed
   /// yet ([of]): the floor is drawn in place of the call's people, and neither the call's page (lib/ui/space_designs) nor a list of
-  /// people is drawn in its place (Matt, 2026-11-23: "the open space is just showing up as a normal call for me").
+  /// people is drawn in its place.
   static bool isCall(VoiceSession? s) => s != null && s.channel.kind == SpaceKind.open;
 
   /// The floor of [session], where it is the one followed.

@@ -1,16 +1,13 @@
 /// The helper programs and libraries of the other networks, fetched when a network is first switched on rather than
-/// carried in every copy of the app (Matt, 2026-12-11: "I wonder if we can make it so plugins get loaded from external
-/// sources so they don't bloat the app?"; "go ahead and break out plugins and integrations as well and make them
-/// download into the app"). The nine bridge helpers were 164 MB of a 523 MB Mac app.
+/// carried in every copy of the app. The nine bridge helpers were 164 MB of a 523 MB Mac app.
 ///
 /// - **What is believed** is the file's SHA-256 and size, pinned in this build (lib/inbox/helper_pins.g.dart, written
-///   by tool/release-helpers.mjs), as the on-device model's is (lib/ai/qwen.dart). Where the file comes from is never
+///   by tool/release/release-helpers.mjs), as the on-device model's is (lib/ai/qwen.dart). Where the file comes from is never
 ///   believed: a server that answers with anything else is answered with a refusal, and nothing of it is run.
 /// - **Where it is kept** is the app's own folder on the computer (`helpers/<name>/<sha256>/`), so an update of the app
 ///   leaves it in place, and a helper that did not change between two releases is not fetched again.
-/// - **Computers and Android.** An Android phone fetches them too, into the app, with nothing installed beside it (Matt,
-///   2026-12-18: "I just want them to download inside the app not a external APK"). Its pins are those of the helpers
-///   built with the release ([androidPins], tool/release.mjs), and it runs them through the system's linker
+/// - **Computers and Android.** An Android phone fetches them too, into the app, with nothing installed beside it. Its pins are those of the helpers
+///   built with the release ([androidPins], tool/release/release.mjs), and it runs them through the system's linker
 ///   ([helperCommand], lib/inbox/helper_start.dart). An iPhone runs none, and a browser has no files: [here] is null
 ///   on both, and nothing is offered.
 /// - Release adapters must have a pin. Local development builds can use a sibling binary.
@@ -24,7 +21,8 @@ import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart' show fetchFileInto;
 import '../desktop/platform.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart' show DeskProfile;
+import '../desktop/update_native.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
 import 'helper_pins.g.dart';
@@ -45,7 +43,7 @@ class HelperPin {
   final int bytes;
 }
 
-/// The helpers built with this Android release, as tool/release.mjs names them to the build:
+/// The helpers built with this Android release, as tool/release/release.mjs names them to the build:
 /// `<name>:<file>:<version>:<sha256>:<bytes>`, one after another with commas. Anything else in it is left out.
 Map<String, HelperPin> androidPins([String words = const String.fromEnvironment('UPLINK_ANDROID_HELPERS')]) {
   final one = RegExp(r'^([a-z]+):(lib[a-z]+\.so):([0-9a-f]{12}):([0-9a-f]{64}):([1-9][0-9]*)$');
@@ -71,7 +69,7 @@ class HelperStore extends ChangeNotifier {
   static HelperStore instance = HelperStore();
 
   final Map<String, HelperPin> _pins;
-  Directory? _root;
+  final Directory? _root;
   final String? _platform;
   final String _base;
   final HelperFetch _fetch;
@@ -95,9 +93,9 @@ class HelperStore extends ChangeNotifier {
 
   /// The helpers' folder: the one given, else `helpers` in the app's own folder on this computer; on Android, in the
   /// part of the app's storage its backups leave out.
-  Directory get root => _root ??= PlatformInfo.isAndroid
+  Directory get root => _root ?? (PlatformInfo.isAndroid
       ? Directory('${Directory.systemTemp.parent.path}/no_backup/helpers')
-      : Directory('${DeskStore.defaultDir().path}${PlatformInfo.pathSeparator}helpers');
+      : DeskProfile.current.subdirNative('helpers'));
 
   /// What this build asks [name] to be on this computer, or null where it names none.
   HelperPin? pin(String name) {
@@ -135,8 +133,8 @@ class HelperStore extends ChangeNotifier {
 
   /// [name]'s file, fetched first where it is not here: its path once it is here and is the file this build pins, or
   /// null where this build names none for this computer, the fetch failed ([error] says why), or what came was not
-  /// the file. Asked before every start of a helper, as each is read whole against its pin each time (Matt, 2026-12-12:
-  /// "a helper is checked before every start"). Asked again while a fetch is under way, it waits for that one.
+  /// the file. Asked before every start of a helper, as each is read whole against its pin each time. Asked again
+  /// while a fetch is under way, it waits for that one.
   Future<String?> ensure(String name) {
     if (_cancelled.contains(name)) return Future.value();
     return _going[name] ??= Future.microtask(() => _ensure(name)).whenComplete(() {
@@ -211,12 +209,20 @@ class HelperStore extends ChangeNotifier {
     if (r.exitCode != 0) throw FileSystemException('Could not be made to run', path);
   }
 
-  /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes.
-  static Future<String> _sha256(String path) async {
-    final native = await MacPlatform.helperSha256(path);
+  /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes. By a Mac's own
+  /// code there, and on Windows and Linux by the library the app's updates are checked with; by Dart's, several times
+  /// slower, where there is neither.
+  Future<String> _sha256(String path) async {
+    final at = _here ?? '';
+    final native = await MacPlatform.helperSha256(path) ?? (at.startsWith('windows-') || at.startsWith('linux-') ? await nativeUpdateDigest(path) : null);
     if (native != null) return native;
+    assert(++hashedInDart > 0);
     return compute(_sha256Of, path);
   }
+
+  /// How many files were read through Dart's own SHA-256, for a test that counts them.
+  @visibleForTesting
+  static int hashedInDart = 0;
 
   /// Deletes the copies of [name] this build no longer asks for: an update's new helper leaves the old one behind.
   Future<void> _prune(String name, {required String keep}) async {

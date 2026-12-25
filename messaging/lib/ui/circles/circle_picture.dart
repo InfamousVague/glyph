@@ -1,11 +1,8 @@
-/// A circle's own pictures: the one in its icon's place (Matt, 2026-11-17: "use iconography and color where possible")
-/// and the banner behind the top of its sidebar (Matt, 2026-11-19: "make circles have a background image for the header
-/// like discord does").
+/// A circle's own pictures: the one in its icon's place
+/// and the banner behind the top of its sidebar.
 ///
-/// Each is chosen from the phone's or computer's pictures, positioned under a window (lib/ui/picture_crop.dart: drag,
-/// and pinch or scroll to make it larger), and kept as two things (Matt, 2026-11-27: "uploading the pictures for
-/// banners and the circle profile picture should use a cropping / zooming tool and upload at full resolution, right
-/// now they're super low resolution"):
+/// Each is chosen from the phone's or computer's pictures, positioned under a window (lib/ui/people/picture_crop.dart: drag,
+/// and pinch or scroll to make it larger), and kept as two things:
 /// - a stand-in, small enough to ride in the circle's manifest, which goes round in one packet on the hub
 ///   ([circlePictureMax], [circleBannerMax]): a JPEG, [circleFaceSide] or [circleBannerSide] pixels across at its
 ///   largest. It was a PNG, and a PNG of a photo that small is 72 pixels across;
@@ -18,8 +15,8 @@
 /// and a computer's is not: set from a Mac, the upload moved the person's own picture out of its folder into the
 /// app's cache.
 ///
-/// **A picture that can't be used says why** (Matt, 2026-11-27: "uploading the banner from my desktop to AlphaTesters
-/// circle says 'cannot use image'"): each step that can fail has its own words, with what the device or the relay
+/// **A picture that can't be used says why**: each step that can fail has its own words, with what the device or the
+/// relay
 /// said, where every one used to end in "Couldn't use that picture."
 library;
 
@@ -38,10 +35,10 @@ import '../../l10n/words.dart';
 import '../../me/picture_make.dart';
 import '../../me/pictures.dart';
 import '../../platform_info.dart';
-import '../../voice/hangout.dart' show OutgoingFile;
+import '../../files/chat_uploads.dart' show OutgoingFile;
 import '../../sms.dart';
-import '../common.dart';
-import '../picture_crop.dart';
+import '../common/common.dart';
+import '../people/picture_crop.dart';
 
 /// A circle's picture is square and its banner three wide to one high.
 const circleBannerShape = 3.0;
@@ -103,12 +100,13 @@ Future<CirclePick?> _pick(
   required int most,
   required int mostAcross,
   Future<List<String>> Function()? choose,
+  Future<List<FileSource>> Function()? pickSources,
 }) async {
   final List<String> picked;
   ChosenPicture? web;
   try {
     if (Sms.browser && choose == null) {
-      web = await _ownPicture();
+      web = await _ownPicture(pickSources: pickSources);
       if (web == null) return null;
       picked = [web.name];
     } else {
@@ -166,8 +164,11 @@ Future<CirclePick?> _pick(
 
 /// Asks for a picture for a circle's face, and which part of it (a round window): its stand-in and its full cut. For
 /// a circle being made (lib/ui/circles/new_circle.dart), which sends the cut up once it exists ([sendCirclePicture]).
-Future<CirclePick?> pickCirclePicture(BuildContext context, {Future<List<String>> Function()? choose}) =>
-    _pick(context, shape: 1, small: (bytes, crop, most) => circlePictureOf(bytes, crop: crop, most: most), most: circlePictureMax, mostAcross: circleFaceMost, choose: choose);
+Future<CirclePick?> pickCirclePicture(BuildContext context, {
+  Future<List<String>> Function()? choose,
+  Future<List<FileSource>> Function()? pickSources,
+}) => _pick(context, shape: 1, small: (bytes, crop, most) => circlePictureOf(bytes, crop: crop, most: most),
+    most: circlePictureMax, mostAcross: circleFaceMost, choose: choose, pickSources: pickSources);
 
 /// What sends a circle's own file up and what changes the circle: FilesStore's and Circles' own, unless a test says.
 typedef CircleFileUp = Future<Map<String, Object?>> Function(Circle c, File file, String name);
@@ -265,9 +266,9 @@ Future<bool> chooseCirclePicture(BuildContext context, Circle c, {Future<List<St
   return sendCirclePicture(context, c, pick, up: up, change: change);
 }
 
-/// Asks for a picture and sets it as [c]'s banner (Matt, 2026-11-19: "when uploading a banner from camera roll it's not
-/// uploading the full resolution image"): the band chosen, cut at the picture's own resolution, goes up sealed to the
-/// relay under the circle's own seed, and the circle names it beside its stand-in ([circleBannerOf]), which shows at
+/// Asks for a picture and sets it as [c]'s banner: the band chosen, cut at the picture's own resolution, goes up
+/// sealed to the relay under the circle's own seed, and the circle names it beside its stand-in ([circleBannerOf]),
+/// which shows at
 /// once and wherever the full one hasn't come yet. False where none was chosen or it couldn't be set (said, with why).
 Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<String>> Function()? choose, CircleFileUp? up, CircleChange? change}) async {
   final pick = await _pick(context, shape: circleBannerShape, small: (bytes, crop, most) => circleBannerOf(bytes, crop: crop, most: most), most: circleBannerMax, mostAcross: circleBannerMost, choose: choose);
@@ -288,22 +289,34 @@ Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<Str
   return ok;
 }
 
-// --- a person's own picture and banner (lib/ui/profile.dart), which are chosen the same way ---------------------------
+// --- a person's own picture and banner (lib/ui/people/profile.dart), which are chosen the same way ---------------------------
 
 /// A picture chosen: its name and its bytes.
 typedef ChosenPicture = ({String name, Uint8List bytes});
 
 /// The device's own picker for one picture, and what was chosen read; null where none was. A page in a browser asks
 /// the browser's picker, whose file is no path (GMFB-169).
-Future<ChosenPicture?> _ownPicture() async {
+Future<ChosenPicture?> _ownPicture({Future<List<FileSource>> Function()? pickSources}) async {
   if (Sms.browser) {
-    final file = (await BrowserFiles.pick(picture: true)).firstOrNull;
+    final file = (await (pickSources?.call() ?? BrowserFiles.pick(picture: true))).firstOrNull;
     return file == null ? null : (name: file.name, bytes: await file.read(0, file.size));
   }
   final picked = await Sms.instance.pickImages();
   if (picked.isEmpty) return null;
   final path = await Sms.instance.cacheCopy(picked.first);
-  return (name: _nameOf(picked.first), bytes: await File(path).readAsBytes());
+  try {
+    return (name: _nameOf(picked.first), bytes: await File(path).readAsBytes());
+  } finally {
+    // A content URI was copied into the app cache to read it. A desktop
+    // picker hands back the original file, which belongs to its owner.
+    if (path != picked.first) {
+      try {
+        File(path).deleteSync();
+      } on FileSystemException {
+        // The platform may have already evicted its temporary copy.
+      }
+    }
+  }
 }
 
 /// Asks for a picture and which part of it, and gives it back as a profile picture (lib/me/picture_make.dart); null
@@ -318,7 +331,7 @@ Future<ProfilePicture?> pickProfilePicture(BuildContext context, {Future<ChosenP
       return null;
     }
     if (!context.mounted) return null;
-    // Which part of it (lib/ui/picture_crop.dart); nothing is changed where the person thinks better of it.
+    // Which part of it (lib/ui/people/picture_crop.dart); nothing is changed where the person thinks better of it.
     final crop = await showPictureCrop(context, bytes);
     if (crop == null) return null;
     final made = await profilePictureOf(bytes, crop: crop);

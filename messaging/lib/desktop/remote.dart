@@ -9,7 +9,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import '../files/file_kinds.dart' show readsHeic;
 import '../files/file_platform.dart';
 import '../plugins/shown_store.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
+import '../perf/memory_policy.dart';
 import '../sms.dart';
 import 'cache.dart';
 import 'desk_voice.dart';
@@ -26,8 +27,7 @@ import 'updates.dart';
 /// over the link where it is the phone's to answer, and by the Mac itself where it is the Mac's own (its theme, its
 /// choices). What only the phone may do (delete, block, change encryption, send a picture) is refused in words.
 ///
-/// **What was read is kept** (Matt, 2026-11-14: "cache messages on the desktop app so that we don't need to fetch
-/// them all from the phone every time, just fetching updates in the background"): the conversations and each
+/// **What was read is kept**: the conversations and each
 /// conversation's messages, in memory and sealed on this computer's disk (cache.dart). The screens are answered from
 /// what is kept, at once, the phone there or not. What is new is fetched behind them: the whole of a conversation
 /// once each time the app runs (so what was deleted or changed far back is put right), and after that only its
@@ -46,6 +46,14 @@ class LinkCalls implements SmsCalls, CapableCalls {
   final DeskStore store;
 
   Map<String, String> _prefs = {};
+  void Function()? _stopHandover;
+
+  /// The paired session owns its handover timer, capability listener, and
+  /// retry action. Only the current watcher may exchange account changes.
+  void attachHandover(void Function() stop) {
+    _stopHandover?.call();
+    _stopHandover = stop;
+  }
 
   /// What the phone does for a computer beyond the first few (android DeskCalls.CAPS): asked each time it is reached,
   /// since it may have been updated since. A phone from before there were any does none of them, and the screens
@@ -116,6 +124,28 @@ class LinkCalls implements SmsCalls, CapableCalls {
   List<dynamic>? _conversations;
   final Map<int, List<dynamic>> _messages = {};
 
+  // Keep the prefetched conversations plus another screen of recently opened ones.
+  // Only release a list after this exact version has reached the sealed disk cache.
+  static const residentThreads = 2 * ahead;
+  final _saved = <int>{};
+  final _readers = <int, int>{};
+  int? _openThread;
+
+  @visibleForTesting
+  Set<int> get residentForTest => _messages.keys.toSet();
+
+  void _trimMessages() {
+    final target = MemoryPolicy.constrained.value ? ahead : residentThreads;
+    if (_messages.length <= target) return;
+    for (final id in _saved.toList()) {
+      if (_messages.length <= target) break;
+      if (id == _openThread || _reading.containsKey(id) || _readers.containsKey(id) || _hold.contains(id)) continue;
+      _saved.remove(id);
+      _messages.remove(id);
+      // Keep freshness and paging metadata. A later _recall restores the same list.
+    }
+  }
+
   // --- what is kept, and how current it is ----------------------------------------------------------------------------
 
   /// What is kept on this computer's disk, sealed with a key made from the pairing's (cache.dart).
@@ -127,7 +157,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// How many of a conversation's newest messages are asked for when the phone says it changed.
   static const window = 40;
 
-  /// How many messages a conversation asks for as it opens (lib/ui/thread.dart): what is fetched ahead for the
+  /// How many messages a conversation asks for as it opens (lib/ui/chat/thread.dart): what is fetched ahead for the
   /// conversations at the top of the list.
   static const opening = 120;
 
@@ -219,6 +249,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _reading[thread] = next;
     return next.whenComplete(() {
       if (identical(_reading[thread], next)) _reading.remove(thread);
+      _trimMessages();
     });
   }
 
@@ -257,20 +288,30 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _hold.remove(thread);
     if (had == null || !_same(had, next)) {
       _messages[thread] = next;
-      unawaited(cache.saveMessages(thread, next, want, ended: _ended.contains(thread)));
+      _saved.remove(thread);
+      unawaited(cache.saveMessages(thread, next, want, ended: _ended.contains(thread), onSaved: () {
+        if (gen != _cacheGen || !identical(_messages[thread], next)) return;
+        _saved.add(thread);
+        _trimMessages();
+      }));
       if (!quiet) Sms.instance.changes.add(thread);
     }
   }
 
   /// What is kept of a conversation on the disk, brought into memory where it is not there yet.
   Future<void> _recall(int thread) async {
-    if (_messages.containsKey(thread)) return;
+    if (_messages.containsKey(thread)) {
+      if (_saved.remove(thread)) _saved.add(thread);
+      return;
+    }
     final gen = _cacheGen;
     final kept = await cache.messages(thread);
     if (gen == _cacheGen && kept != null && !_messages.containsKey(thread)) {
       _messages[thread] = kept.items;
+      _saved.add(thread);
       _got[thread] = kept.limit;
       if (kept.ended) _ended.add(thread);
+      _trimMessages();
     }
   }
 
@@ -317,8 +358,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     }
     // Once each (a pinned one comes with the first lot and again in its place), newest first: of two copies, the one
     // with the newer message. A phone's later lot used to carry a conversation as Android has it (its last SMS,
-    // however old) over the first lot's copy with the newer RCS message (Matt, 2026-11-26: "they don't always show the
-    // last message"); a phone that has not been updated still does.
+    // however old) over the first lot's copy with the newer RCS message; a phone that has not been updated still does.
     final byId = <Object?, dynamic>{};
     for (final c in all) {
       final had = byId[(c as Map)['id']];
@@ -344,7 +384,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   final Map<int, int> _soundedUpTo = {};
   final int _since = DateTime.now().millisecondsSinceEpoch;
 
-  /// The message sound (lib/sounds.dart), for a conversation the phone says changed and now has an unread message
+  /// The message sound (lib/app/sounds.dart), for a conversation the phone says changed and now has an unread message
   /// newer than any heard: a text came in. Not for one muted, nor for what was there before the app opened.
   void _heard(int thread, Map c) {
     final date = (c['date'] as num?)?.toInt() ?? 0;
@@ -389,6 +429,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Forgets a conversation's messages, in memory and on the disk. Its line in the list is the caller's to take out.
   void _dropThread(int thread) {
     _messages.remove(thread);
+    _saved.remove(thread);
+    _readAt.remove(thread);
     _got.remove(thread);
     _whole.remove(thread);
     _ended.remove(thread);
@@ -448,6 +490,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _cacheGen++;
     _conversations = null;
     _messages.clear();
+    _saved.clear();
     _changed.clear();
     _readAt.clear();
     _whole.clear();
@@ -477,6 +520,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Reads this computer's choices and starts listening to the link: the phone's "changed", and each time the
   /// phone is reached again. Called once, before anything is drawn.
   Future<void> init() async {
+    MemoryPolicy.constrained.addListener(_trimMessages);
     _prefs = await store.prefs();
     // On a computer Enter sends, as every desktop messenger has it; the choice can still be changed.
     _prefs.putIfAbsent('enter_sends', () => 'on');
@@ -498,6 +542,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   void dispose() {
+    MemoryPolicy.constrained.removeListener(_trimMessages);
+    _stopHandover?.call();
+    _stopHandover = null;
     _events?.cancel();
     _connected?.cancel();
     _listSaving?.cancel();
@@ -522,6 +569,20 @@ class LinkCalls implements SmsCalls, CapableCalls {
     // Read here: the Mac's own notification of the conversation goes (lib/desktop/notices.dart), whoever is told.
     if (method == 'markRead' && a['thread'] is num) DeskNotices.instance?.read((a['thread'] as num).toInt());
     final gm = GmWeb.instance;
+    if (method == 'sendGmGroup') {
+      if ((a['attachments'] as List?)?.isNotEmpty ?? false) throw const PhoneError('Send group attachments from your phone.');
+      final selected = a['conv'] as String;
+      if (selected.startsWith('desktop:')) return gm.sendGroup((a['thread'] as num).toInt(), selected, a['body'] as String);
+      // Never enqueue a live notification reply for delivery after the phone reconnects.
+      return _went(await link.request(method, {...a, 'key': _name()}) as Map);
+    }
+    if (method == 'send' && a['thread'] is num) {
+      final source = (a['thread'] as num).toInt();
+      final people = _cached(source)?['people'] as List? ?? const [];
+      if (gm.conversations[gm.convOf(source)]?['group'] == true || people.any((p) => (p as Map)['gmGroup'] != null)) {
+        throw const PhoneError(gmGroupUnavailable);
+      }
+    }
     // Not paired, or another session (the phone's) has Google Messages for now: the phone's list has it all.
     if (!gm.paired || gm.inactive) return _phoneCall(method, a);
     final thread = (a['thread'] as num?)?.toInt();
@@ -639,19 +700,29 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'messages':
         final thread = (a['thread'] as num).toInt();
         final limit = (a['limit'] as num?)?.toInt() ?? 300;
-        await _recall(thread);
-        final had = _messages[thread];
-        if (a['localOnly'] == true) return had?.take(limit).toList() ?? const [];
-        if (had == null || (limit > (_got[thread] ?? 0) && !_ended.contains(thread)) || _hold.contains(thread)) {
-          // Nothing kept, more asked for than is kept (reading back), or something was done to it from here: the
-          // phone is waited for. Away, what is kept stands.
-          await _read(thread, limit: limit, quiet: true);
-        } else if (!_current(thread) && link.online) {
-          // Kept: shown at once. What is new is read behind it, and the screens are told if it differs.
-          unawaited(_read(thread));
+        _readers[thread] = (_readers[thread] ?? 0) + 1;
+        try {
+          await _recall(thread);
+          final had = _messages[thread];
+          if (a['localOnly'] == true) return had?.take(limit).toList() ?? const [];
+          if (had == null || (limit > (_got[thread] ?? 0) && !_ended.contains(thread)) || _hold.contains(thread)) {
+            // Nothing kept, more asked for than is kept (reading back), or something was done to it from here: the
+            // phone is waited for. Away, what is kept stands.
+            await _read(thread, limit: limit, quiet: true);
+          } else if (!_current(thread) && link.online) {
+            // Kept: shown at once. What is new is read behind it, and the screens are told if it differs.
+            unawaited(_read(thread));
+          }
+          // Newest first: what waits for the phone is the newest of all.
+          return [for (final w in _waiting.reversed) if (w.thread == thread) w.message, ...?_messages[thread]];
+        } finally {
+          if (_readers[thread] == 1) {
+            _readers.remove(thread);
+          } else {
+            _readers[thread] = _readers[thread]! - 1;
+          }
+          _trimMessages();
         }
-        // Newest first: what waits for the phone is the newest of all.
-        return [for (final w in _waiting.reversed) if (w.thread == thread) w.message, ...?_messages[thread]];
       case 'people':
         await _recallList();
         final people = _cached((a['thread'] as num).toInt())?['people'];
@@ -664,12 +735,11 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'send':
         return ((a['attachments'] as List?)?.isNotEmpty ?? false) ? _sendPictures(a) : _send(a);
 
-      // --- what the message field has (Matt, 2026-11-14: "Add an emoji picker, file upload, voice memo and sticker
-      // selector to the desktop app as well"): the Mac chooses, records and holds; the phone sends. What is sent is
+      // --- what the message field has: the Mac chooses, records and holds; the phone sends. What is sent is
       // handed over in pieces first ([_handOver]).
       case 'pickImages':
         return MacPlatform.pickPictures();
-      // A Telegram chat's + and a file it was sent (lib/ui/inbox_ui.dart): chosen and opened on the computer itself,
+      // A Telegram chat's + and a file it was sent (lib/ui/inbox/inbox_ui.dart): chosen and opened on the computer itself,
       // which runs its own Telegram.
       // Any file, not only pictures: the Mac's Open panel for every kind (lib/files/file_platform.dart), which a Files
       // space chooses with too.
@@ -752,7 +822,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
         final c = _cachedRow(thread);
         // Read here at once, whatever the phone can be told just now: the row was left unread while the phone was
         // away, so a conversation read on the computer stood at the top of its list, unread, until it was opened
-        // again with the phone back (Matt, 2026-12-02: "read messages that were sent days ago remain on the top").
+        // again with the phone back.
         final was = c != null && c['unread'] == true;
         if (was) {
           c['unread'] = false;
@@ -783,11 +853,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
       case 'photo':
         // A picture chosen on this Mac for a message not yet sent (its path, where the phone's is an address of
-        // Android's): drawn from where it is.
+        // Android's): drawn from where it is. With `head`, no more than that many of its first bytes (Sms.partToDraw).
         if ('${a['uri']}'.startsWith('/')) {
           try {
             final file = File('${a['uri']}');
-            return await file.length() > mostBytes ? null : await file.readAsBytes();
+            if (await file.length() > mostBytes) return null;
+            final head = (a['head'] as num?)?.toInt();
+            return head == null ? await file.readAsBytes() : Uint8List.fromList(await file.openRead(0, head).expand((b) => b).toList());
           } catch (_) {
             return null;
           }
@@ -800,10 +872,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
       case 'part':
         return _part((a['id'] as num).toInt());
-      // A video (lib/ui/video.dart): its bytes are the phone's, brought over as a picture's are; the Mac makes the
+      // A video (lib/ui/calls/video.dart): its bytes are the phone's, brought over as a picture's are; the Mac makes the
       // picture of where it starts (macos/Runner/DeskVideo.swift), and the app's own player plays it from a file
-      // (lib/ui/video_screen.dart; Matt, 2026-11-18: "add support for playing mkv video files and mp4's within the app
-      // in a player themed by glacier UI").
+      // (lib/ui/calls/video_screen.dart).
       case 'videoPreview':
         final id = (a['part'] as num).toInt();
         final bytes = await _video(id);
@@ -844,8 +915,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
 
       // --- the Mac's own -----------------------------------------------------------------------------------------------
       case 'openLink':
-        // A link pressed in a message opens in this computer's own browser (Matt, 2026-11-14: "I can't click to
-        // open links in the desktop app"): only a web address, handed over alone (MacPlatform.openLink).
+        // A link pressed in a message opens in this computer's own browser: only a web address, handed over alone
+        // (MacPlatform.openLink).
         return MacPlatform.openLink('${a['url'] ?? ''}');
       case 'prefs':
         return Map<String, String>.of(_prefs);
@@ -857,8 +928,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'status':
         return {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true};
       // The app's own updates (updates.dart), told to the phone's screens in the phone's words, so the banner and
-      // the Settings a phone has are the ones a computer has (Matt, 2026-11-14: "bring the same update banner we
-      // have on mobile to the desktop app").
+      // the Settings a phone has are the ones a computer has.
       case 'update':
         return updateState();
       case 'updateCheck':
@@ -939,7 +1009,11 @@ class LinkCalls implements SmsCalls, CapableCalls {
         // Settings › Me's number, verified through the phone (Me.followPhone); a code takes the phone a while.
         if (!_caps.contains('me')) throw const PhoneError('Update Uplink on your phone to verify your number from here.');
         return link.request('me', a, const Duration(seconds: 45));
-      case 'setOpenThread' || 'openRequest' || 'systemPalette' || 'e2eMine' || 'setAutoUpdate':
+      case 'setOpenThread':
+        _openThread = (a['thread'] as num?)?.toInt();
+        _trimMessages();
+        return null;
+      case 'openRequest' || 'systemPalette' || 'e2eMine' || 'setAutoUpdate':
         return null;
       default:
         throw const PhoneError('That is done on the phone.');
@@ -1048,8 +1122,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
     }
   }
 
-  /// A picture's or video's bytes from the phone, a piece at a time, each a frame's worth at most (Matt, 2026-11-20: "some photos and videos are not
-  /// coming through"): two at once at most ([_partsAtOnce]), the rest waiting their turn, since every piece asked of a
+  /// A picture's or video's bytes from the phone, a piece at a time, each a frame's worth at most: two at once at
+  /// most ([_partsAtOnce]), the rest waiting their turn, since every piece asked of a
   /// phone that answers on two threads waited behind all the others and a conversation of pictures ran past the 20
   /// seconds a request is given; and a piece the link drops or is slow with is asked again twice before the picture is
   /// given up.
@@ -1121,6 +1195,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// An address in the form two writings of it share: a number's last ten digits (all of them, from seven to ten),
   /// anything else trimmed and in lower case.
   static String _digits(String address) {
+    if (isGmPlaceholder(address)) return address.trim();
     final d = address.replaceAll(RegExp(r'[^0-9]'), '');
     return d.length >= 7 ? (d.length > 10 ? d.substring(d.length - 10) : d) : address.trim().toLowerCase();
   }
@@ -1129,7 +1204,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
   int _threadOf(List<String> addresses) {
     final want = addresses.map(_digits).toSet();
     for (final c in _conversations ?? const []) {
-      final people = {for (final p in ((c as Map)['people'] as List? ?? const [])) _digits('${(p as Map)['address']}')};
+      final contacts = (c as Map)['people'] as List? ?? const [];
+      if (contacts.any((p) => (p as Map)['gmGroup'] != null)) continue;
+      final people = {for (final p in contacts) _digits('${(p as Map)['address']}')};
       if (people.length == want.length && people.containsAll(want)) return (c['id'] as num).toInt();
     }
     return -1;
@@ -1188,6 +1265,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _allChanged++;
     _listCurrent = false;
     _hold.addAll(_messages.keys);
+    _hold.addAll(_readAt.keys);
     Sms.instance.changes.add(-1);
   }
 
@@ -1232,7 +1310,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     final body = '${a['body'] ?? ''}';
     final key = _name();
     try {
-      final r = (await link.request('send', {'key': key, 'addresses': addresses, 'body': body})) as Map;
+      final r = (await link.request('send', {'key': key, 'addresses': addresses, 'body': body, 'thread': ?a['thread']})) as Map;
       return (r['thread'] as num).toInt();
     } on LinkDown {
       // The phone could not be reached (or went before it answered): the text waits here, under the same name, so
@@ -1253,7 +1331,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       for (final w in List.of(_waiting)) {
         if (w.failed) continue;
         try {
-          await link.request('send', {'key': w.key, 'addresses': w.addresses, 'body': w.body});
+          await link.request('send', {'key': w.key, 'addresses': w.addresses, 'body': w.body, 'thread': w.thread});
           _waiting.remove(w);
           // The phone has it and this list no longer does: the conversation's next reading waits for the phone, as
           // after anything else sent ([_went]). Answered from what is kept, which has not got the text yet, the

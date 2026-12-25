@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// One person's signed word that a friend's account is who they say (GMFB-33: "friends can mark you as verified, shown
 /// as 'verified by 3 friends'"), or that they no longer say so ([on] false: taken back). The newest of one person's
@@ -13,7 +13,7 @@ import '../net/crypto.dart';
 /// and the time in milliseconds, each on a line of its own. The account's key is in it, so a vouch for one key says
 /// nothing of another key that later takes the same username.
 ///
-/// A vouch is good for a year ([lasts]) from the time it was signed (Matt, 2026-11-23: "vouches expire after a year").
+/// A vouch is good for a year ([lasts]) from the time it was signed.
 /// The time is in what is signed and the year is fixed here, so nobody can make one last longer; Vouch for again
 /// renews it. An expired one is counted by nobody, carried to nobody, and dropped from what is kept. A taken-back word
 /// is kept as long as the vouch it took back could have lasted, and dropped after.
@@ -88,7 +88,7 @@ class Vouch {
 }
 
 /// The vouches this account gave, those it was given, and those its friends carry with their profiles
-/// (lib/friends/buddies.dart sends and hears them; docs/friends.md says how they travel).
+/// (lib/friends/buddies.dart sends and hears them; docs/app/friends.md says how they travel).
 ///
 /// - **Given** ([given]): this account's newest word about each friend, so a profile can say "You vouch for them" and
 ///   a vouch taken back is always newer than the one it takes back.
@@ -126,6 +126,9 @@ class Vouches extends ChangeNotifier {
   final Map<String, Map<String, Vouch>> carried = {};
   bool hidden = false;
   String? _for;
+
+  /// Whether what is kept was read ([load]).
+  bool get loaded => _for != null;
 
   /// This account's own key (base64), to check its own words as a friend's profile carries them back.
   String? _myKey;

@@ -10,19 +10,17 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/channels.dart' show Voice;
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
-import '../drawer_head.dart';
-import '../shell.dart';
+import '../shell/drawer_head.dart';
+import '../shell/shell.dart';
 import '../../l10n/words.dart';
 import 'blend_invite.dart';
 import 'circle_invite.dart' show showCircleInvite;
@@ -152,7 +150,7 @@ BlendTag? shownTag(String seed, BlendTag? said) {
 
 /// Inviting from inside a blend (its header, its call, its members): people come in with a circle, so the choices are
 /// to add people to the circle this device is in it from, and, for whoever manages the host circle's spaces, to invite
-/// another circle (Matt, 2026-11-29). The space's own link, which Invite people gives out elsewhere, opens nothing
+/// another circle. The space's own link, which Invite people gives out elsewhere, opens nothing
 /// here: everything in a blend is sealed under the blend's key, which the link doesn't hold.
 void showBlendAdd(BuildContext context, VoiceChannel channel, {Circles? circles}) {
   final cs = circles ?? Circles.instance;
@@ -251,7 +249,7 @@ class BlendCircleHeading extends StatelessWidget {
 
 /// Who shares a blend, in a strip under its chat's header that is always there: the blend's mark and each circle's tag.
 /// The header's own line gives way to the space's description or who is in voice, and people need to see that other
-/// circles read here (Matt, 2026-11-29: "find ways to make it more intuitive to use"). A press opens the blend's drawer
+/// circles read here. A press opens the blend's drawer
 /// ([showBlendDrawer]).
 ///
 /// A space opened to blend with no other circle in it yet shows nothing to most, and to whoever may invite one, that and
@@ -325,7 +323,7 @@ class BlendStrip extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1) + 2, t.space(3), t.space(1) + 2),
             decoration: BoxDecoration(
-              color: state.pressed || state.hovered ? t.color('app-paper-2') : null,
+              color: state.pressed ? t.color('app-paper-2') : null,
               border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'))),
             ),
             child: Row(children: [
@@ -364,7 +362,7 @@ class BlendMoreCircles extends StatelessWidget {
         builder: (context, state) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
+            color: state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
             borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -586,7 +584,7 @@ class BlendWritingAs extends StatelessWidget {
                 SizedBox(width: t.space(1) + 2),
                 CircleTagChip(tag: tag, small: true),
                 SizedBox(width: t.space(1)),
-                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
+                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.pressed ? 'app-ink' : 'app-ink-3')),
               ]),
             ),
           ),
@@ -624,7 +622,7 @@ class BlendOutFoot extends StatelessWidget {
           semanticLabel: 'Remove it from the list'.t,
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-            decoration: BoxDecoration(color: state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
+            decoration: BoxDecoration(color: state.pressed ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
             child: Tr('Remove it from the list', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
           ),
         ),

@@ -1,4 +1,4 @@
-/// What the app in a web page asks of the browser it is in (lib/web/main.dart; Matt: "the full web client"):
+/// What the app in a web page asks of the browser it is in (lib/web/main.dart):
 /// somewhere to keep things, being the only tab of itself, a link opened beside it, and starting again. The browser's
 /// own answers are in browser_web.dart, the one file here that speaks to JavaScript; anywhere else there is no
 /// browser to ask (browser_none.dart), and a test stands [MemoryBrowser] in.
@@ -47,7 +47,7 @@ String browserNameOf(String userAgent) {
 const pageNotes = {'signed-out', 'removed', 'lost'};
 
 /// What this app keeps in the browser under, and the name its tabs share a lock and speak by: Uplink's own. Another app
-/// built on this one and served from the same address names its own (apps/admin: `uplink-admin`), so the two never
+/// built on this one and served from the same address names its own (UplinkMessenger/admin: `uplink-admin`), so the two never
 /// open one store or take one tab's place.
 String browserKeptName = 'ghost-messaging';
 
@@ -98,7 +98,8 @@ abstract class Browser {
   bool openTab(String url);
 
   /// [then] each time the page is looked at again (its tab brought back to the front, the window shown again).
-  void onVisible(void Function() then);
+  /// The returned function removes this tab's listener.
+  void Function() onVisible(void Function() then);
 }
 
 /// Being the one tab of the app. Held until the page goes.
@@ -115,9 +116,9 @@ class BrowserStoreLost implements Exception {
 
 /// Named records that outlast the page, every one sealed: opened only with a key the browser holds for this page.
 abstract class BrowserStore {
-  /// A record kept plain by a build from before every record was sealed (lib/web/store.dart moves it); null where
-  /// there is none, or it is sealed.
-  Future<String?> readPlain(String name);
+  /// What is kept as [name], in one read, and whether it was kept plain, as a build from before every record was sealed
+  /// did (lib/web/store.dart seals it then). Null where nothing is kept; throws as [readSealed] does.
+  Future<({String text, bool plain})?> read(String name);
 
   Future<void> delete(String name);
 
@@ -230,7 +231,10 @@ class MemoryBrowser implements Browser {
   final List<void Function()> _visible = [];
 
   @override
-  void onVisible(void Function() then) => _visible.add(then);
+  void Function() onVisible(void Function() then) {
+    _visible.add(then);
+    return () => _visible.remove(then);
+  }
 
   /// The page is looked at again, as a tab brought back to the front is.
   void becomeVisible() {
@@ -274,15 +278,24 @@ class MemoryBrowserStore implements BrowserStore {
   /// Set to have every read, or every write, fail as a browser's store can (busy, or full).
   bool failReads = false, failWrites = false;
 
+  /// The records read, by name, in order: in a browser each is a request of its own to the store.
+  final List<String> reads = [];
+
   @override
   void Function(String name)? onLost;
 
   static String _seal(String value) => 'sealed:${String.fromCharCodes(value.codeUnits.reversed)}';
 
   @override
-  Future<String?> readPlain(String name) async {
+  Future<({String text, bool plain})?> read(String name) async {
+    final asWritten = plain[name];
+    if (asWritten == null) {
+      final text = await readSealed(name);
+      return text == null ? null : (text: text, plain: false);
+    }
+    reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
-    return plain[name];
+    return (text: asWritten, plain: true);
   }
 
   @override
@@ -294,6 +307,7 @@ class MemoryBrowserStore implements BrowserStore {
 
   @override
   Future<String?> readSealed(String name) async {
+    reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
     final kept = sealed[name];
     if (kept == null) return null;

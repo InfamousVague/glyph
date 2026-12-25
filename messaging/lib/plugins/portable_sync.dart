@@ -1,3 +1,5 @@
+// Carries drafts, reminders, filters and plugin choices between the devices of one account, for those who turn it on.
+// lib/plugins/plugin_sync.dart is the simpler list beside it: which plugins are on. Sign-ins are never carried.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -15,10 +17,11 @@ import '../inbox/telegram.dart';
 import '../inbox/whatsapp.dart';
 import '../inbox/workspaces.dart';
 import '../me/me.dart';
-import '../kept_lists.dart';
+import '../chat/kept_lists.dart';
 import 'plugin_sync.dart';
-import '../net/crypto.dart';
-import '../snooze.dart';
+import 'package:uplink_crypto/crypto.dart';
+import '../chat/snooze.dart';
+import 'kinds.dart' show textKinds;
 import 'pack/pack_plugin.dart';
 import 'plugin.dart';
 import 'registry.dart';
@@ -28,6 +31,10 @@ typedef Fields = Map<String, Object?>;
 /// Independent logical clocks, so a change to one workspace cannot replace a
 /// second workspace. An absent item is unknown. Only a null value is a delete.
 class PortableDocument {
+  /// What the names begin with of the lines that are not this file's: what the account's devices keep the same
+  /// (lib/account/shared_choices.dart), in the same records.
+  static const own = 'own:';
+
   final items = <String, Fields>{};
   final observed = <String, Object?>{};
   bool pending = false;
@@ -44,8 +51,9 @@ class PortableDocument {
     accepted = j['accepted'] as String?;
   }
 
-  String local() => jsonEncode({
-    ...wire(),
+  String local({bool withOwn = true}) => jsonEncode({
+    'v': 1,
+    'items': withOwn ? items : {for (final e in items.entries) if (!e.key.startsWith(own)) e.key: e.value},
     'observed': observed,
     'pending': pending,
     'accepted': accepted,
@@ -196,7 +204,10 @@ class PortableSync extends ChangeNotifier {
   }
 
   static final instance = PortableSync._();
-  static const filters = {
+  /// The kinds of text that can be shown or hidden (lib/plugins/kinds.dart), all of them: only Spam's, the codes' and
+  /// the rest's were here, so Political shown on the phone stayed hidden on another device.
+  static final filters = {
+    for (final kind in textKinds) 'filter_${kind.id}',
     'filter_spam',
     'filter_codes',
     'filter_other',
@@ -350,7 +361,7 @@ class PortableSync extends ChangeNotifier {
   }
 
   void _save(PortableTopic t) =>
-      _app!.keep('${_key(t)}_state', _docs[t]!.local());
+      _app!.keep('${_key(t)}_state', _docs[t]!.local(withOwn: false));
 
   static String? _identity(InboxNetwork n) => switch (n) {
     AccountHelper h => h.myServiceId,
@@ -811,6 +822,9 @@ class PortableSync extends ChangeNotifier {
                 'Relay lost a previously committed document',
               );
             }
+            // The other lines in the record are the record's: written back as they are in it now, and not kept here,
+            // where a copy would outlive the account being signed out of.
+            d.items.removeWhere((name, _) => name.startsWith(PortableDocument.own));
             final next = d.merge(remote.value);
             if (t == _draftSlot) {
               _expire(d, DateTime.now());

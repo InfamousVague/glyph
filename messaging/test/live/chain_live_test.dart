@@ -19,13 +19,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/me/chain_stardust.dart';
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/me/name_chain.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/net/relay_web.dart';
@@ -44,7 +44,7 @@ import 'package:pointycastle/export.dart' show ECCurve_secp256r1;
 
 import 'live_kit.dart';
 
-// --- what the deployment record says (contracts/stardust/deployments/monad-testnet.json) ------------------------------
+// --- what the deployment record says (test/fixtures/contracts/monad-testnet.json) ----------------------------------------
 
 Map<String, Object?> get _d => Testnet.deployments;
 Map<String, Object?> _at(Map<String, Object?> m, String path) {
@@ -386,7 +386,7 @@ void main() {
       final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600;
       const n = 3;
 
-      // A Spend as the relay asks it (relay/lib/stardust_v2.dart's `typed`), read and checked as the app reads it.
+      // A Spend as the relay asks it (services/relay/lib/stardust_v2.dart's `typed`), read and checked as the app reads it.
       final spendJson = {
         'domain': {'name': 'Stardust', 'version': '2', 'chainId': Testnet.chainId, 'verifyingContract': v2Token.toLowerCase()},
         'primaryType': 'Spend',

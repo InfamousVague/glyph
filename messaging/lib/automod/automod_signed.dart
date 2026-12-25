@@ -1,5 +1,5 @@
-// The automod's two signed pieces in a space (the SDK's automod/README.md, "On the wire"; uplink-sdk
-// js/src/automod_signed.ts, byte for byte: test/automod_test.dart holds both to vectors/automod.json). Kept beside the
+// The automod's two signed pieces in a space (the SDK's automod/README.md, "On the wire"; sdk
+// js/src/automod_signed.ts, byte for byte: test/automod/automod_test.dart holds both to vectors/automod.json). Kept beside the
 // roster as a space's description is ([SpaceAbout]), never in it: an older build rebuilds a roster's signed bytes from
 // the fields it knows, so a new field there would have it refuse every roster.
 //
@@ -9,20 +9,22 @@
 // - [AutomodApproval]: a moderator letting one held message through, signed, so anyone catching a newcomer up can pass
 //   it on (`{t: amok, a: {m, e, by, k, h, s}}`).
 //
-// Both changed before any release carried them, with the SDK (its audit of 2026-12-11, M6 and M7; Matt: "Yes, fix
-// both"): an approval names the words it lets through (`h`), and the owner's rules start an epoch no admin's can pass.
+// Both changed before any release carried them, with the SDK (its audit of 2026-12-11, M6 and M7): an approval names
+// the words it lets through (`h`), and the owner's rules start an epoch no admin's can pass.
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../voice/roles.dart';
 import 'automod.dart';
 
-bool _signedBy(String byKey, String by, List<int> bytes, String sig) {
+/// Whether [sig] is [by]'s over [bytes], by the key they go by. [remembered] (NetCrypto.verifyOnce) for what is asked
+/// again and again of the same bytes: not a space's approvals, of which 2,000 would push out all else that is.
+bool _signedBy(String byKey, String by, List<int> bytes, String sig, {bool remembered = false}) {
   try {
     final k = NetCrypto.unhex(byKey);
-    return NetCrypto.idOf(k) == by && NetCrypto.verify(k, bytes, NetCrypto.unhex(sig));
+    return NetCrypto.idOf(k) == by && (remembered ? NetCrypto.verifyOnce : NetCrypto.verify)(k, bytes, NetCrypto.unhex(sig));
   } catch (_) {
     return false;
   }
@@ -95,9 +97,10 @@ class SpaceAutomod {
     return SpaceAutomod(rules: AutomodRules.fromJson(j['r']), version: j['v'] as int, by: j['by'] as String, byKey: k, sig: s, epoch: j['e'] as int? ?? 0, epochSig: es as String?);
   }
 
-  /// Signed by the key it names, in the space whose chat room is [room], its epoch by the owner of [roster].
+  /// Signed by the key it names, in the space whose chat room is [room], its epoch by the owner of [roster]. The answer
+  /// is remembered for the owner's and admins' rules, which are asked of again at every roster taken.
   bool signedIn(String room, Roster roster) {
-    if (!roster.hasOwner || !_signedBy(byKey, by, signedBytes(room, rules, version, by, byKey, epoch, epochSig), sig)) return false;
+    if (!roster.hasOwner || !_signedBy(byKey, by, signedBytes(room, rules, version, by, byKey, epoch, epochSig), sig, remembered: roster.canManage(by))) return false;
     if (epoch == 0) return epochSig == null;
     try {
       return NetCrypto.verifyOnce(NetCrypto.unhex(roster.owner), epochMessage(roster.owner, room, epoch), NetCrypto.unhex(epochSig!));

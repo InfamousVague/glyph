@@ -1,5 +1,5 @@
 // More icons, by their Lucide names, for what Dev Keyboard draws that lucide.g.dart has not. Each is drawn with
-// Phosphor's duotone by `node tool/phosphor.mjs` (tool/phosphor-map.json).
+// Phosphor's duotone by `node tool/icons/phosphor.mjs` (tool/icons/phosphor-map.json).
 // coverage:ignore-file
 
 import 'app_icon.dart';

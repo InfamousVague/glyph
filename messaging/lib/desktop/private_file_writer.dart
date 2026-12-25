@@ -1,3 +1,5 @@
+// Writes a file only this person can read, whole or not at all, in the way each system allows.
+// Free of Flutter, since the relay host uses it too. The app's secrets go through lib/desktop/private_files.dart.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -124,6 +126,24 @@ class PrivateFileWriter {
   Future<void> ensurePrivateDir(Directory dir) async {
     final identity = accessModel == PrivateAccessModel.windowsAcl ? await _resolveWindowsIdentityAsync(dir.path) : null;
     await _ensurePrivateDirAsync(dir, windowsIdentity: identity);
+  }
+
+  /// Whether [dir] is there and not as [ensurePrivateDir] leaves it, or can't be told to be: looked at, never changed.
+  Future<bool> isDirOpen(Directory dir) async {
+    try {
+      if (await _typeAsync(dir.path) == FileSystemEntityType.directory) {
+        switch (accessModel) {
+          case PrivateAccessModel.iosSandbox:
+            return false;
+          case PrivateAccessModel.posix:
+            if (((await _statPathAsync(dir.path)).mode & _permMask) == dirMode) return false;
+          case PrivateAccessModel.windowsAcl:
+            await _verifyWindowsAclAsync(dir.path, await _resolveWindowsIdentityAsync(dir.path), isDirectory: true);
+            return false;
+        }
+      }
+    } catch (_) {}
+    return _typeSync(dir.path) != FileSystemEntityType.notFound;
   }
 
   /// Writes [contents] to [file] atomically through an exclusively created sibling temporary file whose type and
@@ -922,6 +942,9 @@ class PrivateFiles {
 
   /// Asynchronous counterpart to [closeDirSync].
   static Future<void> closeDir(Directory dir) => _writer().ensurePrivateDir(dir);
+
+  /// Whether [dir] is there and not closed to others, or can't be told to be: looked at, never changed.
+  static Future<bool> dirOpen(Directory dir) => _writer().isDirOpen(dir);
 
   /// Writes [text] to [file] atomically through an exclusively created temporary file whose type and permissions are
   /// enforced and verified before secret bytes are written, after writing, and after replacement.

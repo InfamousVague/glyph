@@ -104,7 +104,7 @@ void main() {
     await until(() => !maya.circles.allows(spaceOf(maya, 'General'), CirclePerm.write), () => 'Maya still may write in General', within: across);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 4)));
 
-  // A space's override that denies writing is held by the writer's own app (spaceMayWrite, lib/ui/space_chat_files.dart).
+  // A space's override that denies writing is held by the writer's own app (spaceMayWrite, lib/ui/spaces/space_chat_files.dart).
   // Whoever reads should hold to it too, as they do for a read-only space and for a space's own roster ("every right is
   // checked here against the roster, since the hub checks none", lib/voice/hangout.dart): otherwise a changed app, or
   // one whose copy of the circle is old, puts words in front of everyone in a space they may not write in.
@@ -336,7 +336,7 @@ void main() {
     expect(sam.holds(c), isNotNull);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 5)));
 
-  // What the circle's room keeps is handed oldest first (relay/lib/hub.dart keptFor), so someone let back after a ban
+  // What the circle's room keeps is handed oldest first (services/relay/lib/hub.dart keptFor), so someone let back after a ban
   // who opens the link reads the manifest that banned him before the one that let him back. Whoever is online answers
   // his asking with the newest (CircleRoom 'sync?'); with nobody online the room's history is all there is.
   test('let back after a ban, he opens the link while nobody is online: the room\'s history alone keeps him in', () async {

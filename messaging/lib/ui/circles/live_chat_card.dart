@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../circles/live_chat.dart';
 import '../../friends/buddies.dart';
@@ -15,15 +14,17 @@ import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
-import '../../snooze.dart';
+import '../../chat/snooze.dart';
 import '../../voice/channels.dart';
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart';
-import '../common.dart';
-import '../ripple_avatar.dart';
-import '../shell.dart';
+import '../common/common.dart';
+import '../look/ripple_avatar.dart';
+import '../motion/motion.dart';
+import '../shell/shell.dart';
 import '../space_designs/space_design.dart' show callLevels;
-import '../watched.dart';
+import '../people/standing.dart';
+import '../calls/watched.dart';
 import 'circle_screen.dart' show openCircleSpace;
 
 /// A single space at a time above Messages or the Circle list. In the
@@ -49,12 +50,23 @@ class _LiveChatsState extends State<LiveChats> {
     return 1;
   }
 
+  /// Whether nothing in [room] could make it a live chat, told without reading who may do what there: nobody in its
+  /// call, nothing written lately and no gathering asked for ([LiveChat.active], [LiveChat.featured]). Nearly every
+  /// space, each time anything is said anywhere.
+  static bool _quiet(Voice voice, HangoutRoom room, int now) {
+    final last = room.messages.lastOrNull, c = room.channel;
+    return (last == null || last.at <= now - LiveChat.recent.inMilliseconds) &&
+        (!c.hasVoice || (voice.session?.channel.room != c.room && voice.inChannel(c).isEmpty)) &&
+        room.gatheringPolls(now).isEmpty;
+  }
+
   @override
   Widget build(BuildContext context) => _Watching(
     room: widget.channel == null ? null : Voice.instance.heldHangout(widget.channel!),
     builder: (context) {
       final target = widget.channel;
       final voice = Voice.instance;
+      final now = DateTime.now().millisecondsSinceEpoch;
       final chats = <LiveChat>[];
       for (final circle in Circles.instance.all) {
         if (widget.circleSeed != null && widget.circleSeed != circle.seed) continue;
@@ -63,7 +75,8 @@ class _LiveChatsState extends State<LiveChats> {
           if (target != null && target.seed != space.seed) continue;
           final room = voice.heldHangout(circle.channelOf(space));
           if (room == null || room.channel.circle != circle.seed) continue;
-          final chat = LiveChat.read(room);
+          if (target == null && _quiet(voice, room, now)) continue;
+          final chat = LiveChat.read(room, now: now);
           if (chat == null) continue;
           if (target == null && (chat.snoozed || !chat.connected || (!chat.active && chat.featured == null))) continue;
           chats.add(chat);
@@ -389,7 +402,7 @@ class _LiveChatCardState extends State<LiveChatCard> {
                 constraints: const BoxConstraints(minHeight: 48),
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: picked || state.hovered || state.pressed ? t.tray : null),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: picked || state.pressed ? t.tray : null),
                 child: Row(
                   children: [
                     _Badge(
@@ -753,21 +766,114 @@ class GatheringBubble extends StatelessWidget {
       final chat = LiveChat.read(room);
       final g = chat?.gathering(message);
       return ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('24rem'))),
-        child: _Frame(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(message.text, style: t.liveText(16, bold: true)),
-              if (chat != null && g != null) _Headcount(chat, g) else const _Hint('Gathering unavailable'),
-            ],
-          ),
-        ),
+        constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('22rem'))),
+        child: chat != null && g != null
+            ? _Poster(chat, g, message.text)
+            : _Frame(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(message.text, style: t.liveText(16, bold: true)),
+                const _Hint('Gathering unavailable'),
+              ])),
       );
     },
   );
 }
+
+/// A gathering as a poster: how many it takes, very large, filled from its foot with the colours of those who are in.
+/// Full, there are enough.
+class _Poster extends StatelessWidget {
+  const _Poster(this.chat, this.g, this.words);
+  final LiveChat chat;
+  final GatheringState g;
+  final String words;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens, coming = g.ended ? const <String>[] : g.tally.people.first, needed = g.goal.needed;
+    final size = needed > 9 ? 190.0 : 250.0;
+    return _Frame(
+      padding: EdgeInsets.zero,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(children: [
+          PositionedDirectional(end: 6, top: -size * .16, child: ExcludeSemantics(child: LightsOf(
+            room: chat.room, ids: coming, most: 6, ground: t.surface, plain: t.mint,
+            builder: (context, lights) => TweenAnimationBuilder<double>(
+              tween: Tween(end: math.min(1, coming.length / needed)),
+              duration: Pace.time(context, 600),
+              curve: Pace.arrive,
+              builder: (_, level, child) => ShaderMask(
+                blendMode: BlendMode.srcIn,
+                shaderCallback: (r) {
+                  // The figure stands between these two in its line.
+                  final foot = r.height * .865, head = r.height * .135, faint = t.liveInk.withValues(alpha: .1);
+                  final full = [if (lights.isEmpty) faint else if (lights.length == 1) lights.first, ...lights], top = level.clamp(.0001, 1.0);
+                  return ui.Gradient.linear(Offset(0, foot), Offset(0, head), [...full, faint, faint], [
+                    for (var i = 0; i < full.length; i++) full.length == 1 ? 0 : top * i / (full.length - 1),
+                    math.min(1, top + .012), 1,
+                  ]);
+                },
+                child: child,
+              ),
+              child: Text('$needed', key: const ValueKey('gathering-figure'), textScaler: TextScaler.noScaling, style: bigText(t, size, 800, t.liveInk, height: 1)),
+            ),
+          ))),
+          Padding(
+            padding: EdgeInsetsDirectional.only(top: size * .5),
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [t.surface, t.surface.withValues(alpha: .94), t.surface.withValues(alpha: 0)], stops: const [0, .62, 1])),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 54, 18, 16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                  Text(words, maxLines: 5, overflow: TextOverflow.ellipsis, style: bigText(t, 24, 700, t.liveInk, height: 1.12)),
+                  _Hint(_standing(chat, g)),
+                  // Those who are in, and the way in or out.
+                  LayoutBuilder(builder: (context, box) {
+                    final action = _comingOrNot(chat, g);
+                    return Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 10, children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Standing(room: chat.room, ids: coming, face: 30, ring: t.surface, most: standingIn(box.maxWidth * .5, 30)),
+                      ),
+                      ?action,
+                    ]);
+                  }),
+                ]),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// How a gathering stands: "Group ready · 4/4 · 12m left".
+String _standing(LiveChat chat, GatheringState g) {
+  final minutes = ((g.goal.until - g.now) / 60000).ceil();
+  final label = g.ended
+      ? 'Ended'.t
+      : !chat.connected
+      ? 'Connecting…'.t
+      : g.ready
+      ? (g.mine ? 'Your group is ready'.t : 'Group ready'.t)
+      : 'I’m in if…'.t;
+  return '$label · ${g.count}/${g.goal.needed}${g.ended ? '' : ' · ${minutes}m left'}';
+}
+
+/// Its one button, while there is anything to say yes or no to.
+Widget? _comingOrNot(LiveChat chat, GatheringState g) => g.ended || !chat.connected || !chat.room.mayComment ? null : _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
+  final latest = chat.refresh();
+  final state = latest?.gathering(g.message);
+  if (latest == null ||
+      !latest.connected ||
+      state == null ||
+      state.ended ||
+      state.mine != g.mine ||
+      !chat.room.messages.any((m) => m.id == g.message.id)) {
+    return;
+  }
+  chat.room.vote(g.message, g.mine ? const [] : const [0]);
+});
 
 class _Headcount extends StatelessWidget {
   const _Headcount(this.chat, this.g);
@@ -777,18 +883,11 @@ class _Headcount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final minutes = ((g.goal.until - g.now) / 60000).ceil();
-    final label = g.ended
-        ? 'Ended'.t
-        : !chat.connected
-        ? 'Connecting…'.t
-        : g.ready
-        ? (g.mine ? 'Your group is ready'.t : 'Group ready'.t)
-        : 'I’m in if…'.t;
+    final action = _comingOrNot(chat, g);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Hint('$label · ${g.count}/${g.goal.needed}${g.ended ? '' : ' · ${minutes}m left'}'),
+        _Hint(_standing(chat, g)),
         SizedBox(height: t.space(1)),
         Row(
           children: [
@@ -802,22 +901,7 @@ class _Headcount extends StatelessWidget {
               ),
           ],
         ),
-        if (!g.ended && chat.connected && chat.room.mayComment) ...[
-          SizedBox(height: t.space(2)),
-          _Action(g.mine ? 'Withdraw'.t : 'Count me in'.t, () {
-            final latest = chat.refresh();
-            final state = latest?.gathering(g.message);
-            if (latest == null ||
-                !latest.connected ||
-                state == null ||
-                state.ended ||
-                state.mine != g.mine ||
-                !chat.room.messages.any((m) => m.id == g.message.id)) {
-              return;
-            }
-            chat.room.vote(g.message, g.mine ? const [] : const [0]);
-          }),
-        ],
+        if (action != null) ...[SizedBox(height: t.space(2)), action],
       ],
     );
   }
@@ -907,7 +991,7 @@ class _Action extends StatelessWidget {
               ? null
               : t.tray,
           borderRadius: BorderRadius.circular(50),
-          border: !link && (state.hovered || state.pressed) ? Border.all(color: t.tint(1)) : null,
+          border: !link && state.pressed ? Border.all(color: t.tint(1)) : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -918,7 +1002,7 @@ class _Action extends StatelessWidget {
               child: Text(
                 text,
                 textAlign: TextAlign.center,
-                style: pageText(t, link ? 12 : 13, weight: link ? 'medium' : 'semibold', height: 1.2, color: state.hovered && link ? t.liveInk : ink),
+                style: pageText(t, link ? 12 : 13, weight: link ? 'medium' : 'semibold', height: 1.2, color: ink),
               ),
             ),
           ],

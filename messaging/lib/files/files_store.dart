@@ -1,4 +1,4 @@
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import 'video_frame.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../circles/circle_keys.dart' show CircleKeys;
@@ -7,28 +7,30 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
-import 'dart:isolate';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
+import '../compute/native_compute.dart' show FileThumbnail, largeLosslessWebP, nativeThumbnail, thumbnailSourceLimit, useNativeCompute;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:crypto/crypto.dart' as crypto;
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../inbox/kept_writer.dart';
 import '../me/me.dart';
-import '../net/crypto.dart';
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
+import 'transfer_crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
-import '../voice/hangout.dart' show ChatUploads, OutgoingFile;
+import '../voice/seal_check.dart' show signSeal;
+import 'chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
-import '../net/file_seal_async.dart';
-import 'apple_sha.dart';
+import 'package:uplink_crypto/file_seal_async.dart';
+import 'file_digest.dart';
+import 'file_cache_manager.dart';
 import 'drive.dart';
 import 'file_kinds.dart';
 import 'file_sink.dart';
@@ -37,9 +39,11 @@ import 'file_stream.dart';
 import 'files_api.dart';
 import 'files_http.dart';
 import 'files_model.dart';
+import 'kept_log.dart';
 import 'received_file.dart' show markFromInternet;
 import '../analytics/analytics.dart';
 
+export 'file_digest.dart' show shaOfFile, shaOfFileAside;
 export 'file_kinds.dart';
 export 'file_stream.dart' show FileStream, StreamedMedia;
 export 'files_api.dart' show FilesError, FilesInfo, FilesPart;
@@ -47,18 +51,17 @@ export 'files_model.dart';
 export 'file_source.dart' show FileSource, BytesSource;
 export 'file_sink.dart' show HeldFiles;
 
-/// A Files space's files on this device (Matt, 2026-11-17: "add full functionality for filesharing in a space when the
-/// space is designated a Files Space"): the list each space's log makes, files going up and coming down with their
+/// A Files space's files on this device: the list each space's log makes, files going up and coming down with their
 /// progress, and what is kept between runs.
 ///
-/// - **The list** is the space's log on the relay (relay/lib/files.dart), read from where this device last got to and
+/// - **The list** is the space's log on the relay (services/relay/lib/files.dart), read from where this device last got to and
 ///   kept on disk, so the list shows at once and offline. Each entry is opened with the space's files key and read
 ///   under the space's roles ([RosterRules]): every device reads the same log under the same roster and gets the same
 ///   list. Someone without the right to rename or remove a file has their entry skipped everywhere.
 /// - **Live.** When a device adds to the log it says `{"t": "files", "seq": n}` in the space's chat room, sealed with
 ///   the space's key; everyone with the space open reads the log again. An older build ignores the word. A device that
 ///   was away catches up from its last number on opening, and an open space looks again every [poll] besides.
-/// - **Going up** ([upload]): one file at a time, sealed in chunks (lib/net/file_seal.dart) a few megabytes a request.
+/// - **Going up** ([upload]): one file at a time, sealed in chunks (packages/uplink_crypto/lib/file_seal.dart) a few megabytes a request.
 ///   The queue is kept on disk, so a file half sent when the app closes picks up where the relay says it got to.
 ///   On a phone the picked file is first copied into the app's own folder ([FilePlatform.keep]), since Android's
 ///   permission to read what was picked ends with the app. Once it is all there it is added to the log, and a line is
@@ -102,12 +105,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// browser ([sharedHubHere]); null off the hub.
   static Uri? baseOn(VoiceRoute? r) => r is HubVoiceRoute ? FilesApi.baseFor(sharedHubHere(r.hub.url)) : null;
 
-  factory FilesStore._live() => FilesStore._(
+  /// A live store bound to an explicit desktop [profile] resolved at startup.
+  factory FilesStore.forProfile(DeskProfile profile) => FilesStore._live(profile);
+
+  factory FilesStore._live([DeskProfile? profile]) => FilesStore._(
         base: () => baseOn(Voice.instance.route),
         signer: () => Voice.instance.signer,
         me: () => Voice.instance.me,
-        data: () => Directory('${_appDir().path}/space-files'),
-        cache: () => Directory('${_cacheDir().path}/space-files'),
+        data: () => Directory('${_appDir(profile).path}/space-files'),
+        cache: () => Directory('${_cacheDir(profile).path}/space-files'),
         route: () => Voice.instance.route,
         rules: (c) {
           final room = Voice.instance.hangoutFor(c);
@@ -167,7 +173,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   final String Function() _myName;
   final void Function(VoiceChannel c, String words)? _announce;
 
-  /// A page in a browser (docs/OPEN_NETWORK.md, part 6): the same lists, rules, sealing and queue, with the bytes
+  /// A page in a browser (docs/network/open-network.md, part 6): the same lists, rules, sealing and queue, with the bytes
   /// coming from the file a person picked ([uploadSources]) and going into the tab ([HeldFiles]), and nothing kept: no
   /// list, queue or file on disk (a page has none), so a space's list is read from the relay as it opens and an upload
   /// stops with the tab. A test of the browser's way sets it on a computer.
@@ -218,17 +224,21 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// [waiting] where it was sealed under a key of the circle this device doesn't hold yet and a newer key is known
   /// than it holds (named in the circle's signed manifest): the log is read no further until the key comes. An entry
   /// under a key no signed manifest names is skipped as one that doesn't open, so nobody holding the seed can stop
-  /// the log with one.
-  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed) {
+  /// the log with one. [clear] where the browser has opened it already ([_openPage]).
+  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed, [Uint8List? clear]) {
     final circle = c.circle, k = circleKeys;
+    if (clear != null) return (op: FileOp.read(clear), waiting: false);
     if (circle == null || k == null || c.blend) return (op: FileOp.open(key, sealed), waiting: false);
     final o = k.open(circle, key, 'files', sealed);
-    if (o.clear == null) return (op: null, waiting: o.unknown && k.lacking(circle));
-    try {
-      return (op: (jsonDecode(utf8.decode(o.clear!)) as Map).cast<String, Object?>(), waiting: false);
-    } catch (_) {
-      return (op: null, waiting: false);
-    }
+    return (op: FileOp.read(o.clear), waiting: o.clear == null && o.unknown && k.lacking(circle));
+  }
+
+  /// What is in each of [sealed], a page of [c]'s log, opened by the browser itself beside the page (SealAsync.openEach):
+  /// in Dart a photo's entry holds the page still for some tens of milliseconds. Only what opens under the keys held now;
+  /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
+  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) {
+    final circle = c.circle, k = circleKeys;
+    return SealAsync.openEach([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
   }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
@@ -243,8 +253,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   static String? _ownerId(VoiceChannel c) => c.owner.isEmpty ? null : NetCrypto.idOf(NetCrypto.unhex(c.owner));
 
   /// Whether a roster checked out for an owner: each is a few signatures to check, and the same rosters come round on
-  /// every reading of a log. Known by what its signature covers and the signature itself, never the signature alone
-  /// (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"): keyed by the signature's text, a member could
+  /// every reading of a log. Known by what its signature covers and the signature itself, never the signature alone:
+  /// keyed by the signature's text, a member could
   /// put a changed roster in the log under the real one's signature and have it believed from here unchecked.
   static final Map<String, bool> _believed = {};
   static const _believedMost = 4096;
@@ -288,8 +298,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// this device holds [mine].
   ///
   /// An admin's grant has no revision and can't be taken back (lib/voice/roles.dart), so an admin the owner later
-  /// demoted can still sign a roster that checks out, naming themselves admin again at any revision (Matt, 2026-11-17:
-  /// "Finish the missing pieces that went unfinished"). So the owner's word stands at any revision, and an admin's only
+  /// demoted can still sign a roster that checks out, naming themselves admin again at any revision. So the owner's
+  /// word stands at any revision, and an admin's only
   /// where they are an admin in the roster before it, one revision on: in [last] or [mine] for a roster newer than
   /// this device holds; in [mine] (still an admin today, or the very roster held) for one no newer, since this device
   /// knows better than a roster at that revision someone puts in the log.
@@ -306,15 +316,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return after(last) || after(mine);
   }
 
-  /// [r] as the relay checks it (relay/lib/files_roster.dart): the bytes its author signed, and the signature. Sent only
+  /// [r] as the relay checks it (services/relay/lib/files_roster.dart): the bytes its author signed, and the signature. Sent only
   /// with the delete of someone else's file that needs it.
   static Map<String, Object?> _proof(Roster r) => {'r': base64Encode(r.signed), 's': r.sig};
 
-  /// What an owner's or admin's device tells the relay of [r] as it opens a space (relay/lib/files.dart's `rv`): its
+  /// What an owner's or admin's device tells the relay of [r] as it opens a space (services/relay/lib/files.dart's `rv`): its
   /// revision, the hash of its signed bytes, who its admins are, and (from an admin) the owner's grant making them one;
   /// signed with the rest of the request. Null where this device doesn't sign rosters.
   ///
-  /// Not the roster itself (Matt, 2026-11-17: "Finish the missing pieces that went unfinished"): every member's id and
+  /// Not the roster itself: every member's id and
   /// role, the bans and mutes went to the relay on every open before, tied to the space and its uploaders, while it
   /// needs the whole roster only to judge a moderator's delete, which sends it then.
   Map<String, Object?>? _statement(VoiceChannel c, Roster r) {
@@ -344,20 +354,19 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return me.shownName;
   }
 
-  /// Where the app keeps what must last (the lists, the upload queue): its files folder on Android, the desktop
-  /// store's folder elsewhere.
-  static Directory _appDir() {
+  /// Where the app keeps what must last (the lists, the upload queue): its files folder on Android, the active
+  /// desktop profile's data folder elsewhere.
+  static Directory _appDir([DeskProfile? profile]) {
     if (PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files');
-    return DeskStore.defaultDir();
+    return (profile ?? DeskProfile.current).dataDir;
   }
 
-  /// Where files that came down are kept, since they can be brought down again: the app's cache folder on Android and
-  /// a Mac, a cache folder inside the desktop store's elsewhere.
-  static Directory _cacheDir() {
+  /// Where files that came down are kept, since they can be brought down again: the app's cache folder on Android,
+  /// and the active desktop profile's cache folder elsewhere (preserving `$HOME/Library/Caches/Ghost Messaging` on
+  /// macOS when no profile override is active).
+  static Directory _cacheDir([DeskProfile? profile]) {
     if (PlatformInfo.isAndroid) return Directory.systemTemp;
-    final home = PlatformInfo.environment['HOME'];
-    if (PlatformInfo.isMacOS && home != null) return Directory('$home/Library/Caches/Ghost Messaging');
-    return Directory('${DeskStore.defaultDir().path}/cache');
+    return (profile ?? DeskProfile.current).cacheDir;
   }
 
   final Map<String, FilesSpace> _spaces = {};
@@ -365,6 +374,22 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Files going up and coming down, oldest first.
   final List<Transfer> transfers = [];
   bool _started = false;
+
+  late final diskCache = FileCacheManager(
+    data: _data,
+    cache: _cache,
+    browser: browser,
+    changed: notifyListeners,
+    busy: _cacheInUse,
+  );
+
+  bool _cacheInUse(String id) {
+    if (_downloads.containsKey(id) || _streams.containsKey(id)) return true;
+    // An upload may be a re-share of a previous download. Keep its source
+    // available even if it is waiting to resume after a failed connection.
+    return transfers.any((t) => t.up && t.state != TransferState.done &&
+        (t.blob == id || t.path?.replaceAll('\\', '/').contains('/$id/') == true));
+  }
 
   /// The space [c]'s files as this device has them.
   FilesSpace of(VoiceChannel c) => _spaces.putIfAbsent(c.seed, () => FilesSpace._(c, this).._load());
@@ -419,6 +444,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// isolate has it: lib/inbox/kept_writer.dart) has landed.
   @visibleForTesting
   Future<void> clear() async {
+    final stopped = diskCache.stop();
+    if (_started && identical(this, instance)) Voice.instance.removeListener(_voiceChanged);
     final gone = _spaces.values.toList();
     for (final s in gone) {
       s._dispose();
@@ -430,7 +457,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     transfers.clear();
     _started = false;
     notifyListeners();
-    await Future.wait([for (final s in gone) s._settled]);
+    await Future.wait([stopped, for (final s in gone) s._settled]);
   }
 
   /// Everything of the Files spaces this device keeps deleted (lib/account/account.dart: signed out with everything
@@ -450,6 +477,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         if (dir.existsSync()) dir.deleteSync(recursive: true);
       } catch (_) {}
     }
+    _seen.clear();
   }
 
   // The drives of accounts this device left during this run, by seed ([leaveDrives]).
@@ -560,7 +588,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       _pump();
     }
     // The relay coming (or a computer's own hub connecting): what waited for it goes on.
+    if (!_started) return;
     if (identical(this, instance)) Voice.instance.addListener(_voiceChanged);
+    await diskCache.start();
   }
 
   /// Voice changed (the relay came, a roster moved): open spaces listen and read again, and uploads that waited for
@@ -604,13 +634,32 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   Timer? _notifySoon;
 
+  /// Told of everything the store's own listeners are but how far a transfer has got ([_moved]: up to eight times a
+  /// second for as long as one goes): for a page that draws much besides.
+  Listenable get changes => _changes;
+  final _Changes _changes = _Changes();
+
+  /// Something else changed and nobody was told: what the relay says of a space, its list begun again, or an upload's id
+  /// there ([unfinished] goes by it). The next [_moved] tells [changes] of it too.
+  bool _untold = false;
+
+  @override
+  void notifyListeners() {
+    _seen.clear();
+    _untold = false;
+    super.notifyListeners();
+    _changes.tell();
+  }
+
   void _changed() => notifyListeners();
 
   /// Told at most every 120 ms while a transfer moves.
   void _moved() {
     _notifySoon ??= Timer(const Duration(milliseconds: 120), () {
       _notifySoon = null;
-      notifyListeners();
+      if (_untold) return notifyListeners();
+      // Only how far it has got: every file is where it was ([cachedSeen]).
+      super.notifyListeners();
     });
   }
 
@@ -674,7 +723,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Looks at [c] on the relay and no more, where it is there: the relay lets a space go that nobody has opened for
-  /// ninety days (relay/lib/files.dart), and an account's drive is opened only when its owner thinks of it (GMFB-37).
+  /// ninety days (services/relay/lib/files.dart), and an account's drive is opened only when its owner thinks of it (GMFB-37).
   /// True where the relay answered for it.
   Future<bool> touch(VoiceChannel c) async {
     try {
@@ -685,6 +734,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Capture the uploader before showing a picker or copying a shared file.
+  /// A later account cannot take over a selection made by this one.
+  bool Function() uploadPermission(VoiceChannel c) {
+    final owner = _meOf(c);
+    return () => !left(c) && owner == _meOf(c) && canUpload(c);
   }
 
   /// Whether this device may add files to [c].
@@ -738,18 +794,21 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// than the log does, the roster goes in first, so every device can judge the entry by the roster it was written
   /// under (FilesList.read). With no [op], only the roster.
   ///
-  /// The revision signed is the one the log has once the roster is in (Matt, 2026-11-17: "Finish the missing pieces
-  /// that went unfinished"): where the roster couldn't go in (too big for an entry, refused), the entry says the older
+  /// The revision signed is the one the log has once the roster is in: where the roster couldn't go in (too big for
+  /// an entry, refused), the entry says the older
   /// revision the log holds, never one no reader can see.
   Future<int> _append(VoiceChannel c, FilesApi api, FilesSpace s, Map<String, Object?>? op) async {
     final signer = _signerOf(c);
     if (signer == null) throw FilesError(0, 'Not connected to the relay yet.');
     final key = FileSeal.filesKey(c.seed), room = FileSeal.filesRoom(c.seed);
     final roster = _trusted(c);
-    Future<Uint8List> sealed(Map<String, Object?> o, int rv) async {
-      final last = s._log.lastOrNull;
-      final ph = last != null && last.seq == s.seq ? last.sh ?? '' : '';
-      return _sealEntry(c, key, await FileOp.sign(o, space: room, prev: s.seq, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: signer.sign));
+    // Signed for one place and sent for that very one: the list may be read on while it is signed (Safari gives way
+    // meanwhile, as a phone's keystore does), and nobody believes an entry that is in another place than it says.
+    Future<int> add(Map<String, Object?> o, int rv) async {
+      final at = s.seq, last = s._log.lastOrNull;
+      final ph = last != null && last.seq == at ? last.sh ?? '' : '';
+      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words)));
+      return api.append(_sealEntry(c, key, signed), after: at);
     }
 
     var wrote = 0;
@@ -759,7 +818,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           final rj = roster.toJson();
           if (utf8.encode(jsonEncode(rj)).length <= _rosterMost) {
             try {
-              wrote = await api.append(await sealed(FileOp.roster(rj), roster.version), after: s.seq);
+              wrote = await add(FileOp.roster(rj), roster.version);
               await s._catchUp(wrote);
             } on FilesError catch (e) {
               // Only a log that moved on, or a relay out of reach, is tried again; a roster the relay won't take (too
@@ -774,7 +833,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
         if (op == null) return wrote;
         final rv = math.min(roster?.version ?? 0, s._list.rosterVersion);
-        return await api.append(await sealed(op, rv), after: s.seq);
+        return await add(op, rv);
       } on FilesError catch (e) {
         // The relay's list started again (swept after ninety days unused, or the box's data lost) while this device
         // kept its own: what it kept is let go, or every write would be sent after an entry the relay no longer has.
@@ -799,8 +858,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   final Map<String, int> _rosterSeen = {};
 
   /// A Files space's roster changed on this device while the app runs, where this device signs rosters (the owner's or
-  /// an admin's): the relay and the log hear of it now, not when someone next opens or writes to the space (Matt,
-  /// 2026-11-17: "Finish the missing pieces that went unfinished"). Until then a demoted or banned moderator's device
+  /// an admin's): the relay and the log hear of it now, not when someone next opens or writes to the space. Until
+  /// then a demoted or banned moderator's device
   /// could sign under the roster from before, and its deletes would be judged by that roster for good.
   void _rosterMoved() {
     final v = Voice.instance;
@@ -864,8 +923,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return _write(c, FileOp.move(f.id, d));
   }
 
-  /// Makes the folder [name] in [parent] (null for the top), empty (Matt, 2026-11-18: "allow root level folders in the
-  /// file sharing tab and nested folders"). No deeper than [SpaceFile.maxDepth], and not one there already.
+  /// Makes the folder [name] in [parent] (null for the top), empty. No deeper than [SpaceFile.maxDepth], and not one
+  /// there already.
   Future<bool> newFolder(VoiceChannel c, String name, {String? parent}) async {
     final top = SpaceFile.cleanFolder(parent);
     final d = SpaceFile.joinFolder(top, name);
@@ -924,8 +983,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// Removes [f] from the list, and its sealed blob from the relay: whoever added it and the space's owner by who they
   /// are; someone with Manage files above the uploader by showing the relay the space's roster, which it checks the
-  /// way every device does (relay/lib/files_roster.dart). Before (Matt, 2026-11-17: "Finish the missing pieces that
-  /// went unfinished"), a moderator's delete only took the file off the list, and the blob stayed until the space went
+  /// way every device does (services/relay/lib/files_roster.dart). Before, a moderator's delete only took the file off the
+  /// list, and the blob stayed until the space went
   /// unused. A relay from before rosters still keeps the blob then (it says no, and that is no matter here).
   Future<bool> delete(VoiceChannel c, SpaceFile f) async {
     if (!canChange(c, f)) return false;
@@ -944,10 +1003,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   // --- unfinished uploads ------------------------------------------------------------------------------------------
 
-  /// Uploads to [c] the relay holds part of that nothing on this device is sending or can pick up (Matt, 2026-11-21:
-  /// "I need a way to see partially uploaded files, the oddysey uploaded partially but then disconnected when I
-  /// restarted the app it stopped uploading but kept the space reserved"): another device's, one this device's queue
-  /// lost (a file sent from a space's chat is never kept on the queue), or one from before an app was reinstalled. Each
+  /// Uploads to [c] the relay holds part of that nothing on this device is sending or can pick up: another device's,
+  /// one this device's queue lost (a file sent from a space's chat is never kept on the queue), or one from before an
+  /// app was reinstalled. Each
   /// holds its room until it is removed or the relay lets it go, a day after its last piece. One this device's queue
   /// still has shows as its transfer instead, which goes on by itself or with Try again.
   List<FilesPart> unfinished(VoiceChannel c) {
@@ -1137,14 +1195,14 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           if (pct == said) return;
           said = pct;
           t.status = 'Getting it ready · $pct%';
-          notifyListeners();
+          _moved(); // Its own row draws it, and nothing else.
         });
         t.fileKey ??= NetCrypto.randomBytes(32);
         t.prefix ??= NetCrypto.randomBytes(8);
         // Its small picture, for everyone's list and grid: a picture's own (a GIF's first frame), or a video's frame from
-        // its first minute (lib/files/video_frame.dart; Matt, 2026-11-18: "videos having a frame from the first minute").
+        // its first minute (lib/files/video_frame.dart).
         final kind = FileKind.of(t.name, t.mime);
-        if (thumbnails && kind == FileKind.image && t.size <= 40 << 20) {
+        if (thumbnails && kind == FileKind.image && t.size <= thumbnailSourceLimit) {
           final made = src != null ? await thumbnailOf(await src.read(0, t.size), most: t.thumbMost) : await thumbnailOfFile(path!, kind, most: t.thumbMost);
           t.thumb = made?.png;
           t.width = made?.width ?? 0;
@@ -1169,6 +1227,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
       }
       t.blob ??= await api.newBlob(sealed);
+      _untold = true;
       await _saveQueue();
       // Picking up part way on a file this app doesn't hold its own copy of (a computer's own file, where it lies): the
       // chunks still to go are sealed under the same key and nonces as before, so they must be the same words. A file
@@ -1184,7 +1243,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           if (pct == said) return;
           said = pct;
           t.status = 'Checking it before going on · $pct%';
-          notifyListeners();
+          _moved(); // Its own row draws it, and nothing else.
         });
         t.status = null;
         return sha == t.sha;
@@ -1205,7 +1264,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       final total = FileSeal.chunks(t.size);
       // Each piece is read and sealed on its own (its own handle on the file, so one sealed ahead while another goes up
       // never shares a position), across several cores (_sealParallel).
-      Future<Uint8List> sealPiece(int first) async {
+      Future<UploadBody> sealPiece(int first) async {
         final count = math.min(piece, total - first);
         final from = first * FileSeal.chunk;
         final length = math.min(t.size - from, count * FileSeal.chunk);
@@ -1213,7 +1272,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           // A browser's: the piece read from the picked file, sealed by the browser's own AES-GCM (SealAsync).
           final plain = await src!.read(from, length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
-          return SealAsync.sealRun(SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain));
+          return UploadBody.raw(await SealAsync.sealRun(SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain)));
         }
         final raf = await file.open();
         try {
@@ -1221,21 +1280,22 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           final plain = await raf.read(length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
           final run = SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain);
-          return run.plain.length > 64 * 1024 ? await _sealParallel(run) : FileSeal.sealRun(run);
+          if (useNativeCompute && length >= 256 * 1024) return await UploadBody.prepare(run);
+          return UploadBody.raw(length > 64 * 1024 ? await sealUploadBatch(run) : sealFileRun(run));
         } finally {
           await raf.close();
         }
       }
 
-      // The next piece is sealed while this one goes up (Matt, 2026-11-18, of uploading to a circle being slow), so
+      // The next piece is sealed while this one goes up, so
       // sealing and sending overlap rather than take turns.
-      Future<Uint8List>? ahead;
+      Future<UploadBody>? ahead;
       var aheadFirst = -1;
       try {
         while (have < sealed) {
           if (t._cancel) break;
           final first = have ~/ step;
-          final Uint8List sealedRun;
+          final UploadBody sealedRun;
           if (ahead != null && aheadFirst == first) {
             sealedRun = await ahead;
           } else {
@@ -1251,9 +1311,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           // Where the relay has part of a chunk (a restart in the middle of a write), the rest of it: sealing the same
           // chunk again under the same nonce gives the same bytes, so what was there joins up with what follows.
           final skip = have - first * step;
-          final bytes = skip > 0 ? Uint8List.sublistView(sealedRun, skip) : sealedRun;
+          final pieceToSend = sealedRun.skipping(skip);
           try {
-            have = await api.put(t.blob!, have, bytes);
+            have = await api.putPrepared(t.blob!, have, pieceToSend);
           } on FilesError catch (e) {
             if (e.status == HttpStatus.conflict && e.have != null) {
               // Told to go back (the relay kept less than was sent): what is sealed again must be what was.
@@ -1337,9 +1397,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     } catch (e) {
       // Stopped, its connections closed under it ([leaveDrives]): nothing to say, and the uploads behind it go on.
       if (t._cancel) return;
-      // A browser's file that can't be read any more (moved, deleted or changed since it was picked: NotReadableError).
-      if (src == null) rethrow;
-      t._fail('The file couldn\'t be read. Add it again.');
+      if (src != null) {
+        // A browser's file that can't be read any more (moved, deleted or changed since it was picked: NotReadableError).
+        t._fail('The file couldn\'t be read. Add it again.');
+      } else {
+        // Anything else, such as an answer from the relay this app can't read: said, with Try again, or it would stand
+        // as going up for good and the message waiting on it would never be told.
+        debugPrint('An upload stopped: ${e.runtimeType}');
+        t._fail('It didn\'t go up. Try again.');
+      }
       await _settle(t);
     }
   }
@@ -1376,6 +1442,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       } else if (t.size <= 64 << 20) {
         await File(t.path!).copy(at.path);
       }
+      diskCache.added();
     } catch (_) {}
   }
 
@@ -1418,10 +1485,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   // --- a space's chat --------------------------------------------------------------------------------------------------
 
-  /// [f] up for a message in [c]'s chat (Matt, 2026-11-18: "I also want full support for uploading attachements gifs
-  /// stickers etc like we support in other chats"): sealed and kept on the relay as a Files space's file is, under the
+  /// [f] up for a message in [c]'s chat: sealed and kept on the relay as a Files space's file is, under the
   /// chat space's own seed (FileSeal.filesRoom), by the same queue ([upload]'s), and in no list. The relay asks only for the space's
-  /// token and a signature by the uploader's hub key (relay/lib/files.dart): who may send a file is whoever may write
+  /// token and a signature by the uploader's hub key (services/relay/lib/files.dart): who may send a file is whoever may write
   /// in the chat, which each device judges by the roster, as it does the message itself.
   @override
   Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved, FileSource? source}) {
@@ -1446,10 +1512,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     }
     t.thumbMost = thumbMost;
     t._chatDone = done;
-    void watch() {
+    // What was last told of it: the store tells of every other transfer's steps too.
+    (double, String?, bool)? told;
+    void watch({bool failed = false}) {
       f.progress = t.progress;
       f.waiting = t.state == TransferState.waiting ? (t.error ?? 'Waiting for the relay') : null;
       f.retryable = t.retryable;
+      final now = (f.progress, f.waiting, f.retryable);
+      if (now == told && !failed) return;
+      told = now;
       moved();
     }
 
@@ -1457,7 +1528,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     done.future.then((_) {
       f.progress = 1;
       f.waiting = null;
-    }, onError: (_) => watch()).whenComplete(() => removeListener(watch));
+    }, onError: (_) => watch(failed: true)).whenComplete(() => removeListener(watch));
     notifyListeners();
     _pump();
     return done.future;
@@ -1472,14 +1543,39 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   // --- coming down ---------------------------------------------------------------------------------------------------
 
   /// Where [f] is kept on this device once it has come down: a folder of its own, under its own name.
-  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${f.name.replaceAll(RegExp(r'[/\\:]'), '_')}';
+  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${f.name.replaceAll(_unsafe, '_')}';
+  static final _unsafe = RegExp(r'[/\\:]');
 
   /// Where [f] is written while it comes down ([_runDownload]).
   String _partPath(SpaceFile f) => '${_cache().path}/${f.id}.part';
 
+  /// Where each file a row or tile asked after was found ([cachedSeen]), by its id, with the name it was looked for
+  /// under; null where it isn't here. Kept until the store next tells of a change.
+  final Map<String, (String, String?)> _seen = {};
+
+  /// [cached] for what is drawn: a row or tile asks at each build, on the thread that draws, and the disk is slow to
+  /// ask. Looked for once, and again after the store next tells of a change (a download ended, an upload's own copy
+  /// was kept, the list was read again as it is every [poll]), but not for how far a transfer has got. Whatever opens,
+  /// saves or sends the file asks [cached].
+  String? cachedSeen(SpaceFile f) {
+    if (browser) return cached(f);
+    final seen = _seen[f.id];
+    if (seen != null && seen.$1 == f.name) return seen.$2;
+    final path = cached(f);
+    _seen[f.id] = (f.name, path);
+    return path;
+  }
+
   /// [f]'s file on this device, where it has come down already.
   String? cached(SpaceFile f) {
     if (browser) return _held[f.id];
+    final path = _look(f);
+    // What rows and tiles go by is put right by any later look.
+    if (_seen[f.id]?.$1 == f.name) _seen[f.id] = (f.name, path);
+    return path;
+  }
+
+  String? _look(SpaceFile f) {
     final p = cachedPath(f);
     if (File(p).existsSync()) return p;
     // Renamed since it came down: the one there under its old name.
@@ -1505,6 +1601,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       final dir = Directory('${_cache().path}/${f.id}');
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
+    _seen.remove(f.id);
     _deleteQuietly(_partPath(f));
     _deleteQuietly('${_cache().path}/${f.id}.stream');
     _deleteQuietly('${_cache().path}/${f.id}.chunks');
@@ -1516,8 +1613,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Files being played as they come down, by id: one [FileStream] each, however many hold it.
   final Map<String, FileStream> _streams = {};
 
-  /// [f] served to the app's player as it comes down, a few chunks at a time, rather than brought down whole first
-  /// (Matt, 2026-11-18: "would it be possible to setup streaming and buffering of the file?" ... "yes build it").
+  /// [f] served to the app's player as it comes down, a few chunks at a time, rather than brought down whole first.
   /// [FileStream.close] it when done; once all of it has come it is the ordinary download ([cached]).
   FileStream stream(VoiceChannel c, SpaceFile f) {
     // A page has no server to play from: there a video comes down whole and plays from the tab ([fetch]).
@@ -1537,9 +1633,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         if (api == null) throw FilesError(0, 'Not connected to the relay yet.');
         return api.read(f.id, start: start, end: end);
       },
+      trimPartials: diskCache.trimStreams,
       onWhole: (_) => notifyListeners(),
       onClosed: () {
-        if (identical(_streams[f.id], s)) _streams.remove(f.id);
+        if (identical(_streams[f.id], s)) {
+          _streams.remove(f.id);
+          diskCache.added();
+        }
       },
     );
     _streams[f.id] = s;
@@ -1724,12 +1824,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
     }
     final run = OpenRun(key: f.key, prefix: f.prefix, fileId: f.id, size: f.size, first: first, sealed: sealed, chunkSize: f.chunk);
-    final plain = need > 64 * 1024 ? await _openAside(run) : FileSeal.openRun(run);
+    final plain = need > 64 * 1024 ? await _openAside(run) : openFileRun(run);
     if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
     return plain;
   }
 
-  /// A browser's download (docs/OPEN_NETWORK.md, part 6): read from the relay as it streams, opened [16] chunks at a
+  /// A browser's download (docs/network/open-network.md, part 6): read from the relay as it streams, opened [16] chunks at a
   /// time by the browser's own AES-GCM, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
   /// checked against its SHA-256 as the app checks its part file. Held for the tab's life under the address [fetch]
   /// gives; nothing is kept once the tab closes. Stopped, nothing is held. A cut connection is read again from the
@@ -1743,7 +1843,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       return;
     }
     final out = HeldFiles.sink();
-    final hash = _ShaSink();
+    final hash = FileDigestSink();
     try {
       final chunks = FileSeal.chunks(f.size, chunkSize: f.chunk);
       final step = f.chunk + FileSeal.tag;
@@ -1802,6 +1902,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     if (done.isCompleted) return;
     if (path != null) {
       done.complete(path);
+      diskCache.added();
     } else {
       // Nobody may be waiting: the error is still taken, so it is not one nobody handled.
       done.future.ignore();
@@ -1817,21 +1918,47 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Videos' small pictures being made while they go up, by their upload.
-  final Map<Object, Future<({Uint8List png, int width, int height})?>> _videoThumbs = {};
+  final Map<Object, Future<FileThumbnail?>> _videoThumbs = {};
 
   /// A small PNG of the picture or video at [path] ([kind] says which), no more than 160 across and 18 KB: what the list
   /// and grid show of it. A video's is a frame from its first minute.
-  static Future<({Uint8List png, int width, int height})?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
+  static Future<FileThumbnail?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
+    if (most <= 0) return null;
     try {
-      final bytes = kind == FileKind.video ? await videoFrame(path) : await File(path).readAsBytes();
-      return bytes == null ? null : await thumbnailOf(bytes, most: most);
+      if (kind == FileKind.video) {
+        final frame = await videoFrame(path);
+        return frame == null ? null : await thumbnailOf(frame, most: most);
+      }
+      if (useNativeCompute) {
+        final result = await runAside(() => nativeThumbnail(most, path: path));
+        if (!result.useCodec) return result.image;
+      }
+      return await codecThumbnail(await File(path).readAsBytes(), most);
     } catch (_) {
       return null;
     }
   }
 
   /// A small PNG of the encoded picture [bytes], no more than 160 across and [most] bytes (18 KB).
-  static Future<({Uint8List png, int width, int height})?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
+  static Future<FileThumbnail?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
+    if (most <= 0) return null;
+    if (useNativeCompute) {
+      if (bytes.length > thumbnailSourceLimit) return null;
+      if (largeLosslessWebP(bytes)) return codecThumbnail(bytes, most);
+      try {
+        final result = await runAside(() => nativeThumbnail(most, bytes: bytes));
+        if (!result.useCodec) return result.image;
+      } catch (_) {
+        // Previews are optional. A failed worker must not abort an upload.
+        return null;
+      }
+    }
+    return codecThumbnail(bytes, most);
+  }
+
+  /// Browser, other platforms and formats handled by the device (e.g. HEIC).
+  @visibleForTesting
+  static Future<FileThumbnail?> codecThumbnail(Uint8List bytes, int most) async {
     try {
       final full = await ui.ImmutableBuffer.fromUint8List(bytes);
       final desc = await ui.ImageDescriptor.encoded(full);
@@ -1859,14 +1986,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 Future<String> _shaAside(String path, {void Function(int read)? told}) => shaOfFileAside(path, told: told);
 Future<Uint8List> _sealAside(SealRun run) => runAside(() => FileSeal.sealRun(run));
 
-/// [run] sealed on as many isolates as there are cores to spare (up to four), each a share of its chunks: AES on one
-/// core runs at about 25 MB/s, under most connections (Matt, 2026-11-18, of uploading to a circle being slow).
 /// How many lots a download reads and opens at once: as uploads seal, two in a call and four at most otherwise, and
 /// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
 @visibleForTesting
 int downloadWays() => math.max(2, math.min(Voice.instance.session != null ? 2 : 4, PlatformInfo.numberOfProcessors - 1));
 
-Future<Uint8List> _sealParallel(SealRun run) async {
+/// Native transfers use one worker per batch to keep cores available for calls.
+/// Other platforms retain their existing parallelism.
+Future<Uint8List> sealUploadBatch(SealRun run, {@visibleForTesting bool plainDart = false}) async {
+  if (useNativeCompute && !plainDart) return runAside(() => sealFileRun(run));
   final n = FileSeal.chunks(run.size, chunkSize: run.chunkSize);
   final count = (run.plain.length + run.chunkSize - 1) ~/ run.chunkSize;
   // In a call, two at most: the call's sound and pictures need the cores more than an upload needs to be quick
@@ -1887,137 +2015,8 @@ Future<Uint8List> _sealParallel(SealRun run) async {
   }
   return out.takeBytes();
 }
-Future<Uint8List?> _openAside(OpenRun run) => runAside(() => FileSeal.openRun(run));
+Future<Uint8List?> _openAside(OpenRun run) => runAside(() => openFileRun(run));
 Future<List<LoggedOp>> _checkAside(List<LoggedOp> log, String space) => runAside(() => checkAll(log, space));
-
-/// The SHA-256 of the file at [path], in hex, read a megabyte at a time: run on another isolate.
-String shaOfFile(String path, {void Function(int read)? told, @visibleForTesting bool plain = false}) {
-  // [plain]: the Dart reader even where the device has its own, for a test of it on a Mac.
-  final hash = (plain ? null : _AppleSha.open()) ?? _DartSha();
-  final raf = File(path).openSync();
-  try {
-    final buf = Uint8List(4 << 20);
-    var read = 0;
-    while (true) {
-      final n = raf.readIntoSync(buf);
-      if (n <= 0) break;
-      hash.add(buf, n);
-      read += n;
-      told?.call(read);
-    }
-    return NetCrypto.hex(hash.end());
-  } finally {
-    raf.closeSync();
-    hash.close();
-  }
-}
-
-/// [shaOfFile] off the screen's thread, saying how far it has read as it goes ([told], a few times a second at most).
-/// A big file takes minutes even at its fastest (Matt, 2026-11-21, of a 26 GB file: "it's taking a long time to
-/// 'getting file ready'"), so it has to be able to say where it is.
-Future<String> shaOfFileAside(String path, {void Function(int read)? told}) async {
-  if (told == null) return runAside(() => shaOfFile(path));
-  final port = ReceivePort();
-  final done = Completer<String>();
-  port.listen((m) {
-    if (m is int) {
-      told(m);
-    } else if (m is String) {
-      done.complete(m);
-    } else if (!done.isCompleted) {
-      done.completeError(m is List && m.isNotEmpty ? FileSystemException('${m.first}', path) : FileSystemException('The file could not be read.', path));
-    }
-  });
-  try {
-    await Isolate.spawn(_shaTelling, (path, port.sendPort), onError: port.sendPort, errorsAreFatal: true);
-    return await done.future;
-  } finally {
-    port.close();
-  }
-}
-
-/// The isolate's side of [shaOfFileAside]: sends how many bytes are read, four times a second at most, and ends by
-/// sending the hash.
-void _shaTelling((String, SendPort) job) {
-  final (path, port) = job;
-  final clock = Stopwatch()..start();
-  var last = 0;
-  final sha = shaOfFile(path, told: (read) {
-    if (clock.elapsedMilliseconds - last < 250) return;
-    last = clock.elapsedMilliseconds;
-    port.send(read);
-  });
-  Isolate.exit(port, sha);
-}
-
-/// A browser download's SHA-256, taken as its chunks come ([FilesStore._runHeldDownload]).
-class _ShaSink {
-  final _out = _DigestSink();
-  late final ByteConversionSink _in = crypto.sha256.startChunkedConversion(_out);
-  void add(Uint8List bytes) => _in.add(bytes);
-  String hex() {
-    _in.close();
-    return NetCrypto.hex(Uint8List.fromList(_out.value!.bytes));
-  }
-}
-
-/// SHA-256 a piece at a time. The plain Dart one (package:crypto) reads about 100 MB a second, five times what
-/// pointycastle's did (19 MB/s: twenty minutes and more for a 26 GB file); a Mac's and an iPhone's own, on the
-/// processor's SHA instructions, reads faster than the disk gives it.
-abstract class _Sha {
-  // Takes the first [length] bytes of [bytes]; [end] gives the 32 bytes of the hash; [close] frees what it held.
-  void add(Uint8List bytes, int length);
-  Uint8List end();
-  void close() {}
-}
-
-/// package:crypto's, in Dart: what every device has.
-class _DartSha implements _Sha {
-  _DartSha() {
-    _in = crypto.sha256.startChunkedConversion(_out);
-  }
-  final _DigestSink _out = _DigestSink();
-  late final ByteConversionSink _in;
-
-  @override
-  void add(Uint8List bytes, int length) => _in.addSlice(bytes, 0, length, false);
-  @override
-  Uint8List end() {
-    _in.close();
-    return Uint8List.fromList(_out.value!.bytes);
-  }
-
-  @override
-  void close() {}
-}
-
-/// Holds the one digest package:crypto hands over as its input is closed.
-class _DigestSink implements Sink<crypto.Digest> {
-  crypto.Digest? value;
-  @override
-  void add(crypto.Digest data) => value = data;
-  @override
-  void close() {}
-}
-
-/// CommonCrypto's, which every Mac and iPhone has (libSystem): CC_SHA256_Init, _Update, _Final. They are reached
-/// through `dart:ffi`, which a browser's build can't name, so the calls themselves are in apple_sha.dart's two halves.
-class _AppleSha implements _Sha {
-  _AppleSha._(this._own);
-  final AppleSha _own;
-
-  static _AppleSha? open() {
-    final own = AppleSha.open();
-    return own == null ? null : _AppleSha._(own);
-  }
-
-  @override
-  void add(Uint8List bytes, int length) => _own.add(bytes, length);
-  @override
-  Uint8List end() => _own.end();
-  @override
-  void close() => _own.close();
-}
 
 /// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,
 /// moving and removing someone else's needs Manage files and a higher role, or being the owner. A space from before
@@ -2038,6 +2037,11 @@ class RosterRules implements FilesRules {
 
   @override
   bool mayFolder(String by) => mayAdd(by);
+}
+
+/// What [FilesStore.changes] tells through.
+class _Changes extends ChangeNotifier {
+  void tell() => notifyListeners();
 }
 
 /// One space's files on this device.
@@ -2111,9 +2115,8 @@ class FilesSpace {
     // A browser keeps no list: it is read from the relay as the space opens.
     if (_store.browser) return;
     try {
-      final f = _file;
-      if (!f.existsSync()) return;
-      final j = jsonDecode(f.readAsStringSync()) as Map;
+      final j = _keptLog.read(_file);
+      if (j == null) return;
       final room = FileSeal.filesRoom(channel.seed);
       // What was kept was checked as it came (and says how far it is believed), but for what 0.9.2 kept unchecked.
       _log = [
@@ -2125,6 +2128,7 @@ class FilesSpace {
         prefix++;
       }
       if (prefix < _log.length) _log = _log.take(prefix).toList();
+      _keptLog.loaded(_log);
       seq = prefix;
       _strictAfter = (j['sa'] as num?)?.toInt();
       if (j['info'] is Map) info = FilesInfo.from((j['info'] as Map).cast<String, dynamic>());
@@ -2135,13 +2139,19 @@ class FilesSpace {
 
   /// The log is kept by another isolate, soon after it changes (lib/inbox/kept_writer.dart): the whole of it, which
   /// only grows, was made JSON and written on the thread that draws at each refresh and each packet
-  /// (docs/performance-audit.md, finding 4).
+  /// (docs/reports/performance-audit.md, finding 4). Of a long one, what came since the last time alone ([KeptLog]).
   late final KeptWriter _writer = KeptWriter(
     file: () => _file,
-    snapshot: () => {'seq': seq, 'log': [for (final e in _log) e.toJson()], 'sa': ?_strictAfter, if (info != null) 'info': info!.toJson()},
+    snapshot: () => _keptLog.next(_log, seq: seq, strict: _strictAfter, info: info?.toJson()),
+    put: KeptLog.put,
+    done: (data, written) {
+      if (_keptLog.done(data, written)) _save();
+    },
     wait: const Duration(milliseconds: 300),
     most: const Duration(seconds: 2),
   );
+
+  final _keptLog = KeptLog();
 
   /// Has the log written soon ([_writer]). Not once the store has let this space go ([_dispose]).
   void _save() {
@@ -2180,8 +2190,8 @@ class FilesSpace {
   }
 
   /// The relay's list has started again, behind what this device kept (swept after ninety days unused, or its data
-  /// lost): what was kept is let go and the list read from its start (Matt, 2026-11-17: "Finish the missing pieces that
-  /// went unfinished"). Before, a newer app went on sending each write after an entry the relay no longer had, and was
+  /// lost): what was kept is let go and the list read from its start. Before, a newer app went on sending each write
+  /// after an entry the relay no longer had, and was
   /// refused for good; 0.9.2, which says no place, wasn't.
   void _startOver() {
     _log = const [];
@@ -2189,6 +2199,7 @@ class FilesSpace {
     _strictAfter = null;
     _rosterRefused = -1;
     _reread();
+    _store._untold = true;
     _save();
   }
 
@@ -2205,7 +2216,7 @@ class FilesSpace {
     if (_ensured && rv <= _toldRv) return;
     final said = roster == null ? null : _store._statement(channel, roster);
     // The circle the space is in, by its room's hash (the relay takes it only from the space's owner): the relay counts
-    // the room the circle's own relays give it (docs/CIRCLE_RELAYS.md, section 5). Not for a blend, whose files are no
+    // the room the circle's own relays give it (docs/network/circle-relays.md, section 5). Not for a blend, whose files are no
     // one circle's.
     final seed = channel.circle;
     final circle = seed == null || channel.blend ? null : Circles.instance.bySeed(seed);
@@ -2220,6 +2231,7 @@ class FilesSpace {
       got = await api.ensure(owner: channel.owner, circle: circleRoom);
     }
     info = got;
+    _store._untold = true;
     // The relay names the owner only from the owner's own request; one that names someone else is not this space's.
     final held = info?.owner ?? '';
     if (held.isNotEmpty && channel.owner.isNotEmpty && held != channel.owner) throw FilesError(HttpStatus.forbidden, 'This space\'s files are held by someone else.');
@@ -2302,19 +2314,16 @@ class FilesSpace {
         fresh = [];
         continue;
       }
-      for (final o in page.ops) {
+      // What is new of it: a relay from before `?after=` hands over the whole log each time.
+      final ops = [for (final o in page.ops) if ((o['s'] as num) > cursor) o], sealed = [for (final o in ops) _sealedOf(o)];
+      final clear = _store.browser ? await _store._openPage(channel, key, sealed) : null;
+      for (final (i, o) in ops.indexed) {
         final s = (o['s'] as num).toInt();
         if (s <= cursor) continue;
         if (s != cursor + 1) throw FilesError(0, 'Incomplete files log.');
-        List<int> sealed;
-        try {
-          sealed = base64Decode(o['o'] as String);
-        } catch (_) {
-          sealed = const [];
-        }
         // Under a key of the circle not here yet (D10): read no further, so nothing after it is taken out of order,
         // and read again from here once the key comes.
-        final opened = _store._openEntry(channel, key, sealed);
+        final opened = _store._openEntry(channel, key, sealed[i], clear?[i]);
         if (opened.waiting) {
           waiting = true;
           break;
@@ -2325,7 +2334,7 @@ class FilesSpace {
           at: (o['at'] as num?)?.toInt() ?? 0,
           op: opened.op,
           relayRv: (o['rv'] as num?)?.toInt(),
-          sh: FileOp.sealedHash(sealed),
+          sh: FileOp.sealedHash(sealed[i]),
           cas: o['c'] == 1,
         ));
         cursor = s;
@@ -2336,9 +2345,11 @@ class FilesSpace {
     }
     _waitKey(waiting);
     // Each entry's signature, author and place checked as it comes (FileOp.check): a few at once here, a page of them
-    // on another isolate.
+    // on another isolate; in a browser, which has none, the signatures by the browser itself (checkAllBy).
     final room = FileSeal.filesRoom(channel.seed);
-    if (fresh.length > 8) {
+    if (_store.browser) {
+      fresh = await checkAllBy(fresh, room);
+    } else if (fresh.length > 8) {
       fresh = await _checkAside(fresh, room);
     } else {
       fresh = checkAll(fresh, room);
@@ -2352,6 +2363,15 @@ class FilesSpace {
     info = got;
     // Heard for the first time that this relay takes `?after=`: from here on, a signed entry out of its place was moved.
     if (info!.cas && _strictAfter == null) _strictAfter = seq;
+  }
+
+  /// An entry of the log as the relay hands it over, sealed; empty where it is none.
+  static Uint8List _sealedOf(Map<String, dynamic> o) {
+    try {
+      return base64Decode(o['o'] as String);
+    } catch (_) {
+      return Uint8List(0);
+    }
   }
 
   /// Whether the log is read no further just now for a key of the circle this device doesn't hold yet (D10); the

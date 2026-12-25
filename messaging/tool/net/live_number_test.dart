@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
-/// Verifying a phone number against the relay that is really there, and the texting service behind it (docs/me.md,
+/// Verifying a phone number against the relay that is really there, and the texting service behind it (docs/app/me.md,
 /// "A phone number"): the check run after the relay is deployed with the service's values.
 ///
 ///     flutter test tool/net/live_number_test.dart --dart-define=HUB=wss://satellite.im/hub

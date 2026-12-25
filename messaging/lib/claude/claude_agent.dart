@@ -1,5 +1,4 @@
-/// Claude working on a task, straight from the Anthropic API (Matt, 2026-12-09: "I want this all to be driven from the
-/// anthropic API not from claude-code or claude desktop"): the Messages API asked in a loop with two tools that run
+/// Claude working on a task, straight from the Anthropic API: the Messages API asked in a loop with two tools that run
 /// here, on the computer, in the folder of the person's code: Anthropic's bash tool (one shell, kept between commands,
 /// so a `cd` holds) and its text editor tool (view, create, str_replace, insert), confined to that folder.
 ///
@@ -11,10 +10,8 @@
 /// is the task's, kept by [ClaudeRunner] on this computer, so a reply in the task's thread carries on with all of it.
 /// Long ones are compacted by Anthropic (compact-2026-01-12); what is sent stays append-only, as its thinking needs.
 ///
-/// **Pictures, a browser, files to the thread** (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and
-/// send images in chat for more robust prompting in addition to being able to run headless browsers for taking
-/// screenshots (dont roll out a custom feature for the last just use claudes existing functionality through anthropics
-/// API)"). Pictures and PDFs the person sends with a message reach Claude as they are (images and documents in their
+/// **Pictures, a browser, files to the thread**. Pictures and PDFs the person sends with a message reach Claude as
+/// they are (images and documents in their
 /// turn, by ClaudeRunner); the editor's view shows Claude a picture or a PDF in the code's folder; Anthropic's browser
 /// use tool (browser_toolset_20260801) has its members run in a headless Chrome here (lib/claude/claude_browser.dart);
 /// and [sendFilesTool] puts files (a screenshot, a picture it made) in the task's thread. A task begun before these
@@ -29,7 +26,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
+import '../compute/native_compute.dart' show nativeAssistantPicture, useNativeCompute;
 import '../platform_info.dart';
 import 'openai.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
@@ -101,8 +99,7 @@ class ClaudeAgent {
 
   /// How many times in a row Anthropic may not be reached (no network, a connection dropped or timed out, the
   /// computer asleep) before the task gives up; and how long it waits before the [n]th next try. Asked again, a dropped
-  /// connection is made anew (Matt, 2026-12-10: "Claude sometimes times out connections to the macbook running it and
-  /// doesn't attempt to reconnect so some processes hang forever"): two tasks had failed at once on one blip.
+  /// connection is made anew: two tasks had failed at once on one blip.
   final int reachTries;
   final Duration Function(int n) reachWait;
 
@@ -255,14 +252,18 @@ class ClaudeAgent {
       doing?.call('Thinking');
       ({int status, String body}) r;
       try {
-        final call = send('POST', Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages'), headers, jsonEncode(body));
+        final url = Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages');
+        // A long conversation's JSON is made on another isolate, within the same wait: where the wait is cut short before
+        // it is made, nothing is asked.
+        var letGo = false;
+        final call = isLong(messages) ? _jsonAside(body).then((json) => letGo ? throw StateError('let go') : send('POST', url, headers, json)) : send('POST', url, headers, _json(body));
         final poke = poked?.call();
         final got = poke == null
             ? await call
-            // The person writing in the thread, or Stop, ends the wait (Matt, 2026-12-10: "have the ability to stop or
-            // send messages in a thread to interrupt"): the answer, when it comes, is let go.
+            // The person writing in the thread, or Stop, ends the wait: the answer, when it comes, is let go.
             : await Future.any<({int status, String body})?>([call, poke.then((_) => null)]);
         if (got == null) {
+          letGo = true;
           unawaited(call.then((_) {}, onError: (_) {}));
           if (stopped()) return ClaudeOutcome(text: '', cost: cost);
           final more = await heard?.call();
@@ -610,6 +611,18 @@ class ClaudeAgent {
   /// picture.
   @visibleForTesting
   static ({Uint8List bytes, String mime})? readyPicture(Uint8List bytes) {
+    if (useNativeCompute) {
+      final result = nativeAssistantPicture(bytes, pictureBytes);
+      if (result != null) {
+        final mime = _mimeOf(result);
+        if (mime != null) return (bytes: result, mime: mime);
+      }
+    }
+    return readyPictureInDart(bytes);
+  }
+
+  @visibleForTesting
+  static ({Uint8List bytes, String mime})? readyPictureInDart(Uint8List bytes) {
     final mime = _mimeOf(bytes);
     final img.Image? image;
     try {
@@ -878,11 +891,56 @@ class ClaudeAgent {
     });
   }
 
+  /// How many times a whole request was gone through on the isolate that asked, to make its JSON or its bytes (each
+  /// isolate counts its own): a test's.
+  @visibleForTesting
+  static int debugWholeHere = 0;
+
+  static String _json(Map<String, Object?> body) {
+    assert(() {
+      debugWholeHere++;
+      return true;
+    }());
+    return jsonEncode(body);
+  }
+
+  static Uint8List _bytes(String body) {
+    assert(() {
+      debugWholeHere++;
+      return true;
+    }());
+    return utf8.encode(body);
+  }
+
+  /// From how many characters a conversation is long ([isLong]): past it, making its JSON or its bytes can hold the
+  /// screen for more than a frame (tens of milliseconds at a few megabytes, as one with pictures or many steps is), so
+  /// it is done on another isolate. Below it that would cost more than it saves.
+  static const longFrom = 256 << 10;
+
+  /// Whether [conversation]'s words and pictures come to [longFrom] characters: looked at no further than that.
+  @visibleForTesting
+  static bool isLong(Object? conversation) {
+    var left = longFrom;
+    bool past(Object? x) => switch (x) {
+          final String s => (left -= s.length) <= 0,
+          final List<Object?> l => l.any(past),
+          final Map<Object?, Object?> m => m.values.any(past),
+          _ => false,
+        };
+    return past(conversation);
+  }
+
+  // Functions of their own, so what the other isolate is handed is the request alone: as it stands when this is called,
+  // whatever is changed in the conversation after. Where no other isolate can be had it is done here.
+  static Future<String> _jsonAside(Map<String, Object?> body) => runAside(() => _json(body)).catchError((Object _) => _json(body));
+  static Future<Uint8List> _bytesAside(String body) => runAside(() => _bytes(body)).catchError((Object _) => _bytes(body));
+
   static Future<({int status, String body})> _ask(HttpClient client, String method, Uri url, Map<String, String> headers, String? body) async {
+    // Before the connection is opened, so none waits open while they are made.
+    final bytes = body == null ? null : body.length < longFrom ? _bytes(body) : await _bytesAside(body);
     final req = await client.openUrl(method, url);
     headers.forEach(req.headers.set);
-    if (body != null) {
-      final bytes = utf8.encode(body);
+    if (bytes != null) {
       req.contentLength = bytes.length;
       req.add(bytes);
     }
@@ -957,8 +1015,7 @@ class ClaudeShell {
         return (code: code, out: s.substring(0, at).trimRight());
       }
       // The shell was ended meanwhile (the task stopped, or an interrupt that its command outlived): over now, not at
-      // the timeout, so the task gives back its place at once (Matt, 2026-12-10: "it also feels like claude drops off
-      // after multiple sessions are started").
+      // the timeout, so the task gives back its place at once.
       if (_ended != ended) return (code: 130, out: '${_out.toString().trimRight()}\n(stopped)'.trimLeft());
       final left = until.difference(DateTime.now());
       if (left.isNegative) {

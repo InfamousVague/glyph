@@ -6,22 +6,22 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:pointycastle/digests/sha256.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/required_version.dart';
 import '../net/tunnel/tunnel.dart' show directClient;
 import 'linux_voice.dart' show findProgram;
+import 'update_chunks.dart';
 import 'update_download.dart';
 import 'update_keys.dart';
 import '../site.dart';
 
+export 'update_chunks.dart' show ChunkMapRef;
 export 'update_download.dart' show UpdateProblem;
 
-/// The Mac app's own updates, so a copy that is installed is never installed again by hand (Matt, 2026-11-13:
-/// "install the app on my mac and make sure it has OTA updates so we don't need to reinstall again").
+/// The Mac app's own updates, so a copy that is installed is never installed again by hand.
 ///
-/// - **What it reads** is `https://satellite.im/mac.json`, which tool/release-mac.mjs puts beside the phone app's
+/// - **What it reads** is `https://satellite.im/mac.json`, which tool/release/release-mac.mjs puts beside the phone app's
 ///   `apk.json`: `{ version, versionCode, sha256, bytes, url }`, the url being the zip of the app beside it. A newer
 ///   one is one whose `versionCode` (the app's `CFBundleVersion`) is above this app's.
 /// - **What it does** is download that zip into the app's own cache and hand it to the Mac's half
@@ -45,27 +45,27 @@ export 'update_download.dart' show UpdateProblem;
 /// believes only what this app's team signed, and Windows and Linux only what [updateKeys] signed, wherever it came
 /// from), and `off` looks nowhere. With
 /// `GHOST_DESK_UPDATE_RESTART=now` the app restarts into an update as soon as one is in place, so the whole of it
-/// can be walked through with no hand on the app (docs/desktop.md, "Updating itself").
+/// can be walked through with no hand on the app (docs/app/desktop.md, "Updating itself").
 
 /// Where an installed Mac app reads of a newer one.
 const macFeed = '$backendUrl/mac.json';
 
-/// Where an installed Windows app reads of a newer one: tool/release-windows.mjs's description of the installer
-/// beside it (Matt, 2026-11-15: "also we need an auto updated for windows").
+/// Where an installed Windows app reads of a newer one: tool/release/release-windows.mjs's description of the installer
+/// beside it.
 const windowsFeed = '$backendUrl/windows.json';
 
 /// The build number a Windows build was made with (`--dart-define=GHOST_BUILD=…` in
 /// .github/workflows/messaging-windows.yml); 0 for a build made any other way, which never updates itself.
 const windowsBuild = int.fromEnvironment('GHOST_BUILD');
 
-/// Where an installed Linux app reads of a newer one: tool/release-linux.mjs's linux.json (GMFB-32, from the Uplink gap
+/// Where an installed Linux app reads of a newer one: tool/release/release-linux.mjs's linux.json (GMFB-32, from the Uplink gap
 /// review: "Linux auto-update"). It describes the .deb at its top and the folder's .tar.gz under `tar`; which one this
 /// copy takes is [LinuxUpdateHost.part]'s to say. The workflow builds with the same `GHOST_BUILD` as Windows'.
 const linuxFeed = '$backendUrl/linux.json';
 
 /// A release, as its description gives it.
 class MacRelease {
-  const MacRelease({required this.version, required this.build, required this.sha256, required this.bytes, required this.url, this.signature, this.minVersion});
+  const MacRelease({required this.version, required this.build, required this.sha256, required this.bytes, required this.url, this.signature, this.minVersion, this.chunks});
   final String version;
 
   /// The oldest version still let on (lib/net/required_version.dart), where the description names one: unsigned, as
@@ -84,6 +84,9 @@ class MacRelease {
   /// carries none (mac.json, whose zip the Mac's half checks for Matt's Developer ID instead).
   final String? signature;
 
+  /// Optional content-defined chunk map for incremental download ([downloadIncrementalUpdate]).
+  final ChunkMapRef? chunks;
+
   /// The least and the most a zip of this app could be: a description outside them is not one.
   static const smallest = 1 << 20;
   static const largest = 500 << 20;
@@ -94,7 +97,7 @@ class MacRelease {
   ///
   /// With [own] (a Mac's kind of processor, 'arm64' or 'x64'), the release is the one described whole under that key
   /// where the description has one (mac.json's `arm64`: `{version, versionCode, sha256, bytes, url}`), and the one at
-  /// its top otherwise. The Mac app is two downloads since 2026-12-11 (Matt: "Two downloads"), one for Apple silicon
+  /// its top otherwise. The Mac app is two downloads since 2026-12-11, one for Apple silicon
   /// and one for Intel; the top of mac.json stays the last release that ran on both, which a copy from before the two
   /// takes first, and which then takes its own.
   static MacRelease? parse(String text, Uri feed, {String? part, String? own}) {
@@ -125,15 +128,16 @@ class MacRelease {
     if (at.scheme != feed.scheme || at.host != feed.host || at.port != feed.port) return null;
     final signature = sig is String && RegExp(r'^[0-9a-fA-F]{128}$').hasMatch(sig) ? sig.toLowerCase() : null;
     final min = said['minVersion'];
-    return MacRelease(version: version, build: build, sha256: sha256.toLowerCase(), bytes: bytes, url: at, signature: signature, minVersion: min is String && RegExp(r'^\d+\.\d+\.\d+$').hasMatch(min) ? min : null);
+    final chunks = ChunkMapRef.tryParse(file['chunks'], feed);
+    return MacRelease(version: version, build: build, sha256: sha256.toLowerCase(), bytes: bytes, url: at, signature: signature, minVersion: min is String && RegExp(r'^\d+\.\d+\.\d+$').hasMatch(min) ? min : null, chunks: chunks);
   }
 }
 
 /// The release key's signature on a Windows or Linux update (the Stage 1 security baseline, 2026-12-01: Windows and
 /// Linux took whatever installer matched a SHA-256 the same server gave beside it, so whoever could change the server's
-/// files could have every copy install their program, the .deb's as root). tool/release-windows.mjs and
-/// tool/release-linux.mjs sign each file's [statement] on the Mac that publishes them, with a key that never leaves it
-/// (`node tool/update-key.mjs`), and the app holds the key's public half ([updateKeys]): what the server says is
+/// files could have every copy install their program, the .deb's as root). tool/release/release-windows.mjs and
+/// tool/release/release-linux.mjs sign each file's [statement] on the Mac that publishes them, with a key that never leaves it
+/// (`node tool/release/update-key.mjs`), and the app holds the key's public half ([updateKeys]): what the server says is
 /// believed only as far as that key vouches for it.
 class UpdateSignature {
   /// Which file of a release each is: Windows' installer, Linux's .deb, and Linux's .tar.gz. Signed with it, so one
@@ -445,6 +449,11 @@ class MacUpdates extends ChangeNotifier {
       _set(MacUpdatePhase.downloading);
       final zip = await _fetch(found, here);
       final answer = await _host.install(zip.path, sha256: found.sha256, bytes: found.bytes);
+      // Both outcomes follow platform verification. Keep the file a manual
+      // install command points to, and retain the old base on rejection.
+      if (answer == 'ready' || answer.startsWith('manual: ')) {
+        _pruneOtherFiles(Directory(here.dir), keepPath: zip.path);
+      }
       if (answer == 'ready') {
         _set(MacUpdatePhase.ready);
         // Never where that asks for a password, which only a press may bring up.
@@ -507,47 +516,143 @@ class MacUpdates extends ChangeNotifier {
     }
   }
 
-  /// Brings the zip down into the app's own folder for it, which holds nothing else: what was there goes first.
+  /// Brings the release archive into the app's update folder, reusing matching chunks from any prior
+  /// cached package when a chunk map is published and automatically falling back to a full download.
+  /// Keeps at most the latest downloaded package on disk after a successful transfer.
   Future<File> _fetch(MacRelease release, InstalledMac here) async {
     final dir = Directory(here.dir);
-    if (dir.existsSync()) {
-      for (final old in dir.listSync()) {
-        try {
-          old.deleteSync(recursive: true);
-        } catch (_) {}
-      }
-    }
     dir.createSync(recursive: true);
     // Named as published, with the build before the extension: ghost-messaging-mac-500.zip, …-setup-36.exe.
     final name = release.url.pathSegments.isEmpty || release.url.pathSegments.last.isEmpty ? 'update' : release.url.pathSegments.last;
     final dot = name.lastIndexOf('.');
     final file = File('${dir.path}${PlatformInfo.pathSeparator}${dot > 0 ? '${name.substring(0, dot)}-${release.build}${name.substring(dot)}' : '$name-${release.build}'}');
-    final client = _client()..connectionTimeout = const Duration(seconds: 15);
-    try {
-      var said = 0.0;
-      await downloadUpdate(
-        client: client,
-        url: release.url,
-        bytes: release.bytes,
-        file: file,
-        onProgress: (got) {
-          _progress = got / release.bytes;
-          if (_progress - said >= 0.01) {
-            said = _progress;
-            notifyListeners();
-          }
-        },
-      );
+    final part = File('${file.path}.part');
+
+    // Collect candidate prior packages before removing anything, and tidy stale .part files.
+    final candidates = <File>[];
+    for (final entry in dir.listSync(followLinks: false)) {
+      if (entry is! File) {
+        try {
+          entry.deleteSync(recursive: true);
+        } catch (_) {}
+        continue;
+      }
+      if (entry.path.endsWith('.part')) {
+        try {
+          entry.deleteSync();
+        } catch (_) {}
+        continue;
+      }
+      if (entry.path == file.path) continue;
+      try {
+        final size = entry.lengthSync();
+        if (size > 0 && size <= MacRelease.largest) candidates.add(entry);
+      } catch (_) {}
+    }
+    candidates.sort((a, b) {
+      try {
+        return b.lastModifiedSync().compareTo(a.lastModifiedSync());
+      } catch (_) {
+        return 0;
+      }
+    });
+    final baseFiles = candidates.length > 2 ? candidates.sublist(0, 2) : candidates;
+
+    // If this exact verified release is already cached, reuse it without hitting the network.
+    if (file.existsSync() && file.lengthSync() == release.bytes && await fileSha256(file) == release.sha256) {
       _progress = 1;
       notifyListeners();
       return file;
+    }
+
+    var said = 0.0;
+    void reportProgress(int got) {
+      _progress = got / release.bytes;
+      if (_progress - said >= 0.01) {
+        said = _progress;
+        notifyListeners();
+      }
+    }
+
+    var assembled = false;
+    var allowRanges = true;
+    final chunks = release.chunks;
+    if (chunks != null && baseFiles.isNotEmpty) {
+      final incClient = _client()..connectionTimeout = const Duration(seconds: 15);
+      try {
+        final outcome = await downloadIncrementalUpdate(
+          client: incClient,
+          artifactUrl: release.url,
+          bytes: release.bytes,
+          sha256: release.sha256,
+          chunks: chunks,
+          baseFiles: baseFiles,
+          outFile: part,
+          onProgress: reportProgress,
+        );
+        assembled = outcome.usedIncremental;
+        allowRanges = !outcome.retryWithoutRanges;
+      } catch (_) {
+        assembled = false;
+      } finally {
+        incClient.close(force: true);
+      }
+      if (!assembled) {
+        try {
+          if (part.existsSync()) part.deleteSync();
+        } catch (_) {}
+        _progress = 0;
+        said = 0.0;
+      }
+    }
+
+    if (!assembled) {
+      final client = _client()..connectionTimeout = const Duration(seconds: 15);
+      try {
+        await downloadUpdate(
+          client: client,
+          allowRanges: allowRanges,
+          url: release.url,
+          bytes: release.bytes,
+          file: part,
+          onProgress: reportProgress,
+        );
+      } catch (_) {
+        try {
+          if (part.existsSync()) part.deleteSync();
+        } catch (_) {}
+        rethrow;
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    try {
+      if (file.existsSync()) file.deleteSync();
+      part.renameSync(file.path);
     } catch (_) {
       try {
-        if (file.existsSync()) file.deleteSync();
+        if (part.existsSync()) part.deleteSync();
       } catch (_) {}
       rethrow;
-    } finally {
-      client.close(force: true);
+    }
+    _progress = 1;
+    notifyListeners();
+    return file;
+  }
+
+  static void _pruneOtherFiles(Directory dir, {required String keepPath}) {
+    final List<FileSystemEntity> entries;
+    try {
+      entries = dir.listSync(followLinks: false);
+    } on FileSystemException {
+      return;
+    }
+    for (final entry in entries) {
+      if (entry.path == keepPath) continue;
+      try {
+        entry.deleteSync(recursive: true);
+      } catch (_) {}
     }
   }
 }
@@ -631,16 +736,7 @@ class WindowsUpdateHost implements UpdateHost {
 }
 
 /// A file's SHA-256, in lower-case hex, read a piece at a time.
-Future<String> fileSha256(File file) async {
-  final digest = SHA256Digest();
-  final out = Uint8List(digest.digestSize);
-  await for (final chunk in file.openRead()) {
-    final b = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-    digest.update(b, 0, b.length);
-  }
-  digest.doFinal(out, 0);
-  return out.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-}
+Future<String> fileSha256(File file) => updateFileSha256(file);
 
 /// How this Linux copy was put on the computer, which decides how it updates (GMFB-32).
 enum LinuxInstall {
@@ -835,9 +931,7 @@ class LinuxUpdateHost implements UpdateHost {
           } catch (_) {}
           return 'The update does not hold Uplink';
         }
-        try {
-          file.deleteSync();
-        } catch (_) {}
+        // Keep the verified archive in the update cache so the next release can reuse its unchanged chunks.
         _staged = app;
         return 'ready';
     }

@@ -3,10 +3,10 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
-import '../../net/fast_gcm.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 
-/// The sealing between the Mac and the phone it is paired with (docs/desktop.md): the Dart half of the phone's
-/// `DeskCrypto.kt`, held to the same examples (test/desk_vectors.json, made by tool/desk_vectors.mjs).
+/// The sealing between the Mac and the phone it is paired with (docs/app/desktop.md): the Dart half of the phone's
+/// `DeskCrypto.kt`, held to the same examples (test/desk_vectors.json, made by tool/vectors/desk_vectors.mjs).
 ///
 /// P-256 ECDH into HKDF-SHA256 into AES-256-GCM, as the phone-to-phone encryption is (`E2eCrypto.kt`), with the QR
 /// code's secret in the pairing's key, a key for each connection in each direction, and a counter on every frame.
@@ -140,7 +140,7 @@ class DeskCrypto {
 
   /// The two keys of one connection, the Mac's (what it seals with) and the phone's, and the key the next connection
   /// is made under ([next]; D7): from this one's key, both one-time keys' agreement and both nonces, so the two hold a
-  /// new key after every connection and one copied before stops working (docs/desktop.md, "A new key each connection").
+  /// new key after every connection and one copied before stops working (docs/app/desktop.md, "A new key each connection").
   static ({Uint8List desk, Uint8List phone, Uint8List next})? sessionKeys(List<int> pairKey, List<int> deskNonce, List<int> phoneNonce, DeskKeyPair mine, List<int> theirs) {
     final shared = _agree(mine, theirs);
     if (shared == null) return null;
@@ -180,7 +180,7 @@ class DeskCrypto {
 
   /// Seals or opens one frame under [key], with [counter] as its nonce. Throws where a frame does not open.
   static Uint8List _gcm(bool seal, List<int> key, int counter, List<int> input) {
-    // FastGcm: pointycastle's GCM bytes, about ten times faster (lib/net/fast_gcm.dart); a failed opening throws, as
+    // FastGcm: pointycastle's GCM bytes, about ten times faster (packages/uplink_crypto/lib/fast_gcm.dart); a failed opening throws, as
     // pointycastle's did.
     final g = FastGcm(key);
     final data = Uint8List.fromList(input);

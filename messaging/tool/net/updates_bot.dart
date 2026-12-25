@@ -11,16 +11,16 @@ import 'package:ghost_messaging/circles/welcome.dart' show readOnlyRoomOf;
 import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/files_http.dart' show IoFilesHttp;
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/mentions.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// "Team Uplink" (until 2026-12-12 "Uplink Bugfixes"; Matt: "change ghost bugfixes to Team Uplink"): an identity of its own that posts the progress of bug fixes in the Alpha testers circle's Updates
-/// space (Matt, 2026-11-21: "add a updates channel only admins can post to in the alpha testers and post progerss of
-/// bugfixes there", then "A bot identity"). Run as the live relay checks are:
+/// "Team Uplink" (until 2026-12-12 "Uplink Bugfixes"): an identity of its own that posts the progress of bug fixes in
+/// the Alpha testers circle's Updates space. Run as the live relay checks are:
 ///
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=whoami
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=join --dart-define=LINK='https://satellite.im/join/#c.…'
@@ -33,15 +33,14 @@ import 'package:ghost_messaging/voice/voice.dart';
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=delete --dart-define=MATCH='Round two'   (its newest that begins so)
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=post --dart-define=THREAD='Uplink 0.13.11' --dart-define=TEXT_FILE=…
 ///
-/// THREAD (Matt, 2026-12-04: "make a thread for this for the given update versions each version should have a
-/// thread") posts into the thread of the bot's own newest message in SPACE whose words begin with THREAD, as the app
+/// THREAD posts into the thread of the bot's own newest message in SPACE whose words begin with THREAD, as the app
 /// sends a reply in a thread ([HangoutRoom.sendWith]'s `thread`); with no such message it fails, posting nothing.
 ///
-/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH (Matt, 2026-11-21: "Edit or re post
-/// your messages to credit each person with an @mention"). WHO='kevin=<ghost id>,jerbo=<ghost id>' makes each "@kevin"
+/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH.
+/// `WHO='kevin=<ghost id>,jerbo=<ghost id>'` makes each "@kevin"
 /// in the words a mention of that id, in a post or an edit; an edit changes the words but notifies nobody.
 ///
-/// PICTURES (Matt, 2026-11-25: screenshots in the updates) sends a post with up to [picturesMost] pictures, as the app
+/// PICTURES sends a post with up to [picturesMost] pictures, as the app
 /// sends a picture in a space's chat ([postWithPictures]): each file sealed and put in the space's own storage on the
 /// relay by the app's FilesStore, and the message carrying each one's description (`a`) with its small picture.
 ///
@@ -77,7 +76,7 @@ void _write(Map<String, dynamic> m) {
 const picturesMost = 4;
 
 /// The largest picture a post carries: what the app brings down by itself as it draws a chat (autoFetchMost in
-/// lib/ui/space_chat_files.dart). A bigger one would show only its small picture until pressed.
+/// lib/ui/spaces/space_chat_files.dart). A bigger one would show only its small picture until pressed.
 const pictureMostBytes = 12 << 20;
 
 /// A picture to post: where it is, the name it goes under, and its size.

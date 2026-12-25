@@ -1,6 +1,5 @@
-/// Notes (Matt, 2026-12-08: "make the notes screen more than just a chat ... the notes page becomes a single editable
-/// markdown note"): one note, written as Markdown in Ghost.md's editor (packages/uplink_notes), the same on every device
-/// of the account. It was Notes to self, a conversation with yourself (lib/notes_to_self.dart); what was written there
+/// Notes: one note, written as Markdown in Ghost.md's editor (uplink_notes), the same on every device
+/// of the account. It was Notes to self, a conversation with yourself (lib/chat/notes_to_self.dart); what was written there
 /// is folded into the note the first time it is opened ([NotesDoc.fold]), and the conversation is kept as it was.
 ///
 /// The note goes between the account's devices as Buddies' own things do (lib/friends/buddies.dart
@@ -20,12 +19,13 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:uplink_notes/uplink_notes.dart';
 
+import '../account/own_things.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../sms.dart';
 
 /// Where the note is kept and how it reaches the account's other devices. The app's is [AppNotesPort]; a test's is
@@ -49,7 +49,10 @@ class NotesDoc extends ChangeNotifier {
   /// as it was first kept.
   NotesDoc._kept(this._port, Object? kept)
     : _history = NoteHistory.fromJson(kept is Map && kept.containsKey('history') ? kept['history'] : kept),
-      _foldedTo = kept is Map && kept['folded'] is int ? kept['folded'] as int : null;
+      _foldedTo = kept is Map && kept['folded'] is int ? kept['folded'] as int : null,
+      _untold = [if (kept is Map && kept['untold'] is List) for (final m in kept['untold'] as List) if (m is Map) m.cast<String, Object?>()] {
+    _untoldKept = _untold.isNotEmpty;
+  }
 
   static NotesDoc? _instance;
   static NotesDoc get instance => _instance ??= NotesDoc(AppNotesPort._unstarted());
@@ -86,15 +89,31 @@ class NotesDoc extends ChangeNotifier {
   static const askRetry = Duration(seconds: 5);
   static const askTries = 24;
 
+  /// How soon what could not be told is tried again, at first; twice as long each time after, to ten minutes.
+  static const tellRetry = Duration(seconds: 30);
+
+  /// The most saves waiting to be told. Past it the oldest go: a device that hears one made from a save it was never
+  /// told of asks for the note whole.
+  static const mostUntold = 60;
+
   final NotesPort _port;
   final NoteHistory _history;
+
+  /// Saves and merges the account's other devices have yet to be told of, oldest first: made while the network was
+  /// away, they were sent once, to nobody, and a device that was only on while this one was closed never had them.
+  final List<Map<String, Object?>> _untold;
+
+  /// Whether [_untold] is among what is kept, and so is to be written again as it empties.
+  bool _untoldKept = false;
+  bool _telling = false;
+  int _tellFailed = 0;
 
   /// The note's words, as typed or merged.
   String get text => _typed ?? _history.text;
 
   /// Typed and not yet saved.
   String? _typed;
-  Timer? _saveTimer, _keepTimer, _askLater;
+  Timer? _saveTimer, _keepTimer, _askLater, _tellLater;
   int _askFailed = 0;
 
   /// The newest Notes to self message folded into the note here, in milliseconds; null where none has been looked at
@@ -149,7 +168,7 @@ class NotesDoc extends ChangeNotifier {
     keepNow();
   }
 
-  /// What was written in Notes to self (lib/notes_to_self.dart), oldest first, with when each was written. Where the
+  /// What was written in Notes to self (lib/chat/notes_to_self.dart), oldest first, with when each was written. Where the
   /// note has nothing yet, all of it is folded into the note: each message a paragraph, a card of files its first line,
   /// which names them. That version's name is made of its words, so two devices that fold the same messages make the
   /// same version, and whatever is taken out of the note after on one is taken out of it on the other when they meet.
@@ -219,6 +238,7 @@ class NotesDoc extends ChangeNotifier {
     final sent = await _port.send(NoteAskMessage(_history.head?.id).toJson(), keep: false);
     if (sent) {
       _askFailed = 0;
+      unawaited(_tellOn());
       return;
     }
     // Not sent: it holds back no other asking.
@@ -258,7 +278,46 @@ class NotesDoc extends ChangeNotifier {
     }
   }
 
-  void _tell(NoteMessage message) => unawaited(_port.send(message.toJson(), keep: true));
+  void _tell(NoteMessage message) {
+    final body = message.toJson();
+    if (_untold.isNotEmpty) return _wait(body);
+    unawaited(_port.send(body, keep: true).then((sent) => sent ? null : _wait(body)));
+  }
+
+  /// Puts [body] with what is waiting to be told, and tries.
+  void _wait(Map<String, Object?> body) {
+    _untold.add(body);
+    if (_untold.length > mostUntold) _untold.removeAt(0);
+    _untoldKept = true;
+    keepNow();
+    unawaited(_tellOn());
+  }
+
+  /// Tells what is waiting ([_untold]), in the order it was made, until one doesn't go.
+  Future<void> _tellOn() async {
+    if (_telling || _untold.isEmpty) return;
+    _telling = true;
+    _tellLater?.cancel();
+    _tellLater = null;
+    while (_untold.isNotEmpty) {
+      final next = _untold.first;
+      if (!await _port.send(next, keep: true)) {
+        final wait = tellRetry * (1 << _tellFailed.clamp(0, 4));
+        _tellFailed++;
+        if (!_disposed) _tellLater = Timer(wait > const Duration(minutes: 10) ? const Duration(minutes: 10) : wait, () => unawaited(_tellOn()));
+        break;
+      }
+      _tellFailed = 0;
+      _untold.remove(next);
+    }
+    _telling = false;
+    if (_untoldKept != _untold.isNotEmpty) {
+      _untoldKept = _untold.isNotEmpty;
+      keepNow();
+    }
+  }
+
+  bool _disposed = false;
 
   /// An answer, live: the same version at most once in [answerEvery].
   void _answer(NoteMessage message) {
@@ -284,7 +343,7 @@ class NotesDoc extends ChangeNotifier {
   void keepNow() {
     _keepTimer?.cancel();
     _keepTimer = null;
-    _port.write(jsonEncode({'history': _history.toJson(), 'folded': ?_foldedTo}));
+    _port.write(jsonEncode({'history': _history.toJson(), 'folded': ?_foldedTo, if (_untoldKept) 'untold': _untold}));
   }
 
   /// A save's name: never a merge's ([NoteHistory.isMerge]) or a fold's.
@@ -295,6 +354,8 @@ class NotesDoc extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _tellLater?.cancel();
     _saveTimer?.cancel();
     _keepTimer?.cancel();
     _askLater?.cancel();
@@ -315,7 +376,9 @@ class AppNotesPort implements NotesPort {
   String read() => app?.choice(_key, '') ?? '';
 
   @override
-  void write(String json) => app?.keep(_key, json);
+  void write(String json) {
+    if (!OwnThings.turned) app?.keep(_key, json);
+  }
 
   @override
   int now() => DateTime.now().millisecondsSinceEpoch;

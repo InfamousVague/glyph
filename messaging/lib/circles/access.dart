@@ -1,5 +1,13 @@
 part of 'circles.dart';
 
+/// Whether this device may write in [room]'s chat, or in [thread] where given (a feed's members comment there and
+/// nowhere else: HangoutRoom.mayWriteIn): the space's roster, and in a circle its roles (CirclePerm.write).
+bool spaceMayWrite(HangoutRoom room, {Circles? circles, String? thread}) => room.mayWriteIn(thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.write);
+
+/// Whether this device may send files in [room]'s chat (or [thread]): whoever may write there, and in a circle whose
+/// roles let them share files (CirclePerm.files, on for everyone unless the owner took it off).
+bool spaceMayAttach(HangoutRoom room, {Circles? circles, String? thread}) => spaceMayWrite(room, circles: circles, thread: thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.files);
+
 extension PermissionNode on CirclePerm {
   String get node => switch (this) {
     CirclePerm.write => 'chat.write',
@@ -8,6 +16,7 @@ extension PermissionNode on CirclePerm {
     CirclePerm.invite => 'members.invite',
     CirclePerm.claude => 'ai.claude',
     CirclePerm.codex => 'ai.codex',
+    CirclePerm.delegate => 'agents.delegate',
     CirclePerm.circle => 'circle.manage',
     CirclePerm.roles => 'roles.manage',
     CirclePerm.spaces => 'spaces.manage',
@@ -76,7 +85,7 @@ extension MemberAccess on Circles {
 
   Future<bool> changeMemberRoles(Circle c, Set<String> members, RoleAction action, String roleId) {
     if (!currentAccess(c) || members.isEmpty) return Future.value(false);
-    final assignments = c.manifest.roleAssignments;
+    final assignments = {...c.manifest.roleAssignments};
     for (final member in members) {
       final after = roleResult(c, member, action, roleId);
       if (after == null) return Future.value(false);
@@ -88,7 +97,7 @@ extension MemberAccess on Circles {
   /// The chat composer requires Write for attachments and assistant mentions.
   /// A files space has a separate list that can accept uploads without chat.
   bool requiresPost(CircleSpace space, CirclePerm n) =>
-      n == CirclePerm.claude || n == CirclePerm.codex || (n == CirclePerm.files && space.kind == SpaceKind.text);
+      n == CirclePerm.claude || n == CirclePerm.codex || n == CirclePerm.delegate || (n == CirclePerm.files && space.kind == SpaceKind.text);
 
   bool canChangeNode(Circle c, String member, String seed, CirclePerm perm, {required bool give}) {
     final space = c.space(seed);

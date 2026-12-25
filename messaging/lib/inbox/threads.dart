@@ -1,9 +1,11 @@
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import 'inbox.dart';
 
-/// A chat's messages told apart (Matt, 2026-12-02: "support threads from other app integrations like slack"): the
+/// A chat's messages told apart: the
 /// chat's own, and each thread's replies under the message it hangs from ([InboxMessage.thread]). Slack and Google
 /// Chat keep a thread's replies off the channel; here they are off the chat too, in the thread's aside
-/// (lib/ui/inbox_thread.dart), with a line under the message saying how many and who wrote last.
+/// (lib/ui/inbox/inbox_thread.dart), with a line under the message saying how many and who wrote last.
 ///
 /// Nothing is ever left out of both: a reply whose thread's first message is not held (it is further back than what
 /// has been brought down, or was deleted) stays in the chat, quoting what it answers as it did before there were
@@ -11,8 +13,23 @@ import 'inbox.dart';
 class InboxThreads {
   InboxThreads._(this.timeline, this._replies, this.strays);
 
+  /// How often a chat's messages were told apart, for a test to count (test/inbox/perf_audit6_inbox3_test.dart); counted in
+  /// asserts only.
+  @visibleForTesting
+  static int debugMade = 0;
+
   /// [messages] in the order they are shown in, oldest first.
-  factory InboxThreads.of(List<InboxMessage> messages) {
+  factory InboxThreads.of(List<InboxMessage> messages) => InboxThreads._index(messages);
+
+  factory InboxThreads._index(List<InboxMessage> messages, {bool snapshot = false}) {
+    assert(() {
+      debugMade++;
+      return true;
+    }());
+    // No parent lookups, maps or reply lists for ordinary chats.
+    if (!messages.any((m) => m.thread != null && m.thread!.isNotEmpty && m.thread != m.id)) {
+      return InboxThreads._(snapshot ? messages : List.of(messages, growable: false), const {}, const {});
+    }
     final held = {for (final m in messages) m.id};
     final timeline = <InboxMessage>[];
     final replies = <String, List<InboxMessage>>{};
@@ -89,4 +106,28 @@ class InboxThreads {
 
   /// The messages threads hang from, by id.
   Iterable<String> get roots => {..._replies.keys, ..._summaries.keys};
+}
+
+/// One open conversation's last projection. Network lists can be mutated in
+/// place, so keep our own ordered snapshot of the immutable messages.
+class InboxTimeline {
+  InboxTimeline._(this._snapshot);
+
+  final List<InboxMessage> _snapshot;
+  late final threads = InboxThreads._index(_snapshot, snapshot: true);
+  late final newest = threads.timeline.reversed.toList(growable: false);
+  late final places = {for (final (i, m) in newest.indexed) m.rowId: i};
+
+  factory InboxTimeline(List<InboxMessage> messages, {InboxTimeline? previous}) {
+    if (previous != null && previous._unchanged(messages)) return previous;
+    return InboxTimeline._(List.unmodifiable(messages));
+  }
+
+  bool _unchanged(List<InboxMessage> messages) {
+    if (_snapshot.length != messages.length) return false;
+    for (var i = 0; i < messages.length; i++) {
+      if (!identical(_snapshot[i], messages[i])) return false;
+    }
+    return true;
+  }
 }

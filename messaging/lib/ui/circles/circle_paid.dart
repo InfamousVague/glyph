@@ -1,8 +1,8 @@
 /// Circle settings › Pricing, the owner preview, and the member's pass and post balance.
 ///
 /// Every payment goes from the built-in wallet through its approval sheet (lib/ui/wallet/own_approve.dart): letting the
-/// circle's pass take the price, then paying. None of it is offered on an iPhone or iPad (Matt: "skip iOS features for
-/// now"): the App Store has content bought in an app paid through Apple. A member who paid elsewhere reads there as
+/// circle's pass take the price, then paying. None of it is offered on an iPhone or iPad: the App Store has content
+/// bought in an app paid through Apple. A member who paid elsewhere reads there as
 /// anywhere.
 library;
 
@@ -13,31 +13,50 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide_more.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/paid_circle.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../../platform_info.dart';
 import '../../store_build.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../../wallet/wallet.dart';
+import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart' show VoiceChannel;
-import '../common.dart';
+import '../common/common.dart';
+import '../calls/watched.dart';
 import '../wallet/own_approve.dart';
 import '../wallet/wallet_screen.dart' show WalletScreen;
+import 'circle_device.dart';
 import 'circle_invite_card.dart' show CircleInviteCard, CircleInviteRow, joinCircleInvite;
 import 'circle_screen.dart' show CircleRowFace;
 import 'circle_settings.dart' show CircleSettingsSection, openCircleSettingsFull;
-import '../computers.dart' show PairButton;
+import '../account/computers.dart' show PairButton;
 import 'new_circle.dart' show circlePeople;
 
 part 'circle_pass_ui.dart';
 
 /// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
-bool get paidCirclesHere => !StoreBuild.on && !PlatformInfo.isIOS && OwnChain.circlePass != null && WalletAsset.stardust != null;
+bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments && OwnChain.circlePass != null && WalletAsset.stardust != null;
+
+/// Tells as whether this person can pay for a post may have changed (HangoutRoom.mayPay): their wallet, what the chain
+/// says, or a post of theirs, in any space and from any of their devices. No space tells of it.
+Listenable get payChanges => Listenable.merge([Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]);
+
+/// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
+/// the sheet and again before the wallet can submit the approved call.
+Future<bool> _approveCircleCall(BuildContext? context, OwnSendQuote quote, String name, bool Function() current) async {
+  void check() {
+    if (context == null || !context.mounted || !paidCirclesHere || !current()) {
+      throw WalletError('Access changed. Review the current terms.'.t);
+    }
+  }
+
+  check();
+  final approved = await approveOwnSend(context!, quote, name: name);
+  if (approved) check();
+  return approved;
+}
 
 /// Stardust written for a person: "10", "0.25".
 String stardustWords(BigInt units) => coinsWords(units, places: 18);
@@ -61,7 +80,8 @@ enum _Access { none, once, period }
 
 /// Circle settings › Paid.
 class CirclePaidSection extends StatefulWidget {
-  const CirclePaidSection({super.key, required this.circle});
+  const CirclePaidSection({super.key, required this.circle, this.device = const CircleDevice()});
+  final CircleDevice device;
   final Circle circle;
 
   @override
@@ -75,10 +95,18 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
   final _days = TextEditingController();
   final _post = TextEditingController();
 
+  /// What may be collected comes with a post, shown in its space or held back, and the settings are not drawn again for
+  /// what is written in the spaces.
+  late final Look _paidPosts;
+
   @override
   void initState() {
     super.initState();
     _reset(widget.circle.manifest.pay);
+    _paidPosts = Look(Listenable.merge([Voice.instance.messageChanges, PaidPosts.instance.receiptChanges]), () {
+      final pay = (Circles.instance.bySeed(widget.circle.seed) ?? widget.circle).manifest.pay;
+      return pay == null ? const [] : PaidPosts.instance.toCollect(pay);
+    }, () => setState(() {}));
   }
 
   bool _busy = false;
@@ -100,6 +128,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   @override
   void dispose() {
+    _paidPosts.dispose();
     _search.dispose();
     _price.dispose();
     _days.dispose();
@@ -240,13 +269,18 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
       if (!free && pay.billsPosts) 'Announcement replies are free.'.t,
     ].join('\n');
     if (!await _review(c, 'Review changes'.t, detail, free ? 'Make it free again'.t : 'Save prices'.t)) return;
-    final latest = Circles.instance.bySeed(c.seed);
-    if (latest == null ||
-        !paidCirclesHere ||
-        latest.manifest.ownerId != Circles.instance.signer?.id ||
-        current != _was ||
-        latest.manifest.pay != current ||
-        wallet.own?.address != own.address) {
+    bool unchanged() {
+      final latest = Circles.instance.bySeed(c.seed);
+      return latest != null &&
+          latest.manifest.isSigned &&
+          paidCirclesHere &&
+          latest.manifest.ownerId == Circles.instance.signer?.id &&
+          current == _was &&
+          latest.manifest.pay == current &&
+          wallet.own?.address == own.address;
+    }
+
+    if (!unchanged()) {
       setState(() => _said = 'Access changed. Review the current terms.'.t);
       return;
     }
@@ -264,7 +298,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         to: pay.contract,
         value: BigInt.zero,
         call: 'terms',
-        approve: (q) => approveOwnSend(context, q, name: c.name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name, unchanged),
       );
       final ok = await Circles.instance.setPay(c, free ? null : pay);
       if (mounted) {
@@ -284,8 +318,13 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   /// Brings [r], [id]'s newest receipt, to the CirclePass: its payee (this wallet) is paid what it adds.
   Future<void> _collect(CirclePay pay, String id, SpendReceipt r) async {
-    final wallet = Wallet.instance;
-    if (wallet.own == null || _busy) return;
+    final wallet = Wallet.instance, c = widget.circle;
+    final own = wallet.own;
+    if (own == null || _busy) return;
+    bool current() =>
+        wallet.own?.address == own.address &&
+        Circles.instance.signer?.id == c.manifest.ownerId &&
+        Circles.instance.bySeed(c.seed)?.manifest.pay == pay;
     setState(() {
       _busy = true;
       _said = null;
@@ -298,9 +337,9 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         to: pay.contract,
         value: BigInt.zero,
         call: 'collect',
-        approve: (q) => approveOwnSend(context, q, name: widget.circle.name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name, current),
       );
-      PaidPosts.instance.collected(pay, id, r.wallet);
+      PaidPosts.instance.collected(pay, id, r.wallet, receipt: r);
       if (mounted) setState(() => _said = 'Collected. It reaches your wallet in a few seconds.'.t);
     } on WalletError catch (e) {
       if (mounted) setState(() => _said = e.message);
@@ -319,10 +358,10 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     final pay = c.manifest.pay;
     final collect = pay == null || !pay.billsPosts ? const <({String id, SpendReceipt r})>[] : PaidPosts.instance.toCollect(pay);
     if (StoreBuild.on) return const SizedBox.shrink();
-    if (!paidCirclesHere) {
+    if (!paidCirclesHere || widget.device.restrictPayments) {
       return SettingsCallout(
         child: Text(
-          PlatformInfo.isIOS
+          widget.device.restrictPayments
               ? 'Make a circle paid from Uplink on Android or a computer.'.t
               : 'Paid circles open once their contract is on {network}.'.tf({'network': OwnChain.chain.name}),
         ),
@@ -518,7 +557,8 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 /// Offers a pass purchase or extension, or a deposit for posts. Active members
 /// can do both from the same page. The wallet approves each operation.
 class PaidCircleCard extends StatefulWidget {
-  const PaidCircleCard({super.key, required this.circle, required this.reading, this.renew = false, this.add = false, this.leaving = false});
+  const PaidCircleCard({super.key, required this.circle, required this.reading, this.renew = false, this.add = false, this.leaving = false, this.device = const CircleDevice()});
+  final CircleDevice device;
   final bool renew, add, leaving;
   final Circle circle;
 
@@ -561,7 +601,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
         to: pay.contract,
         value: cost,
         call: 'allow',
-        approve: (q) => approveOwnSend(context, q, name: name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, name, current),
       );
       if (!current()) {
         if (mounted) setState(() => _said = 'Access changed. Review the current terms.'.t);
@@ -574,7 +614,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
         to: pay.contract,
         value: cost,
         call: 'pay',
-        approve: (q) => approveOwnSend(context, q, name: name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, name, current),
       );
       if (mounted) setState(() => _said = 'Payment submitted. Waiting for confirmation…'.t);
       final me = member;
@@ -611,9 +651,9 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
     }
     final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
     final choices = <Widget>[];
-    if (!paidCirclesHere) {
+    if (!paidCirclesHere || widget.device.restrictPayments) {
       choices.add(
-        Text(PlatformInfo.isIOS ? 'Pay for this circle from Uplink on Android or a computer.'.t : 'Paying isn\'t open on this network yet.'.t, style: style),
+        Text(widget.device.restrictPayments ? 'Pay for this circle from Uplink on Android or a computer.'.t : 'Paying isn\'t open on this network yet.'.t, style: style),
       );
     } else if (Wallet.instance.own == null) {
       choices.add(Text('Make an Uplink wallet in Settings › Wallet to pay.'.t, style: style));
@@ -725,7 +765,8 @@ class _PostBalancesSectionState extends State<PostBalancesSection> {
         to: pay.contract,
         value: BigInt.zero,
         call: call,
-        approve: (q) => approveOwnSend(context, q, name: c.name),
+        approve: (q) => _approveCircleCall(mounted ? context : null, q, c.name,
+            () => wallet.own?.address == own.address && Circles.instance.signer?.id == me && Circles.instance.bySeed(c.seed)?.manifest.pay == pay),
       );
       if (mounted) setState(() => _said = done);
       for (var i = 0; i < 10; i++) {

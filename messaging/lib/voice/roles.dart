@@ -2,11 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'voice.dart' show SpaceKind;
 
-/// Roles and permissions in a hangout, as Discord has them (Matt, 2026-11-15: "Implement a permissions system similar
-/// to discord for hangouts ... make default roles such as admin, moderator, member").
+/// Roles and permissions in a hangout, as Discord has them.
 ///
 /// **Who decides.** A hangout has an owner: the install that made it, named by its public key in the channel itself
 /// (VoiceChannel.owner), so everyone who has the link knows it. The owner can do everything and can't be removed.
@@ -27,13 +26,11 @@ enum Perm {
   ban('Ban', 'Keep someone out for good'),
   manageMessages('Manage messages', 'Delete anyone\'s messages'),
 
-  // A Files space's (Matt, 2026-11-17: "add full functionality for filesharing in a space when the space is designated
-  // a Files Space"): members add files, moderators and admins rename or delete anyone's.
+  // A Files space's: members add files, moderators and admins rename or delete anyone's.
   uploadFiles('Add files', 'Add files to a Files space'),
   manageFiles('Manage files', 'Rename or delete anyone\'s files'),
 
-  // A feed (Matt, 2026-12-10, for a trading app built on the SDK whose leaders post and whose members talk under each
-  // post; "yes" to a comment permission): writing in a thread, under a post, and not in the chat itself. Send messages
+  // A feed: writing in a thread, under a post, and not in the chat itself. Send messages
   // covers it ([Roster.can]), so a roster from before it reads as it did, and the roles a space starts with don't name
   // it. A build from before it keeps it as a role's [Role.extra] but shows nobody's comments who has it alone.
   comment('Comment', 'Write under posts, in their threads, without starting new ones');
@@ -80,7 +77,7 @@ class Role {
   /// Admin 30, moderator 20, member 10; others in between or below.
   final int rank;
 
-  /// The colour names are drawn in, as a Discord role's (Matt, 2026-11-17: "assign role colors like discord does"):
+  /// The colour names are drawn in, as a Discord role's:
   /// `#rrggbb`, chosen on the role's page; null takes [defaultColor]. Written into the roster only where chosen, so a
   /// roster nobody coloured reads the same to a build from before colours.
   final String? color;
@@ -207,7 +204,7 @@ class Roster {
 
   /// The owner's id on the hub, from their key; empty where there is no owner.
   /// Worked out once for a key and kept: every row of a space asks whose it is as it is drawn, and a hash in pure
-  /// Dart for each was a tenth of what a space's page cost to build (docs/performance-audit.md, "Calls").
+  /// Dart for each was a tenth of what a space's page cost to build (docs/reports/performance-audit.md, "Calls").
   String get ownerId => owner.isEmpty ? '' : (_ownerIds[owner] ??= NetCrypto.idOf(NetCrypto.unhex(owner)));
   static final Map<String, String> _ownerIds = {};
 

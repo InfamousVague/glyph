@@ -9,7 +9,7 @@ import 'hub_manage_link.dart' if (dart.library.js_interop) 'hub_manage_link_web.
 import 'limits.dart';
 import 'relay_stats.dart';
 
-/// A circle relay on another device, managed from this one (docs/CIRCLE_RELAYS.md, section 9; Matt, 2026-12-06: a home
+/// A circle relay on another device, managed from this one (docs/network/circle-relays.md, section 9; Matt, 2026-12-06: a home
 /// server behind CGNAT with an 8 TB drive). The headless relay prints a pairing code; once paired (its `managers.json`
 /// keeps this device's hub key), Settings › Host Relay's wizard and dashboard work on it through [RemoteRelay], a
 /// [ManagedRelay] like the one on this device, by `manage {op, body}` requests over the official relays, signed by this
@@ -59,7 +59,7 @@ class RemoteRelays extends ChangeNotifier {
 
   static const key = 'relay_remote';
 
-  /// Its problems, in English: the screens say them in the person's language (lib/ui/remote_relay_ui.dart).
+  /// Its problems, in English: the screens say them in the person's language (lib/ui/network/remote_relay_ui.dart).
   static const noCode = 'Type the code your relay printed.', noLink = 'This build can\'t pair with a relay on another device yet.';
 
   final String Function(String key) _read;
@@ -311,8 +311,7 @@ class RemoteRelay extends ChangeNotifier implements ManagedRelay {
   @override
   void chooseCircle(String room, bool on, {required String name}) {
     // A copy: with none chosen yet, circlesChosen is a constant set, and adding to it threw, so the first circle
-    // chosen for a relay on another device was never kept nor offered (Matt, 2026-12-06: "when i try to offer the
-    // server to alpha testers nothing happens").
+    // chosen for a relay on another device was never kept nor offered.
     final now = {...circlesChosen};
     on ? now.add(room) : now.remove(room);
     _write('${circlesKey}_${paired.relay}', jsonEncode(now.toList()));

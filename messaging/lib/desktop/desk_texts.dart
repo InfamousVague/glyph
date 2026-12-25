@@ -10,9 +10,7 @@ import '../standalone/standalone.dart';
 import 'link/link.dart' show PhoneLink;
 import 'remote.dart';
 
-/// A computer of its own with a phone linked for its texts (Matt, 2026-12-11: "Rework the app so that desktop stands on
-/// it's own by default linking a phone should be a secondary optional step that you can do just to sync things over the
-/// network and sync SMS").
+/// A computer of its own with a phone linked for its texts.
 ///
 /// Everything the computer is stays its own ([own]): who it is, its Uplink account, friends by username and the
 /// conversations with them, circles, its choices. Linking a phone takes none of that over, and moves nothing: it only
@@ -144,8 +142,8 @@ class DeskTexts implements SmsCalls, CapableCalls, OwnNetworkCalls {
 }
 
 /// Which Uplink account the linked phone is on, as it last said, beside this computer's own (Settings › Your phone):
-/// one account on both is what keeps chats, friends and circles the same on each (Matt, 2026-12-11: same account on
-/// both). Asked of the phone read-only each time the link comes up: a handover of its friends' list alone, with none of
+/// one account on both is what keeps chats, friends and circles the same on each. Asked of the phone read-only each
+/// time the link comes up: a handover of its friends' list alone, with none of
 /// this computer's sent, changes nothing on the phone (lib/friends/handover.dart).
 class DeskPhoneAccount {
   DeskPhoneAccount._();

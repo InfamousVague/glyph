@@ -1,6 +1,5 @@
 /// Cleaner: deletes whole conversations by what the list sorted them as, in bulk, showing how far it has got as it
-/// goes (Matt, 2026-11-14: "add a "Cleaner" plugin that allows us to bulk delete messages by category and shows
-/// deletion progress in real time").
+/// goes.
 ///
 /// A button in the list's header opens a sheet of the list's groups: Codes, Spam, each kind of text, and Personal &
 /// other, each with how many conversations it has. Nothing is ticked to begin with. Ticked ones are deleted after a
@@ -15,12 +14,10 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../kit/semantic_colors.dart';
-import '../ui/common.dart' show panelAlignment;
+import '../ui/common/common.dart' show panelAlignment;
 
 class CleanerPlugin extends UplinkPlugin {
   const CleanerPlugin()
@@ -38,10 +35,8 @@ class CleanerPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => LucideMore.brushCleaning;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['sorting'];
 
@@ -57,14 +52,12 @@ class CleanerPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.listHeader.fill((place, prefs) {
-          // Only while there is something to clean: a kind besides personal texts (Matt, 2026-11-19, of hiding the brush
-          // when there's nothing to clean: "Yes, hide it"). Personal conversations alone are not cleaned in bulk.
+          // Only while there is something to clean: a kind besides personal texts. Personal conversations alone are not cleaned in bulk.
           if (place.section != null || !place.groups.any((g) => g.id != ListGroup.othersId) || !Sms.can('deleteThreads')) return const [];
           return [
             PluginAction(
               label: 'Clean up',
               icon: LucideMore.brushCleaning,
-              // Matt, 2026-11-14: "I wan the cleanup brush to be more subdued".
               quiet: true,
               run: (host) => host.present((context) => CleanerSheet(groups: place.groups, delete: host.deleteThread, reload: host.reload)),
             ),
@@ -162,10 +155,10 @@ class CleanerSheetState extends State<CleanerSheet> {
               color: onPress == null
                   ? t.color('app-paper-3')
                   : quiet
-                      ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper')
+                      ? t.color(state.pressed ? 'app-paper-3' : 'app-paper')
                       : danger
-                          ? red.withValues(alpha: state.pressed ? 0.85 : state.hovered ? .92 : 1)
-                          : t.color('app-accent').withValues(alpha: state.hovered ? .92 : 1),
+                          ? red.withValues(alpha: state.pressed ? 0.85 : 1)
+                          : t.color('app-accent'),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: quiet ? Border.all(color: t.color('app-rule')) : null,
             ),
@@ -194,7 +187,7 @@ class CleanerSheetState extends State<CleanerSheet> {
               semanticLabel: '${g.label}, ${_count(g.threads.length)}, ${_ticked.contains(g.id) ? 'ticked' : 'not ticked'}',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(3)),
-                decoration: BoxDecoration(color: state.pressed || state.hovered ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+                decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
                 child: Row(children: [
                   AppIcon(g.icon, size: 18, color: t.color('app-ink')),
                   SizedBox(width: t.space(3)),

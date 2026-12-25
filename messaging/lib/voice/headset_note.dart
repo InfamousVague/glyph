@@ -1,10 +1,9 @@
-/// A Bluetooth headset in call mode, said in the call (the 2026-12-04 deep dive; Matt: "When I listen to spotify while
-/// in a voice call on uplink on mac and windows it makes the audio quieter still it's also lower quality almost like
-/// it's sending over different channels"). A classic Bluetooth headset whose microphone is in use plays everything, the
+/// A Bluetooth headset in call mode, said in the call (the 2026-12-04 deep dive). A classic Bluetooth headset whose
+/// microphone is in use plays everything, the
 /// call, music and every other app, as a phone call: mono, at 16 or 24 kHz, and quieter, until its microphone is let go
 /// of. The system and the headset do that, not Uplink, and the one whole cure is another microphone. So while a call
 /// plays to such a headset and talks through it, the call says so, with one press to make this computer's own
-/// microphone the system's, which the call follows (lib/ui/headset_line.dart).
+/// microphone the system's, which the call follows (lib/ui/calls/headset_line.dart).
 ///
 /// - **Mac**: the call's speaker is a Bluetooth device running below 44.1 kHz (MusicOut.way in
 ///   macos/Runner/MusicSink.swift, which the music without loss already asks: LosslessWhy.callHeadset), the call talks
@@ -24,7 +23,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../platform_info.dart';
 import 'music_sink.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 
 /// This computer's own microphone, as the system names it: by its UID ([id]), which the call's WebRTC lists it by too,
 /// and its name ([name]).
@@ -59,7 +58,7 @@ class MicNotSwitched implements Exception {
 typedef HeadsetOffer = ({String headset, OwnMic mic});
 
 abstract final class HeadsetNote {
-  /// How often a call looks again: a headset is put on, or its microphone let go of (lib/voice/rtc.dart lets go of a
+  /// How often a call looks again: a headset is put on, or its microphone let go of (packages/uplink_voice/lib/rtc.dart lets go of a
   /// headset's after a while muted), at any time. A look opens nothing: it reads what the system says of two devices.
   static const lookEvery = Duration(seconds: 2);
 
@@ -111,7 +110,7 @@ abstract final class HeadsetNote {
   ///
   /// The press changes the system's own microphone, which a call follows where it is told none ([RtcMedia.input]
   /// empty): none chosen in Settings › Voice and video, or a Mac's call without Apple's voice processing, which is told
-  /// the system's own alone (lib/voice/rtc.dart). Where it talks through one chosen, nothing is said. Where the system's
+  /// the system's own alone (packages/uplink_voice/lib/rtc.dart). Where it talks through one chosen, nothing is said. Where the system's
   /// own is this computer's already, or another that is no headset's (a USB microphone), the headset's microphone is
   /// some other app's: changing the system's would change only what the person chose.
   static Future<HeadsetOffer?> look(RtcMedia media, {AppState? app}) async {
@@ -127,7 +126,7 @@ abstract final class HeadsetNote {
   /// (MusicOut.useMic): the call, talking through the system's own, follows it, and the headset, its microphone let go
   /// of, plays as it should again. The call's WebRTC is not told a microphone, and nothing is kept in Settings › Voice
   /// and video: a Mac's call without Apple's voice processing, as a call is unless "Lower other sounds in calls" is on,
-  /// can be told no microphone but the system's own (lib/voice/rtc.dart: one chosen in it stopped the call's sound
+  /// can be told no microphone but the system's own (packages/uplink_voice/lib/rtc.dart: one chosen in it stopped the call's sound
   /// until it ended, measured 2026-12-04). Throws [MicNotSwitched] where the system would not.
   static Future<void> use(OwnMic mic) async {
     final test = useForTest;

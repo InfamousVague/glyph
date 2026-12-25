@@ -1,12 +1,7 @@
-/// A network's workspaces (Matt, 2026-12-08: "make it so slack workspaces show on the navigation rail and replicate a
-/// slack workspace as a circle layout so we can browse users and channels in a slack community from within the app
-/// make sure all features of slack are covered and update plugins to be able to support any of the new feature we
-/// need").
+/// A network's workspaces.
 ///
-/// A workspace is a community of its own on a network: Slack's workspaces (sidecar/slack/PROTOCOL.md, Workspaces) and
-/// Discord's servers (sidecar/discord/PROTOCOL.md, Servers; Matt, 2026-12-09: "have discord servers render the same way
-/// slack communities do where it's a clone of the actual server in Uplink so messages can go through the discord
-/// server when not DMs leaving out voice chats for now"). Each is a face on the navigation rail (lib/ui/nav_rail.dart)
+/// A workspace is a community of its own on a network: Slack's workspaces (native/bridges/slack/PROTOCOL.md, Workspaces) and
+/// Discord's servers (native/bridges/discord/PROTOCOL.md, Servers). Each is a face on the navigation rail (lib/ui/shell/nav_rail.dart)
 /// and opens as a circle does (lib/ui/workspace/workspace_screen.dart): its channels, its direct messages, its people.
 /// Its chats are the network's own chats ([InboxNetwork.chats]); what is here is what a chat list cannot say: which
 /// workspace a chat is of, the channels not joined, who is in one, its topic, pins, search, profiles, presence and who
@@ -45,8 +40,7 @@ class InboxWorkspace {
   final bool connected;
 
   /// Muted as a whole in the service (a Discord server muted there), and until when (null: for as long as it is left
-  /// so). Its chats then count nothing on the rail and make no notification (Matt, 2026-12-09: "a muted server on
-  /// discord isn't muted on uplink").
+  /// so). Its chats then count nothing on the rail and make no notification.
   final bool muted;
   final DateTime? mutedUntil;
 
@@ -244,8 +238,7 @@ enum WorkspaceFeature {
   signInEach,
 
   /// Choosing which workspaces are in Uplink, each switched on or off on the network's settings page (Discord's, whose
-  /// one sign-in is every server; Matt, 2026-12-10: "allow picking and choosing which discord servers to sync in
-  /// uplink from the plugin settings page"). One switched off is left out: not on the rail, nothing of it loaded,
+  /// one sign-in is every server). One switched off is left out: not on the rail, nothing of it loaded,
   /// counted or notified. A new one is on. One left on can be hidden from the rail alone ([InboxWorkspaces.setHidden]).
   chooseSynced,
 }
@@ -277,8 +270,6 @@ class WorkspaceMember {
   final String phone;
 
   bool get active => presence == 'active';
-
-  WorkspaceMember withPresence(String p) => WorkspaceMember(id: id, name: name, handle: handle, avatar: avatar, title: title, statusText: statusText, statusEmoji: statusEmoji, tz: tz, presence: p, bot: bot, admin: admin, owner: owner, email: email, phone: phone);
 
   factory WorkspaceMember.of(Map m) => WorkspaceMember(
         id: '${m['id'] ?? ''}',
@@ -427,19 +418,43 @@ List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
               if (!w.hidden(ws.id)) (n, ws),
     ];
 
+/// How many chats have been gone through to count what waits in the workspaces so far: counted for
+/// test/ui/shell/perf_audit6_shell_test.dart.
+@visibleForTesting
+int workspaceChatsCounted = 0;
+
 /// How many of a workspace's chats wait unread, and how many of those name this account. A chat muted in the service
 /// (a Discord channel, its category or its whole server muted there) counts nothing, as its row in the workspace
-/// shows no count either (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
-({int unread, int mentions}) workspaceCounts(InboxNetwork n, InboxWorkspace ws) {
+/// shows no count either.
+({int unread, int mentions}) workspaceCounts(InboxNetwork n, InboxWorkspace ws) => ws.mutedNow ? _nothingWaits : _waitingIn(n)[ws.id] ?? _nothingWaits;
+
+/// [railWorkspaces], each with its [workspaceCounts]. A network's chats are gone through once for all its workspaces
+/// together: once for each of them was servers times chats at every event of a network (the sixth performance audit,
+/// shell1).
+List<(InboxNetwork, InboxWorkspace, ({int unread, int mentions}))> railWorkspaceCounts() {
+  final waiting = <InboxNetwork, Map<String, ({int unread, int mentions})>>{};
+  return [
+    for (final (n, ws) in railWorkspaces()) (n, ws, ws.mutedNow ? _nothingWaits : (waiting[n] ??= _waitingIn(n))[ws.id] ?? _nothingWaits),
+  ];
+}
+
+const _nothingWaits = (unread: 0, mentions: 0);
+
+/// What waits in each workspace of [n], by the workspace's id: a workspace not muted counts this ([workspaceCounts]).
+Map<String, ({int unread, int mentions})> _waitingIn(InboxNetwork n) {
   final w = workspacesOf(n);
-  if (w == null || ws.mutedNow) return (unread: 0, mentions: 0);
-  var unread = 0, mentions = 0;
+  if (w == null) return const {};
+  final out = <String, ({int unread, int mentions})>{};
   for (final c in n.shownChats) {
-    if (c.unread <= 0 || c.muted || w.workspaceOf(c.id)?.id != ws.id) continue;
-    unread++;
+    workspaceChatsCounted++;
+    if (c.unread <= 0 || c.muted) continue;
+    final id = w.workspaceOf(c.id)?.id;
+    if (id == null) continue;
     final kind = w.kindOf(c.id);
     // A direct message is said to this account: each counts as a mention, as in Slack's own sidebar.
-    mentions += kind == WorkspaceChatKind.dm || kind == WorkspaceChatKind.group ? c.unread : (w.channelOf(c.id)?.mentions ?? 0);
+    final mentions = kind == WorkspaceChatKind.dm || kind == WorkspaceChatKind.group ? c.unread : (w.channelOf(c.id)?.mentions ?? 0);
+    final had = out[id] ?? _nothingWaits;
+    out[id] = (unread: had.unread + 1, mentions: had.mentions + mentions);
   }
-  return (unread: unread, mentions: mentions);
+  return out;
 }

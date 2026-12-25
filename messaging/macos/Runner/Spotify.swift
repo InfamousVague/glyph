@@ -3,15 +3,14 @@ import FlutterMacOS
 import Foundation
 import WebRTC
 
-/// Spotify in a circle's calls, the Mac's half (lib/voice/spotify_app.dart; Matt, 2026-11-25: "add a spotify plugin for
-/// circles that allows a user to add songs to a queue and play them from spotify"): the `ghost/spotify` channel.
+/// Spotify in a circle's calls, the Mac's half (lib/voice/spotify_app.dart): the `ghost/spotify` channel.
 ///
 /// - Spotify's own buttons, pressed by AppleScript: play a song, pause, go on, seek, and what it is playing. Nothing of
 ///   Spotify's is decoded or signed in to here, and it is never opened: where it is not running, that is what is said.
 ///   The only thing ever put into a script is a track's id, and only one of 22 letters and digits.
 /// - Its sound (SpotifySound.swift), and the connections that send it (MusicLink.swift).
 ///
-/// Nothing here runs until this Mac's person pressed Start (lib/ui/spotify_panel.dart).
+/// Nothing here runs until this Mac's person pressed Start (lib/ui/inbox/spotify_panel.dart).
 final class Spotify: NSObject {
   static let shared = Spotify()
   private var channel: FlutterMethodChannel?
@@ -197,7 +196,7 @@ final class Spotify: NSObject {
     l.queue.async { _ = l }
   }
 
-  /// A server to find a way through by, as the call has it (lib/voice/rtc.dart, RtcMedia.iceServers).
+  /// A server to find a way through by, as the call has it (packages/uplink_voice/lib/rtc.dart, RtcMedia.iceServers).
   private static func server(_ m: [String: Any]) -> RTCIceServer? {
     let urls = m["urls"] as? [String] ?? (m["urls"] as? String).map { [$0] } ?? (m["url"] as? String).map { [$0] } ?? []
     if urls.isEmpty { return nil }

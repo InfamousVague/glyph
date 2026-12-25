@@ -1,40 +1,40 @@
-/// Making a circle, adding a space to one, and a circle's settings (Matt, 2026-11-17: "make a new design for [circles]
-/// ... simpler and easier to digest ... use iconography and color where possible"): a name, one of the app's hues, an
+/// Making a circle, adding a space to one, and a circle's settings: a name, one of the app's hues, an
 /// icon or a picture, previewed on the circle's face as they are chosen, its first spaces and friends to bring; a
 /// space's name, kind (three big cards, each in its colour) and heading; and, in settings, its people and their roles,
 /// its invite link and QR code, arranging its spaces, and leaving or deleting it.
 library;
 
 import 'dart:async';
-import '../interaction_motion.dart';
-import '../../analytics/analytics.dart';
-import '../../platform_info.dart';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../agents/agent.dart' show SpaceAgentMode;
+import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
+import '../../claude/assistant.dart' show Assistant;
 import '../../me/me.dart';
 import '../../circles/sms_space.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
-import '../../voice/hangout.dart' show HangoutRoom;
+import '../../voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import '../../voice/voice.dart';
-import '../common.dart';
-import '../profile_card.dart';
+import '../common/common.dart';
+import '../common/agent_badge.dart' show spaceAgentModeIcon;
+import '../look/interaction_motion.dart';
+import '../motion/motion.dart';
+import '../people/profile_card.dart';
 import '../dialup/bevel.dart';
-import '../shell.dart';
+import '../shell/shell.dart';
 import '../../sms.dart' show Sms;
 import 'blend_ui.dart' show JoinBlendSection;
+import 'circle_device.dart';
 import 'circle_face.dart';
 import 'circle_settings.dart';
 import 'circle_picture.dart';
@@ -70,7 +70,8 @@ class CircleHuePicker extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final folded = {for (final h in circleHues) settingsHue(t.child(attrs: {'hue': h})).toARGB32()}.length < circleHues.length;
-    final swatches = Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
+    final square = bevel || circleFaceSquare(t);
+    final swatches = TravelScope(over: true, axis: Axis.horizontal, child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
       for (final h in circleHues)
         GlacierPressable(
           key: ValueKey('circle-hue-$h'),
@@ -79,27 +80,28 @@ class CircleHuePicker extends StatelessWidget {
           builder: (context, state) {
             final chosen = h == value;
             final fill = t.hueSwatch(h);
-            return Container(
+            final ink = fill.computeLuminance() > 0.45 ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+            return TravelMark(on: chosen, color: const Color(0x00000000), border: t.color('app-ink'), line: 2, radius: square ? 0 : 19, child: Container(
               width: 38,
               height: 38,
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                shape: bevel || circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
-                border: Border.all(color: chosen ? t.color('app-ink') : state.hovered ? t.color('app-ink-3') : const Color(0x00000000), width: 2),
+                shape: square ? BoxShape.rectangle : BoxShape.circle,
+                border: Border.all(color: const Color(0x00000000), width: 2),
               ),
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  shape: bevel || circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
+                  shape: square ? BoxShape.rectangle : BoxShape.circle,
                   color: fill,
                   border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
                 ),
-                child: chosen ? AppIcon(Lucide.check, size: 16, strokeWidth: 3, wash: false, color: fill.computeLuminance() > 0.45 ? const Color(0xFF000000) : const Color(0xFFFFFFFF)) : null,
+                child: PickTick(on: chosen, size: 16, width: 2.4, color: ink, child: AppIcon(Lucide.check, size: 16, strokeWidth: 3, wash: false, color: ink)),
               ),
-            );
+            ));
           },
         ),
-    ]);
+    ]));
     if (!folded) return swatches;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       swatches,
@@ -137,7 +139,7 @@ class CircleIconPicker extends StatelessWidget {
                   position: DecorationPosition.foreground,
                   decoration: BoxDecoration(
                     shape: circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
-                    border: state.hovered && name != value ? Border.all(color: t.color('app-ink-3')) : null,
+                    border: null,
                   ),
                   child: CircleFace(hue: hue, icon: name, size: cell.clamp(32.0, 44.0), selected: name == value),
                 ),
@@ -245,7 +247,7 @@ class _KindCard extends StatelessWidget {
               duration: const Duration(milliseconds: 160),
               padding: pad,
               decoration: BoxDecoration(
-                color: chosen ? settingsHueWash(t) : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                color: chosen ? settingsHueWash(t) : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('lg')),
                 border: Border.all(color: chosen ? hue : t.color('app-rule'), width: chosen ? 2 : 1),
               ),
@@ -374,6 +376,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
     if (!mounted) return;
     setState(() => _making = false);
     toast(context, friends.isEmpty ? '${c.name} made' : '${c.name} made and shared with ${friends.length - missed.length}${missed.isEmpty ? '' : '; couldn\'t reach ${missed.map((f) => f.shown).join(', ')}'}');
+    sendOver(context, from: Places.sending, to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 76, selected: true, ringed: false));
     if (shell != null) {
       shell.close();
       shell.openCircle(c);
@@ -421,7 +424,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
             final friends = _buddies.roomFriends;
             return _form([
                 // The circle as it will look: its face, name and first spaces.
-                Center(child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).controlMotion(context, ControlEffect.identity, value: (_hue, _icon))),
+                Center(child: Leaving(id: Places.sending, child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).controlMotion(context, ControlEffect.identity, value: (_hue, _icon)))),
                 SizedBox(height: t.space(2)),
                 Text(name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold')),
                 SizedBox(height: t.space(2)),
@@ -483,7 +486,8 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
 
 /// A new space in [circle]: its kind as three cards, its name, and a heading (those the circle has offered to tap).
 class NewCircleSpaceScreen extends StatefulWidget implements UsagePage {
-  const NewCircleSpaceScreen({super.key, required this.circle, this.section});
+  const NewCircleSpaceScreen({super.key, required this.circle, this.section, this.device = const CircleDevice()});
+  final CircleDevice device;
   final Circle circle;
   final String? section;
 
@@ -499,13 +503,14 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
   final _name = TextEditingController();
   late final _section = TextEditingController(text: widget.section ?? '');
   SpaceKind _kind = SpaceKind.text;
+  SpaceAgentMode _agentMode = SpaceAgentMode.mixed;
   bool _adding = false;
 
   /// An SMS space: people without the app are in it by text from this phone (lib/circles/sms_space.dart).
   bool _sms = false;
 
   /// Whether this device can text for a space: an Android phone, the phone's texting app being this one.
-  static bool get _canText => !kIsWeb && PlatformInfo.isAndroid;
+  bool get _canText => widget.device.canHostSms;
 
   @override
   void initState() {
@@ -527,8 +532,12 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
     setState(() => _adding = true);
     final circle = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
     final me = SmsSpaces.instance.me;
-    final sms = _sms && _kind == SpaceKind.text && _canText && me != null;
-    final s = await Circles.instance.addSpace(circle, _name.text.trim().isEmpty ? (sms ? 'Texts' : spaceKindTitle(_kind)) : _name.text, kind: _kind, section: _section.text, extra: sms ? {'sms': {'by': me}} : const {});
+    final sms = _sms && _kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText && me != null;
+    final extra = <String, Object?>{
+      if (sms) 'sms': {'by': me},
+      if (_kind != SpaceKind.files && _agentMode != SpaceAgentMode.mixed) 'agm': _agentMode.wire,
+    };
+    final s = await Circles.instance.addSpace(circle, _name.text.trim().isEmpty ? (sms ? 'Texts' : spaceKindTitle(_kind)) : _name.text, kind: _kind, section: _section.text, extra: extra);
     if (!mounted) return;
     setState(() => _adding = false);
     if (s == null) {
@@ -554,9 +563,8 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
         child: _form([
             SizedBox(height: t.space(2)),
             SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
-            // A texting space may be an SMS space, texted for by this phone (Matt, 2026-11-19: "a special space in the
-            // circle called a "SMS Space" to text members").
-            if (_kind == SpaceKind.text && _canText) ...[
+            // A texting space may be an SMS space, texted for by this phone.
+            if (_kind == SpaceKind.text && _agentMode != SpaceAgentMode.agents && _canText) ...[
               gap,
               PaneSection(children: [
                 SettingRow(
@@ -595,7 +603,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                           builder: (context, state) => Container(
                             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                             decoration: BoxDecoration(
-                              color: typed == h ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+                              color: typed == h ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
                               borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full')),
                               border: Border.all(color: t.color('app-rule')),
                             ),
@@ -606,6 +614,33 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                   ),
               ],
             ),
+            if (_kind != SpaceKind.files) ...[
+              gap,
+              PaneSection(
+                title: 'Who can post',
+                description: Text(_agentMode.hint),
+                children: [
+                  SettingRow(
+                    key: const ValueKey('new-space-agent-mode'),
+                    icon: AppIcon(spaceAgentModeIcon(_agentMode), size: 18),
+                    label: 'Participants',
+                    value: Text(_agentMode.label),
+                    onPress: () => showChoices(context, title: 'Who can post in this space?', choices: [
+                      for (final mode in SpaceAgentMode.values)
+                        Choice(
+                          mode.label,
+                          mode == _agentMode ? Lucide.check : spaceAgentModeIcon(mode),
+                          () => setState(() {
+                            _agentMode = mode;
+                            if (mode == SpaceAgentMode.agents) _sms = false;
+                          }),
+                          hint: mode.hint,
+                        ),
+                    ]),
+                  ),
+                ],
+              ),
+            ],
             gap,
             _hued('green', PaneSection(children: [
               SettingRow(key: const ValueKey('circle-space-add'), icon: AppIcon(Lucide.plus, size: 18), label: _adding ? 'Adding…' : 'Add the space', onPress: _adding ? null : _add),
@@ -649,16 +684,66 @@ class CirclePerson {
   /// (GMFB-80: the members list drew everyone's initial).
   final HangoutRoom? room;
 
-  /// The nameplate they wear (lib/ui/name_tags.dart), as a space they are in heard it; yours for you. '' for none.
+  /// The nameplate they wear (lib/ui/name_tags/name_tags.dart), as a space they are in heard it; yours for you. '' for none.
   final String nameplate;
 
   String get role => owner ? 'Owner' : (admin ? 'Admin' : 'Member');
+
+  // Every field, their call by its room and name: each roster is made of new ones, and a row is drawn again only for
+  // someone of whom something changed.
+  Record get _facts => (id, name, owner, admin, guest, here, me, hue, roleName, roleId, status, room, nameplate, voice?.id, voice?.channel.room, voice?.channel.name);
+
+  @override
+  bool operator ==(Object other) => other is CirclePerson && other._facts == _facts;
+
+  @override
+  int get hashCode => _facts.hashCode;
+
+  /// How many rosters [circlePeople] made and how many messages it read for them (test/ui/circles/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int rosters = 0, messagesRead = 0;
 }
+
+/// Who wrote [HangoutRoom.messages], for [circlePeople]: gone through once for each list of them. A room makes a new list
+/// for every change of its messages, so what was read stays right while it holds the same one; somebody arriving,
+/// leaving or saying hi anywhere read every message of the circle again.
+class _Writers {
+  _Writers(List<HangoutMessage> messages) : length = messages.length {
+    CirclePerson.messagesRead += length;
+    final had = <(String, String?)>{};
+    for (final m in messages) {
+      if (had.add((m.from, m.circle?.id))) said.add((from: m.from, circle: m.circle));
+      if (m.name.isEmpty) continue;
+      final own = !Assistant.hosted.any((a) => a.name == m.note?.plugin);
+      // Oldest first, so the last of someone's own is their newest.
+      if (own || !names.containsKey(m.from)) names[m.from] = (name: m.name, at: m.at, own: own);
+    }
+  }
+
+  static final _of = Expando<_Writers>();
+  static _Writers of(List<HangoutMessage> messages) {
+    final kept = _of[messages];
+    return kept != null && kept.length == messages.length ? kept : _of[messages] = _Writers(messages);
+  }
+
+  final int length;
+
+  /// Each of them once for every circle of a blend they wrote from, and the name each last gave, with when, in the
+  /// order they first wrote: people who are otherwise alike are listed in the order they were found. An assistant's
+  /// answer may be sent by the member who hosts it, under the assistant's name ([_WroteAs.own] false): it names only
+  /// whoever wrote nothing else.
+  final said = <({String from, BlendTag? circle})>[];
+  final names = <String, _WroteAs>{};
+}
+
+/// The name someone wrote under, when, and whether the words were their own rather than an assistant's answer.
+typedef _WroteAs = ({String name, int at, bool own});
 
 /// Everyone [c] knows of: its owner and admins, whoever is in its room or one of its spaces now, and whoever has
 /// written in its spaces; each by the name they last gave, owner first, then admins, then the rest by name. A circle
 /// keeps no list of members (holding its link is being in it), so this is who has been seen.
 List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
+  CirclePerson.rosters++;
   final voice = Voice.instance;
   final me = Circles.instance.signer?.id ?? voice.me;
   final m = c.manifest;
@@ -666,6 +751,8 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, for (final id in m.adminGrants.keys) if (m.granted(id)) id};
   final here = <String>{...Circles.instance.presentIn(c)};
   final names = <String, String>{};
+  // Those of the names that are from what someone wrote, not from someone here saying theirs.
+  final wrote = <String, _WroteAs>{};
   // What each one present says of themselves: their status, else their game.
   final saying = <String, String>{};
   // A space each one present is in, to ask for their picture.
@@ -677,9 +764,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   String same(String id) => id == ownerNow ? id : circles.sameAs(id);
   // Who came in by another circle of a blend (lib/circles/blend.dart), as their message or greeting is tagged: no member
   // of this one. Listed while the blend lasts ([guests]), but never kept as seen here, so they go with it; and where the
-  // blend has ended, not listed at all ([strangers]) and taken out of who was seen, as builds before kept them (Matt,
-  // 2026-12-10: "users that used to be in a server because of a blend remain in the user list even after the blend is
-  // removed").
+  // blend has ended, not listed at all ([strangers]) and taken out of who was seen, as builds before kept them.
   final guests = <String>{}, strangers = <String>{}, guestsHere = <String>{};
   // The circle this one speaks as in [ch]: its place in the blend, or the host's in a space that was one (a guest's goes
   // from its list when it leaves). Where its place isn't known, nobody is taken for another circle's.
@@ -715,7 +800,10 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
       here.add(p.id);
       roomOf.putIfAbsent(p.id, () => room);
       if (p.cosmetics.nameplate.isNotEmpty) plates.putIfAbsent(p.id, () => p.cosmetics.nameplate);
-      if (p.name.isNotEmpty) names[p.id] = p.name;
+      if (p.name.isNotEmpty) {
+        names[p.id] = p.name;
+        wrote.remove(p.id);
+      }
       final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? '${p.game!.music ? 'Listening to' : 'Playing'} ${p.game!.name}' : '');
       if (says.isNotEmpty) saying.putIfAbsent(p.id, () => says);
     }
@@ -726,17 +814,24 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
     // The live roster is also drawn when an older roster is already
     // cached. Add historical authors together when the room settles.
     if (includeVoice && room.receivingHistory) continue;
-    for (final msg in room.messages) {
-      if (another(msg.circle ?? (ch.blend ? room.blendTags[msg.from] : null), own)) {
-        (ch.blend ? guests : strangers).add(msg.from);
+    final writers = _Writers.of(room.messages);
+    for (final w in writers.said) {
+      if (another(w.circle ?? (ch.blend ? room.blendTags[w.from] : null), own)) {
+        (ch.blend ? guests : strangers).add(w.from);
       } else {
-        ids.add(msg.from);
+        ids.add(w.from);
       }
-      if (msg.name.isNotEmpty) names.putIfAbsent(msg.from, () => msg.name);
     }
+    writers.names.forEach((from, said) {
+      final had = wrote[from];
+      // The newest of all the spaces; an answer's name takes no one's place.
+      final newer = had != null && said.own && (!had.own || said.at > had.at);
+      if (!newer && names.containsKey(from)) return;
+      names[from] = said.name;
+      wrote[from] = said;
+    });
   }
-  // Whoever added a file to one of its Files spaces, as far as this device has the list (Matt, 2026-11-18: members
-  // posting files were not listed).
+  // Whoever added a file to one of its Files spaces, as far as this device has the list.
   final files = FilesStore.instance;
   for (final ch in c.channels) {
     if (ch.kind != SpaceKind.files) continue;
@@ -812,7 +907,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
       nameplate: id == me ? Me.instance.cosmetics.nameplate : (plates[id] ?? ''),
     ));
   }
-  // As the roles stand (Matt, 2026-11-18: "permission hierarchy"): the owner, admins made by hand, then by each one's
+  // As the roles stand: the owner, admins made by hand, then by each one's
   // highest role, then everyone else; by name within each.
   people.sort((a, b) => rank[a.id] != rank[b.id] ? rank[a.id]! - rank[b.id]! : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return people;
@@ -821,9 +916,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
 /// What the owner can do with someone in their circle, from its settings or its members drawer: make them an admin,
 /// or take it back.
 List<Choice> circlePersonChoices(BuildContext context, Circle c, CirclePerson p) {
-  // Their profile card, with what can be done with them in this circle under it (Matt, 2026-11-19: "clicking on a member
-  // in the member list should also show the users profile popup with linked numbers, and other details in addition to
-  // things like changing the role").
+  // Their profile card, with what can be done with them in this circle under it.
   final circles = Circles.instance;
   final m = (circles.bySeed(c.seed) ?? c).manifest;
   final me = circles.signer?.id ?? '';
@@ -833,7 +926,7 @@ List<Choice> circlePersonChoices(BuildContext context, Circle c, CirclePerson p)
 
   final more = <Choice>[
     ...memberAccessChoices(context, c, p),
-    // Kick or ban (Matt, 2026-11-20: "I can't seem to kick users or ban them from circles"): a kick puts them out now
+    // Kick or ban: a kick puts them out now
     // and they may come back by an invite; a ban keeps them out and nobody here hears them.
     if (!p.guest && m.mayRemove(me, p.id)) ...circleKickBanChoices(context, c, p, said),
   ];
@@ -866,9 +959,7 @@ void circlePersonMenu(BuildContext context, Circle c, CirclePerson p) {
 }
 
 /// A person's role in a circle in words, where a row asks which: a green dot before it while they are on, and the
-/// owner's or an admin's word in the admins' colour; a member says nothing (Matt, 2026-11-17: "Don't show the badges for
-/// owner moderator etc, instead assign role colors like discord does"; 2026-11-18: "Remove the crown icon just use role
-/// colors for members and such").
+/// owner's or an admin's word in the admins' colour; a member says nothing.
 class CircleRoleTag extends StatelessWidget {
   const CircleRoleTag({super.key, required this.person});
   final CirclePerson person;
@@ -887,8 +978,8 @@ class CircleRoleTag extends StatelessWidget {
 }
 
 /// The colour a name is drawn in, in a circle: its highest role's, as the members list's headings rank them
-/// ([circleMemberGroups]; Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role
-/// they have"). The owner and admins stand over every custom role, so their red (Role.defaultColor) comes before
+/// ([circleMemberGroups]). The owner and admins stand over every custom role, so their red (Role.defaultColor) comes
+/// before
 /// [hue], the highest coloured role's (CircleManifest.nameHueOf: a role with no colour passes to the next, as
 /// Discord's does); null for a member with neither, the text's own.
 Color? circleNameInk(Tokens t, {required bool admin, String? hue}) => admin ? circleAdminInk(t) : (hue == null ? null : circleHueInk(t, hue));
@@ -900,9 +991,8 @@ Color circleAdminInk(Tokens t) => t.colorOf(Role.defaultColor(Role.admin)!);
 /// A circle hue as words are drawn in it on this page: the look's own reading of it, as a settings row's icon.
 Color circleHueInk(Tokens t, String hue) => settingsHue(t.child(attrs: {'hue': hue}));
 
-/// A circle's settings: the full-screen page with its own sidebar (lib/ui/circles/circle_settings.dart; Matt,
-/// 2026-11-17: "manage roles users etc and other basic circle settings with a full screen sidebar and main page
-/// settings"). Kept by this name for whoever opens it.
+/// A circle's settings: the full-screen page with its own sidebar (lib/ui/circles/circle_settings.dart). Kept by this
+/// name for whoever opens it.
 class CircleSettingsScreen extends StatelessWidget {
   const CircleSettingsScreen({super.key, required this.seed, this.qr = false});
   final String seed;
@@ -947,8 +1037,13 @@ class _WordsPageState extends State<_WordsPage> {
   void _done() {
     // Empty is an answer only where it means something ("no heading").
     if (_words.text.trim().isEmpty && widget.hint == null) return;
-    widget.then(_words.text.trim());
-    Navigator.of(context).maybePop();
+    // The callback can open another route immediately (a blend invitation).
+    // Dismiss this form first, and ignore another submission during its exit.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final words = _words.text.trim();
+    final then = widget.then;
+    Navigator.of(context).pop();
+    then(words);
   }
 
   @override

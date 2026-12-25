@@ -1,9 +1,9 @@
-/// Hiding this device's network address from the relay too (Matt, 2026-12-04: "also enable both the relay hop AND an
-/// option for Tor through Arti"). "Mask my IP address" (lib/ui/ip_mask.dart) keeps it from friends; the relay still saw
-/// it, as any server a device talks to does. This goes one step on, two ways, the person's choice:
+/// Hiding this device's network address from the relay too. "Mask my IP address" (lib/ui/network/ip_mask.dart) keeps it from
+/// friends; the relay still saw it, as any server a device talks to does. This goes one step on, two ways, the
+/// person's choice:
 ///
 /// - **Through another relay** ([TunnelWay.hop]): the app's connections to its relay go through a second relay, the
-///   hop (relay/lib/hop.dart, hop_bridge.dart here), TLS to the relay inside. The hop sees this device's address and
+///   hop (services/relay/lib/hop.dart, hop_bridge.dart here), TLS to the relay inside. The hop sees this device's address and
 ///   that it reached the relay, never what it says; the relay sees the hop's address. Worth something only where the
 ///   hop is kept by someone other than the relay's keeper. Only connections to relays go through it (the relay in use,
 ///   and the others the hop says it goes to); anything else goes as it would.
@@ -57,12 +57,23 @@ class TunnelHttpOverrides extends HttpOverrides {
   }
 }
 
-/// HttpClient as dart:io makes it, with nothing in between: what reaches the hop itself.
-class _Plain extends HttpOverrides {}
+/// HttpClient as dart:io makes it, straight out (never through the tunnel), whose cancelled dials still close
+/// their sockets ([givingUpCloses]).
+class _Plain extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.connectionFactory = (uri, proxyHost, proxyPort) {
+      final secure = uri.scheme == 'https' || uri.scheme == 'wss';
+      final host = uri.host, port = Tunnel.portOf(uri);
+      return givingUpCloses(() => secure ? SecureSocket.startConnect(host, port, context: context) : Socket.startConnect(host, port));
+    };
+    return client;
+  }
+}
 
-/// An HttpClient that goes straight out, never through the tunnel: for the app's own updates alone (Matt, 2026-12-06,
-/// shown a Mac bringing 0.13.21 down through Tor at 500 KB/s, eight minutes where the box gives it in ten seconds:
-/// "Updates go direct"). What it shows the box is that this address fetched an update; nothing it brings is believed
+/// An HttpClient that goes straight out, never through the tunnel: for the app's own updates alone. What it shows
+/// the box is that this address fetched an update; nothing it brings is believed
 /// on the box's word, the files being held to the signed description (lib/desktop/updates.dart).
 HttpClient directClient() => HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Plain());
 
@@ -308,8 +319,8 @@ class Tunnel extends ChangeNotifier {
   /// server could not be reached" and a wait of 3, 6, 12 s before the next, 16 to 54 s in all.
   ///
   /// Through the VPN (it is up and Tor or a hop doesn't carry [host]: [connect]), as long as its proxy is given
-  /// ([vpnWithin]) and [direct] again. Cut at ten, as it was until 2026-12-11 (found with the live suite; Matt: "start
-  /// on … anything else you found"), a connection the proxy was still making was given up on with twenty of its thirty
+  /// ([vpnWithin]) and [direct] again. Cut at ten, as it was until 2026-12-11 (found with the live suite), a
+  /// connection the proxy was still making was given up on with twenty of its thirty
   /// seconds left.
   ///
   /// [direct] is a caller's own time for a way with nothing in between, kept as it is there: asking another relay a
@@ -333,8 +344,7 @@ class Tunnel extends ChangeNotifier {
   /// The port [uri] is dialled on: its own, or the scheme's. dart:io's WebSocket hands the connection factory a
   /// `wss://host/hub` as `https://host:0/hub` (a ws or wss address has no default port in Dart's Uri, and the 0 is
   /// kept), which HttpClient itself would dial on 443 but a factory must make 443 itself. Dialled as 0, it failed at
-  /// once on every phone and computer from 0.13.15 to 0.13.18 ("The relay server could not be reached"; Matt,
-  /// 2026-12-05: "no phones can connect either").
+  /// once on every phone and computer from 0.13.15 to 0.13.18 ("The relay server could not be reached").
   static int portOf(Uri uri) {
     if (uri.port != 0) return uri.port;
     return uri.scheme == 'https' || uri.scheme == 'wss' ? 443 : 80;
@@ -365,7 +375,7 @@ class Tunnel extends ChangeNotifier {
     return givingUpCloses(() async => ConnectionTask.fromSocket(socksConnect(proxy, onion ?? host, port, secure: secure, tlsHost: host, isolation: isolation, context: context), () {}));
   }
 
-  /// The onion address a relay's hello gave for [host] (relay/lib/hub.dart, `GHOST_ONION`): kept, and gone to through
+  /// The onion address a relay's hello gave for [host] (services/relay/lib/hub.dart, `GHOST_ONION`): kept, and gone to through
   /// Tor from then on. Only an onion address as Tor names them (56 letters and digits) is taken; TLS is still spoken to
   /// the relay's own name over it, so a wrong one would reach nobody.
   void learnOnion(String host, Object? onion) {
@@ -427,8 +437,17 @@ class Tunnel extends ChangeNotifier {
   }
 
   /// A WebSocket to the hop itself, straight: never through the tunnel it is part of.
-  static Future<WebSocket> directDial(Uri hop) =>
-      WebSocket.connect(hop.toString(), customClient: HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Plain()), compression: CompressionOptions.compressionOff);
+  static Future<WebSocket> directDial(Uri hop) async {
+    final client = directClient()..connectionTimeout = const Duration(seconds: 15);
+    var ok = false;
+    try {
+      final ws = await WebSocket.connect(hop.toString(), customClient: client, compression: CompressionOptions.compressionOff);
+      ok = true;
+      return ws;
+    } finally {
+      client.close(force: !ok);
+    }
+  }
 
   static Map<String, String> _readOnions(String kept) {
     try {
@@ -451,8 +470,4 @@ class Tunnel extends ChangeNotifier {
     problem = null;
     _app = null;
   }
-
-  /// The hop's bridge, for a test to look at.
-  @visibleForTesting
-  HopBridge? get bridgeForTest => _bridge;
 }

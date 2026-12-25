@@ -4,9 +4,10 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import 'crypto.dart';
 import 'file_seal.dart';
 
-/// FileSeal's chunks sealed and opened by the browser's own AES-GCM (lib/net/file_seal_async.dart): each chunk under
+/// FileSeal's chunks sealed and opened by the browser's own AES-GCM (packages/uplink_crypto/lib/file_seal_async.dart): each chunk under
 /// [FileSeal.nonceOf] and bound to [FileSeal.aadOf], with a 128-bit tag after its bytes, as FastGcm writes it.
 class SealAsync {
   SealAsync._();
@@ -57,6 +58,22 @@ class SealAsync {
       }
     }
     return out.takeBytes();
+  }
+
+  /// What is in each of [boxes], in their order; null where one doesn't open, or there is none. All of them at once,
+  /// beside the page.
+  static Future<List<Uint8List?>> openEach(List<GcmBox?> boxes) {
+    final keys = Map<Uint8List, Future<web.CryptoKey>>.identity();
+    Future<Uint8List?> open(GcmBox b) async {
+      try {
+        final key = await (keys[b.key] ??= _key(b.key, 'decrypt'));
+        return ((await _subtle.decrypt(_params(b.nonce, b.aad), key, b.sealed.toJS).toDart) as JSArrayBuffer).toDart.asUint8List();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    return Future.wait([for (final b in boxes) b == null ? Future.value() : open(b)]);
   }
 
   static Future<Uint8List> sha256(Uint8List bytes) async => ((await _subtle.digest('SHA-256'.toJS, bytes.toJS).toDart) as JSArrayBuffer).toDart.asUint8List();

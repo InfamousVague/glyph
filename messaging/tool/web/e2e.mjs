@@ -3,27 +3,27 @@
  * Uplink in a browser, tried end to end as two people would use it (Matt: "the full web client"): a relay
  * on this machine serving the built app, and real browser engines driving the page itself.
  *
- *   node tool/build-web.mjs                 first: build/web
+ *   node tool/build/build-web.mjs                 first: build/web
  *   node tool/web/e2e.mjs                   Chromium, then WebKit
  *   node tool/web/e2e.mjs --engine webkit   one of them
  *   node tool/web/e2e.mjs --web <folder> --shots <folder> --headed
  *                                           every build has calls and Files spaces (GMFB-30), and so the steps
  *                                           marked (calls) and (files) are run unless left out as the build was:
- *   node tool/build-web.mjs --no-calls --out build/web-nocalls && node tool/web/e2e.mjs --web build/web-nocalls --no-calls
+ *   node tool/build/build-web.mjs --no-calls --out build/web-nocalls && node tool/web/e2e.mjs --web build/web-nocalls --no-calls
  *                                           a build without calls, and the "no calls" checks in place of (calls)
- *   node tool/build-web.mjs --no-files --out build/web-nofiles && node tool/web/e2e.mjs --web build/web-nofiles --no-files
+ *   node tool/build/build-web.mjs --no-files --out build/web-nofiles && node tool/web/e2e.mjs --web build/web-nofiles --no-files
  *                                           a build without Files spaces, and no (files) steps
  *                                           (--calls and --files are still taken, and change nothing)
  *
  * WHAT IT DOES, in each engine
- *   1. Starts the relay (relay/bin/relay.dart, with Flutter's own Dart) on a free port of this machine, with a new
+ *   1. Starts the relay (services/relay/bin/relay.dart, with Flutter's own Dart) on a free port of this machine, with a new
  *      empty folder for what it keeps and `--web` at the built app. Never the live relay, never a real account: the
  *      two people are made here, with names nobody has.
  *   2. Two browsers (two contexts: nothing shared) open the page and sign up, each with a username and a password.
  *   3. One adds the other by username; the other accepts; each writes to the other and sees what the other wrote.
  *  3c. (calls) One rings the other with a voice call from their conversation; the other answers; each hears the other:
  *      the sound arrives (WebRTC's own numbers: bytes and energy received on a connection that went through) and plays
- *      in an element of the page's (lib/voice/call_sound.dart); muted, the other hears silence; and the call is left.
+ *      in an element of the page's (packages/uplink_voice/lib/call_sound.dart); muted, the other hears silence; and the call is left.
  *      The microphone is Chromium's stand-in (its fake devices: a tone). Not in WebKit, which Playwright can't give a
  *      microphone (it knows no such permission, and getUserMedia waits for a prompt nobody can answer).
  *  3b. One shares feedback from the page (words alone: a page can't choose a picture yet), by the page's own fetch, to
@@ -96,18 +96,18 @@ const webDir = resolve(option('web', join(root, 'build', 'web')));
 const shots = option('shots', null);
 const headed = args.includes('--headed');
 const engines = option('engine', 'both') === 'both' ? ['chromium', 'webkit'] : [option('engine', 'chromium')];
-// A build that names its hub (tool/build-web.mjs --hub ws://127.0.0.1:<port>/hub), as app.satellite.im's names satellite.im's:
+// A build that names its hub (tool/build/build-web.mjs --hub ws://127.0.0.1:<port>/hub), as app.satellite.im's names satellite.im's:
 // the hub is a relay of its own on that port, and the page comes from another, so the two are different addresses.
 const hubPort = option('hub-port', null);
 // The people's first steps only: signing up, a friend, a message each way.
 const quick = args.includes('--quick');
-// A build with calls (every one but tool/build-web.mjs --no-calls): the calls' steps, and none of the "no calls" checks.
+// A build with calls (every one but tool/build/build-web.mjs --no-calls): the calls' steps, and none of the "no calls" checks.
 const calls = !args.includes('--no-calls');
-// A build with Files spaces (every one but tool/build-web.mjs --no-files): the files' steps.
+// A build with Files spaces (every one but tool/build/build-web.mjs --no-files): the files' steps.
 const withFiles = !args.includes('--no-files');
 
 if (!existsSync(join(webDir, 'index.html'))) {
-  console.error(`e2e: no built app at ${webDir}: run node tool/build-web.mjs first.`);
+  console.error(`e2e: no built app at ${webDir}: run node tool/build/build-web.mjs first.`);
   process.exit(2);
 }
 
@@ -152,7 +152,7 @@ const dart = findDart();
 async function startRelay({ port: asked = '0', web = true, env = {} } = {}) {
   const data = mkdtempSync(join(tmpdir(), 'ghost-web-e2e-'));
   const child = spawn(dart, ['run', 'bin/relay.dart', '--host', '127.0.0.1', '--port', String(asked), '--data', data, ...(web ? ['--web', webDir] : [])], {
-    cwd: join(root, 'relay'),
+    cwd: join(root, 'services/relay'),
     // Nothing of this computer's settings: the relay as anyone would first run it.
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
   });
@@ -653,7 +653,7 @@ async function run(engine) {
       if (navigator.clipboard) navigator.clipboard.writeText = async (text) => { window.__ghostCopied = text; };
     };
     // Every WebRTC connection the page makes, kept where the script can ask it for its numbers (calls): marked where
-    // it was made with ICE servers, as each to another person is (lib/voice/rtc.dart; the meter is made with none).
+    // it was made with ICE servers, as each to another person is (packages/uplink_voice/lib/rtc.dart; the meter is made with none).
     const connections = () => {
       const Made = window.RTCPeerConnection;
       if (!Made) return;
@@ -1017,7 +1017,7 @@ async function run(engine) {
     await step('plugins are nowhere in a browser: not on their key, in the quick switcher, in the shortcuts or in Settings', async () => {
       await s.press('Messages', { role: 'button' });
       await s.page.mouse.click(800, 600);
-      // Cmd or Ctrl and 5 opens Settings › Plugins on a phone or a computer (lib/keys.dart); in a page Ctrl is the key.
+      // Cmd or Ctrl and 5 opens Settings › Plugins on a phone or a computer (lib/app/keys.dart); in a page Ctrl is the key.
       await s.page.keyboard.press('Control+5');
       await s.page.waitForTimeout(1500);
       // Settings didn't open at all (its rows aren't there), so the key reached nothing: a browser has no Plugins for it.
@@ -1099,7 +1099,7 @@ async function run(engine) {
       vectors.forEach((v, i) => {
         if (got[i].got !== v.key) throw new Problem(`a vector fails in the page (${v.m} KiB, ${v.t} passes, ${v.p} lanes, ${JSON.stringify(v.password)}): ${got[i].got}, not ${v.key}.`);
       });
-      // The account's own settings (lib/account/account_crypto.dart): 64 MiB, 3 passes, 1 lane.
+      // The account's own settings (packages/uplink_crypto/lib/account_crypto.dart): 64 MiB, 3 passes, 1 lane.
       const accounts = vectors.findIndex((v) => v.m === 65536 && v.t === 3 && v.p === 1);
       if (accounts < 0) throw new Problem('no vector has the account\'s own settings.');
       stretch = got[accounts].ms;

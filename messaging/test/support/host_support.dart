@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/net.dart';
@@ -18,8 +18,16 @@ import 'package:ghost_relay/relay.dart';
 
 import 'hub_pair.dart';
 
-/// What the tests of a relay hosted from the app stand on (test/relay_host_test.dart and the rest): a host as the app
+/// What the tests of a relay hosted from the app stand on (test/relay_host/relay_host_test.dart and the rest): a host as the app
 /// makes one, but for what it keeps and where, and installs on it in memory.
+
+/// The sibling relay has no package config on a clean Flutter worker. Resolve
+/// its imports with the same locked packages as the in-process host. An
+/// explicitly selected external checkout keeps its own dependency graph.
+List<String> relayTestEntrypoint({bool external = false}) => [
+  if (!external) '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+  'bin/relay.dart',
+];
 
 /// What the app keeps for the host: its choices and its secrets.
 class Kept {

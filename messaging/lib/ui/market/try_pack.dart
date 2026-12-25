@@ -1,5 +1,4 @@
-/// Trying a pack without real texts (Matt, 2026-11-20: "a developer setting for users to be able to manually upload
-/// plugins for development testing"): a text and who it's from, run through the pack as the app would run it, and what
+/// Trying a pack without real texts: a text and who it's from, run through the pack as the app would run it, and what
 /// came of it (its tags, the tab it went to, its row, the buttons offered where, what it would do as the text came, and
 /// any built-in that would take the text first); and the sample texts every pack is tried on, a line each. On a dev
 /// pack's own page, the submission form and the reviewer's page, so changing, reloading and trying happen in one place.
@@ -9,14 +8,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
 import '../../plugins/pack/portable_ui.dart';
-import '../common.dart' show push;
-import '../composer_box.dart' show ComposerField;
-import '../composer_effects.dart';
+import '../common/common.dart' show push;
+import '../chat/composer_box.dart' show ComposerField;
+import '../chat/composer_effects.dart';
 import '../workspace/workspace_tools.dart' show WorkspaceFormPage;
 import '../../plugins/registry.dart' show PluginStore;
 import '../../l10n/words.dart';
@@ -33,7 +30,7 @@ String _slotWords(String slot) => switch (slot) {
 /// What one trial came to, as lines: what it tagged, where the text went, its row, its buttons, what it would do as
 /// the text came, and what in this app would take it first.
 List<String> trialLines(PluginPack pack, PackTrial r) {
-  if (pack.spaces.isNotEmpty || pack.core != null || pack.effects != null) return packAdds(pack);
+  if (pack.mcp != null || pack.spaces.isNotEmpty || pack.core != null || pack.effects != null) return packAdds(pack);
   if (pack.tool?.usesCall == true) return const ['Call preview uses sample data. No sound is shared.'];
   if (pack.tool != null) return const ['This tool only uses its own fields.'];
   if (pack.form != null) return const ['This form only uses the fields you enter.'];
@@ -129,6 +126,11 @@ class _TryPackSectionState extends State<TryPackSection> {
     if (widget.pack.spaces.isNotEmpty) {
       return PaneSection(title: 'Local spaces', children: [
         Text('Open this plugin from a Slack or Discord workspace. Includes ${widget.pack.spaces.join(', ')}.'),
+      ]);
+    }
+    if (widget.pack.mcp != null) {
+      return PaneSection(title: 'MCP images', children: [
+        SettingRow(icon: AppIcon(Lucide.image, size: 18), label: widget.pack.name, hint: const Text('Preview only. Sign-in and generation require an approved installation and a supported provider.')),
       ]);
     }
     if (widget.pack.core != null) {

@@ -4,19 +4,19 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/own_room.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'hub_pair.dart';
 import 'relay_net.dart';
 
-/// One install as the tests of relays that talk hold it (test/relays_talk_test.dart): the app's own code from the hub's
+/// One install as the tests of relays that talk hold it (test/net/relays_talk_test.dart): the app's own code from the hub's
 /// route up, on a relay of test/support/relay_net.dart. Only the phone's own side is stood in for: the list it keeps,
 /// the app's choices, and the key it makes for each pair of friends.
 

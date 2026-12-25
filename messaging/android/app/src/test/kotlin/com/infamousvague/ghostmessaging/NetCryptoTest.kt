@@ -11,8 +11,8 @@ import java.security.Signature
 import java.security.spec.ECPrivateKeySpec
 
 /**
- * The phone's arithmetic for the app's routes (Net.kt) against the same two key pairs lib/net/crypto.dart is held
- * to in test/net_test.dart: a phone and a computer must make the same names and the same keys.
+ * The phone's arithmetic for the app's routes (Net.kt) against the same two key pairs packages/uplink_crypto/lib/crypto.dart is held
+ * to in test/net/net_test.dart: a phone and a computer must make the same names and the same keys.
  */
 class NetCryptoTest {
     private fun unhex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

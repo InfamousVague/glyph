@@ -1,6 +1,6 @@
 /// Reports of people and messages, as the reviewer reads them (GMFB-40, from the Uplink gap review: "Report a user or
-/// message"): the relay hands over envelopes it can't read (relay/lib/market.dart route 24); this device opens each with
-/// its own identity's key, which must be a review key the reports were sealed to (lib/plugins/pack/review_keys.dart),
+/// message"): the relay hands over envelopes it can't read (services/relay/lib/market.dart route 24); this device opens each with
+/// its own identity's key, which must be a review key the reports were sealed to (packages/uplink_plugin_kit/lib/review_keys.dart),
 /// and checks the reporter's signature. Each is marked done on the relay (route 25).
 ///
 /// Marketplace › Review queue › Reports of people.
@@ -8,24 +8,21 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';
-import '../../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../../safety/abuse_report.dart';
 import '../../sms.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
 import 'market_forms.dart';
 import '../../l10n/words.dart';
@@ -86,7 +83,11 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
       try {
         keys = await (widget.keys ?? reviewerKeysLive)();
       } catch (e) {
-        if (mounted) setState(() => _keyError = 'This device\'s key couldn\'t be read, so no report can be opened here: $e');
+        if (!mounted) return;
+        setState(() {
+          _error = null;
+          _keyError = 'This device\'s key couldn\'t be read, so no report can be opened here: $e';
+        });
         return;
       }
       if (!mounted) return;
@@ -96,17 +97,27 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
         _keyError = null;
       });
     } on MarketError catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _keyError = null;
+      });
     }
   }
 
   /// Marks [r] done on the relay and in the list here. Where the relay wants a fresh admin sign-in, asks for it and
   /// tries again once signed in.
   Future<void> _done(PeopleReport r) async {
+    if (_busy.contains(r.row.rid)) return;
     setState(() => _busy.add(r.row.rid));
     try {
-      await _api.resolveSealedReport(r.row.rid);
-      if (!mounted) return;
+      final resolved = await resolveMarketReport(
+        context,
+        resolve: () => _api.resolveSealedReport(r.row.rid),
+        signInKey: const ValueKey('people-reports-signin-sheet'),
+        ask: widget.ask,
+      );
+      if (!mounted || !resolved) return;
       final x = r.row;
       setState(() => _reports = [
             for (final y in _reports ?? const <PeopleReport>[])
@@ -115,13 +126,7 @@ class _PeopleReportsScreenState extends State<PeopleReportsScreen> {
       toast(context, 'Marked done');
     } on MarketError catch (e) {
       if (!mounted) return;
-      if (e.code == 'not_admin') {
-        await pushAdminSignIn(context, words: 'The Marketplace wants a fresh admin sign-in for that.', key: const ValueKey('people-reports-signin-sheet'), ask: widget.ask, signedIn: () {
-          if (mounted) unawaited(_done(r));
-        });
-      } else {
-        toast(context, e.message, tone: GlacierToastTone.danger);
-      }
+      toast(context, e.message, tone: GlacierToastTone.danger);
     } finally {
       if (mounted) setState(() => _busy.remove(r.row.rid));
     }
@@ -226,8 +231,7 @@ class PeopleReportScreen extends StatelessWidget {
     final r = o.report;
     final gap = SizedBox(height: t.space(5));
     void copy(String words) {
-      unawaited(Clipboard.setData(ClipboardData(text: words)));
-      toast(context, 'Copied');
+      unawaited(copyWithFeedback(context, words, 'Copied'));
     }
 
     return GhostPage(

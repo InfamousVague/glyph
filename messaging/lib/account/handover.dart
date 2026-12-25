@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
-import 'account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 
 /// Signing in on a new device by scanning its code with a phone already signed in (GMFB-45, Matt: "It would be nice to
 /// be able to scan a QR code on desktop with my mobile phone to login"; his choice on 2026-11-23: "Words, behind phone
@@ -12,7 +12,7 @@ import 'account_crypto.dart';
 ///
 /// - **The code** ([HandoverCode]) holds a public key made for this one sign-in, a random secret, and the address of
 ///   the relay the new device is on. Nothing of any account.
-/// - **How the two reach each other**: both join a room on the relay's hub (relay/lib/hub.dart, "Rooms": the first to
+/// - **How the two reach each other**: both join a room on the relay's hub (services/relay/lib/hub.dart, "Rooms": the first to
 ///   name a room sets its token) whose name and token are made from the secret. A room is what a voice room and a QR
 ///   shown on another screen (lib/net/pair_room.dart) already use, so the relay needs nothing new, and an app from
 ///   before never hears of such a room. Everything said in it is sealed with a key made from the secret, which the
@@ -26,7 +26,7 @@ import 'account_crypto.dart';
 /// - **Never** logged, written anywhere on the way, or kept by the relay (the room's packets are passed on, not kept).
 ///
 /// The phone asks its own lock before [HandoverPhone.approve] is called; that is the screen's work
-/// (lib/ui/handover_screens.dart), since this file knows nothing of the device.
+/// (lib/ui/account/handover_screens.dart), since this file knows nothing of the device.
 abstract final class Handover {
   /// How long a code is good for, counted on each side from when that side began.
   static const lifetime = Duration(minutes: 2);

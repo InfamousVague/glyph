@@ -2,9 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'inbox.dart';
 
-/// People, put together from the phone's contacts and the networks' (Matt, 2026-11-16: "Show telegram and signal
-/// contacts when linked with icons to show which each is and filters, where contacts can be messages on multiple
-/// platforms as which you like to use when stating a conversation").
+/// People, put together from the phone's contacts and the networks'.
 ///
 /// One person is one row: their phone contact, their Telegram contact and their Signal contact are found to be the
 /// same by their phone number (its last ten digits, so +1 555… and 555… agree), or, where one of them has no number,
@@ -107,7 +105,7 @@ List<Someone> gather(List<PhoneContact> phone, List<InboxContact> contacts) {
     if (into == null) {
       final n = _nameKey(c.name);
       // Unique on its own network: the same full name on Telegram and on Signal is one person seen twice, two of it on
-      // one network are two people (Matt, 2026-11-18: someone on both was never put together, nor offered a new chat).
+      // one network are two people.
       final b = byName[n];
       if (b != null && counts[(c.network, n)] == 1) {
         final theirs = numberKey(b.number);
@@ -171,9 +169,7 @@ class _Building {
       inPhone: phone != null,
       reaches: [
         // A number known from anywhere can be texted, a network contact's too; a friend by username is written to on
-        // Uplink by their @username, which has no digits to make a number of (Matt, 2026-11-19: "the message with isn't
-        // working we should be able to see message phill with his internal account": a friend by username had no
-        // way listed, so the choice opened empty).
+        // Uplink by their @username, which has no digits to make a number of.
         if (number != null && (numberKey(number).isNotEmpty || (phone?.friend == true && number.startsWith('@')))) Reach.phone(number),
         for (final c in ordered) Reach.on(c),
       ],
@@ -184,7 +180,7 @@ class _Building {
 }
 
 /// What the list is narrowed to: everyone, the phone's contacts, friends on Uplink, or one network's.
-/// Friends are a filter of their own (Matt, 2026-11-17: "add the ability to sort contacts by friends in ghost").
+/// Friends are a filter of their own.
 List<Someone> narrowed(List<Someone> people, String filter) => switch (filter) {
       'all' => people,
       'phone' => [for (final s in people) if (s.inPhone && s.number?.startsWith('@') != true) s],

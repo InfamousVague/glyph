@@ -1,12 +1,10 @@
-/// The wallet the Wallet plugin connects to (Matt, 2026-11-28: "a plugin to enable a crypto wallet in app through
-/// wallet connect or metamask or something with the ability to send crypto between friends within the app"), on Monad
+/// The wallet the Wallet plugin connects to, on Monad
 /// alone (2026-12-10: "just support Monad, USDC monad and Stardust").
 ///
 /// **Two kinds of wallet.** One the person already has (MetaMask, Rainbow, Trust and the rest), connected over
 /// WalletConnect (lib/wallet/wc/): a transfer is asked of it, it shows it and signs it once the person approves it
 /// there, and Uplink holds none of its keys. And the built-in wallet, made from the account's recovery words, on Monad
-/// alone (lib/wallet/own_wallet.dart; Matt, 2026-12-08: "we need a way to generate a wallet from our account so we
-/// don't have to use an external account"): its key is made on the device from the words it keeps and never leaves it,
+/// alone (lib/wallet/own_wallet.dart): its key is made on the device from the words it keeps and never leaves it,
 /// and a transfer goes only once the person approves the app's own sheet. The built-in wallet is used where the
 /// account has one and no wallet is connected; a connected wallet takes over, and the person can switch back
 /// ([useOwn]). Callers (the VPN, a chat's payments) ask this class either way: [addressOn], [signMessage], [balance],
@@ -152,7 +150,7 @@ class Wallet extends ChangeNotifier {
   static Wallet instance = Wallet();
 
   /// The app's project at Reown (dashboard.reown.com), given to a build as it is made
-  /// (`--dart-define=WALLETCONNECT_PROJECT_ID=…`, tool/telegram-defines.mjs). A build without one connects no wallet,
+  /// (`--dart-define=WALLETCONNECT_PROJECT_ID=…`, tool/build/telegram-defines.mjs). A build without one connects no wallet,
   /// and says so.
   static const projectId = String.fromEnvironment('WALLETCONNECT_PROJECT_ID');
 
@@ -562,7 +560,6 @@ class Wallet extends ChangeNotifier {
   }
 
   /// Whether the built-in wallet is sending now, from working the transfer out to Monad's answer.
-  bool get sendingOwn => _sendingOwn;
   bool _sendingOwn = false;
 
   Future<String> _sendOwn(OwnWallet own, WalletAsset asset, {required String to, required BigInt value, Future<bool> Function(OwnSendQuote quote)? approve}) async {

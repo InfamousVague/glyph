@@ -1,7 +1,6 @@
 import 'inbox.dart';
 
-/// Spam and scams in chats on Telegram and the other networks (Matt, 2026-11-15: "i also want spam filters on them to
-/// work and cut out fake romance scams and other telegram scams").
+/// Spam and scams in chats on Telegram and the other networks.
 ///
 /// A chat is taken out of the list, into Spam, when:
 ///
@@ -50,10 +49,8 @@ const List<ScamSign> scamSigns = [
         '(?:is|was) (?:that|this) (?:really )?your (?:real )?(?:photo|picture|pic|face)|your real (?:photo|picture|pic))$_e',
   ),
   // The come-on that gets past Telegram's own filter: one message from a stranger, romantic or sexual, often with a
-  // flirty emoji (Matt, 2026-11-15, three of them: "I want to see your face. Are you free? I have a surprise.", "Hiya! ✨
-  // What a pleasant 😍 surprise!", "Want to meet someone close to you?"). From anyone not a contact, whether or not
-  // they were answered (Matt: "Those two messages you tested against were not friends but instead also scammer", of
-  // "Free tonight for the game? 🏀" and "haha so cute 😍").
+  // flirty emoji. From anyone not a contact, whether or not
+  // they were answered.
   ScamSign(
     'flirt',
     'a come-on from a stranger',
@@ -91,8 +88,7 @@ const List<ScamSign> scamSigns = [
 /// have: two of Matt's three came from accounts calling themselves "Telegram".
 final _pretends = RegExp(r'^\W*(?:telegram|telegram (?:support|team|security|premium|notifications?|official)|support team|security team)\W*$', caseSensitive: false);
 
-/// A name dressed for romance (Matt, 2026-11-17: "when the telegram user has excessive emoji's especially hearts and
-/// romance based stuff", of "Jeong❤️💋🌹"): any heart, kiss, lips or rose in it.
+/// A name dressed for romance: any heart, kiss, lips or rose in it.
 final _romanceName = RegExp('(?:❤|🧡|💛|💚|💙|💜|🖤|🤍|🤎|🩷|🩵|🩶|💕|💖|💗|💓|💞|💘|💝|❣|💌|💋|👄|🫦|🌹|🥀|💐|😘|😍|🥰|😻)');
 
 /// Any emoji: a name with three or more is dressed up rather than a person's.
@@ -108,7 +104,7 @@ String? _nameSign(String title) {
 /// Why [chat] looks like spam or a scam, in words for its row; null where it does not.
 ///
 /// Remembered for a chat as it stands (its name, its newest words, who it is from): the list asks for every chat at
-/// every build, and the signs are a dozen patterns run over the words (docs/performance-audit.md, finding 2).
+/// every build, and the signs are a dozen patterns run over the words (docs/reports/performance-audit.md, finding 2).
 String? scamOf(InboxChat chat) {
   final key = '${chat.network}\u001f${chat.id}\u001f${chat.title}\u001f${chat.snippet}\u001f${chat.flag}\u001f${chat.group}${chat.lastFromMe}${chat.service}${chat.stranger}${chat.cold}';
   if (_scams.containsKey(key)) return _scams[key];

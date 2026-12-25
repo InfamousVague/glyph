@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
@@ -11,8 +12,7 @@ import '../sms.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
 
-/// On the Android phone: its friends by username, beside its texts (Matt, 2026-11-15: "Yes, Android next", so an
-/// iPhone without texts and an Android phone write to each other). Android's store of texts has no room for someone
+/// On the Android phone: its friends by username, beside its texts. Android's store of texts has no room for someone
 /// with no number, so their conversations are kept here in Dart ([UsernameChats]) and this stands in front of the
 /// phone's channel ([inner]):
 ///
@@ -64,6 +64,7 @@ abstract class UsernameOverlay implements SmsCalls {
     try {
       keepBuddies(await inner.invokeMethod<String>('buddiesKept') ?? '[]');
     } catch (_) {}
+    UsernameChats.app = chats;
   }
 
   /// Takes the friends' list as JSON; a list that cannot be read is no friends.
@@ -81,17 +82,27 @@ abstract class UsernameOverlay implements SmsCalls {
   Future<void> _last = Future.value();
   bool _queued = false;
 
+  /// The last write failed: what it was to keep is in memory alone, and is written as a conversation is next opened or
+  /// left, changed or not.
+  bool _failed = false;
+
   /// Writes the conversations, one write after another, each to a new file that then takes the old one's place.
   void _save() {
     if (_queued) return;
     _queued = true;
     _last = _last.catchError((_) {}).then((_) async {
       _queued = false;
-      final text = await chats.encodeHistory();
-      file.parent.createSync(recursive: true);
-      final temp = File('${file.path}.new');
-      await temp.writeAsString(text, flush: true);
-      await temp.rename(file.path);
+      try {
+        final text = await chats.encodeHistory();
+        file.parent.createSync(recursive: true);
+        final temp = File('${file.path}.new');
+        await temp.writeAsString(text, flush: true);
+        await temp.rename(file.path);
+        _failed = false;
+      } catch (_) {
+        _failed = true;
+        rethrow;
+      }
     });
   }
 
@@ -131,7 +142,19 @@ abstract class UsernameOverlay implements SmsCalls {
   /// conversation is read: the phone's own, which sees only Android's store and so is told (android Notifier.chat). A
   /// computer with friends of its own says its own (lib/desktop/own_calls.dart).
   @protected
-  Future<void> sayNotice(Map<String, Object?> notice) async => inner.invokeMethod('notifyChat', notice);
+  Future<void> sayNotice(Map<String, Object?> notice) async {
+    final sign = CallSign.fromScore(notice['score']);
+    if (sign != null) {
+      final thread = chats.threads[notice['thread']];
+      try {
+        notice = {...notice, 'callsign': await sign.render()};
+      } catch (_) {
+        // Let Android use its normal notification channel.
+      }
+      if (thread == null || !identical(thread, chats.threads[notice['thread']]) || thread.muted || !thread.unread) return;
+    }
+    await inner.invokeMethod('notifyChat', notice);
+  }
 
   @protected
   Future<void> dropNotice(int thread) async => inner.invokeMethod('cancelChat', {'thread': thread});
@@ -196,7 +219,7 @@ abstract class UsernameOverlay implements SmsCalls {
         // the account has read already on another device, nor of one that is here already (its copy, or the friend's
         // app sending it again): the person was told when it came, and the conversation may still be unread.
         final t = chats.threadWith(address);
-        if (kept.added && !t.muted && t.unread) notices.soon(t, body);
+        if (kept.added && !t.muted && t.unread) notices.soon(t, body, score: a['score']);
         // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
         return kept.at;
       case 'netTextState' when row != null && chats.ownsRow(row):
@@ -258,6 +281,7 @@ abstract class UsernameOverlay implements SmsCalls {
         return chats.draft(thread);
       case 'setDraft' when ours:
         chats.setDraft(thread, '${a['text'] ?? ''}');
+        if (_failed) _save();
         return null;
       case 'deleteThread' when ours:
         chats.delete([thread]);
@@ -274,11 +298,15 @@ abstract class UsernameOverlay implements SmsCalls {
       case 'threadFor':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length == 1 && _isName(addresses.first)) {
-          final t = chats.threadWith(addresses.first);
-          _save();
+          final had = chats.threads.length, t = chats.threadWith(addresses.first);
+          // One that was there is only looked up.
+          if (chats.threads.length > had || _failed) _save();
           return t.id;
         }
         // A number, with texts off: said why, not Android's refusal.
+        if (Sms.textsOff) throw StateError(textsOffWords);
+        return _pass;
+      case 'sendGmGroup':
         if (Sms.textsOff) throw StateError(textsOffWords);
         return _pass;
       case 'send':

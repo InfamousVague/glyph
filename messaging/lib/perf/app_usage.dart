@@ -1,6 +1,4 @@
-/// What the app itself is spending, measured from inside it, for the Performance plugin (lib/plugins/performance.dart;
-/// Matt, 2026-11-24: "add a performance plugin that adds a small row to the top of the screen just below the titlebar
-/// that shows app usage, spikes and a log we can copy").
+/// What the app itself is spending, measured from inside it, for the Performance plugin (lib/plugins/performance.dart).
 ///
 /// While it runs it reads, every two seconds (every ten with the app put away): how much processor time the whole app
 /// used since the last reading, as a share of one core; how much memory it holds; how many frames it drew and how long
@@ -20,8 +18,8 @@ import 'package:flutter/scheduler.dart';
 
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
-import '../app_seen.dart';
-import '../local_ai.dart';
+import '../app/app_seen.dart';
+import '../ai/local_ai.dart';
 import 'cpu_reading.dart';
 import 'cpu_source.dart';
 import 'profile.dart';

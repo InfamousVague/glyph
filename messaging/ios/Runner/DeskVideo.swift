@@ -4,9 +4,8 @@ import AVKit
 import Flutter
 import UIKit
 
-/// A video in a message, on the iPhone (Matt, 2026-11-14: "mp4 files are not loading it just shows up as a string of
-/// text for the filename"): a picture of where it starts and how long it runs, for the conversation to draw, and
-/// iOS's own player with its controls, shown over the app, to play it.
+/// A video in a message, on the iPhone: a picture of where it starts and how long it runs, for the conversation to
+/// draw, and iOS's own player with its controls, shown over the app, to play it.
 ///
 /// The app hands the video's bytes here. AVFoundation reads a file, so the bytes are written to this app's own
 /// folder in the temporary directory for as long as they are needed and no longer: until the picture is made, or
@@ -72,7 +71,7 @@ final class DeskVideo: NSObject, AVPlayerViewControllerDelegate {
     let seconds = CMTimeGetSeconds(asset.duration)
     let millis = seconds.isFinite && seconds > 0 ? Int(seconds * 1000) : 0
     // The video's own size as it plays (one filmed upright is kept on its side): the conversation says how small a
-    // video came (lib/ui/video.dart). The file's size is known to the caller, which holds its bytes.
+    // video came (lib/ui/calls/video.dart). The file's size is known to the caller, which holds its bytes.
     var own = CGSize.zero
     if let track = asset.tracks(withMediaType: .video).first {
       let turned = track.naturalSize.applying(track.preferredTransform)

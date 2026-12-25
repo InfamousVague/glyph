@@ -1,12 +1,14 @@
+// Connects the Vault plugin to the account, friends and network. It stops when the app is locked or signed out.
+// Also says which friends are verified by safety number, which Drop and the chats ask too.
 import 'dart:async';
 
 import '../app_state.dart';
 import '../app_lock/app_lock.dart';
 import '../friends/buddies.dart';
 import '../friends/safety_number.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../platform_info.dart';
 import '../plugins/pack/pack.dart';
@@ -110,8 +112,12 @@ class VaultHost {
     await _closing[account];
   }
 
+  bool _detached = false;
+
   void close() {
-    if (vault.closed) return;
+    // A failed write closes the vault independently of its host.
+    if (_detached) return;
+    _detached = true;
     Net.instance.unlisten(_receive);
     exchange.close();
     _closing[vault.account] = vault.close().whenComplete(() {

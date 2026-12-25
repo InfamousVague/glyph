@@ -1,4 +1,4 @@
-/// What the list of conversations (lib/ui/conversations.dart) keeps of the plugins, so that the screen has a few
+/// What the list of conversations (lib/ui/chat/conversations.dart) keeps of the plugins, so that the screen has a few
 /// lines of them and no more: the conversations' tags (tag_store.dart), which section each is in, the chips, a
 /// section's rows, what fills the list's slots, and the rules run on a message that has just come.
 library;
@@ -11,14 +11,14 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide_more.dart';
 import '../sms.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import '../ui/dialup/bevel.dart' show isBevelChrome;
 import 'codes.dart' show signInCode;
 import 'pack/format.dart' show packMayHoldCode;
 import 'plugin.dart';
 import 'registry.dart';
+import 'spam.dart' show SpamPlugin;
 import 'tag_store.dart';
 import 'ui.dart';
 
@@ -95,8 +95,7 @@ class Sorted {
   final Map<String, int> counts;
   final Set<String> unread;
 
-  /// How many unread conversations each section has: what its tab counts (Matt, 2026-11-14: "remove ... the badge
-  /// count for codes that are already read").
+  /// How many unread conversations each section has: what its tab counts.
   final Map<String, int> unreadCounts;
 
   /// How many conversations no section has: personal texts and everything else the filter's kinds leave alone.
@@ -192,10 +191,12 @@ class ListPlugins {
   static int chatThread(String key) => -(0x10000000000) - (key.hashCode & 0x3fffffff);
 
   /// Sorts [all] into sections, and [chats] (Signal's and Telegram's, each its key, what it says of itself, whether it
-  /// is unread) with them (Matt, 2026-11-16: "Filters should apply to all chats including telegram and signal make
-  /// sure the filters are processing all chats"). Worked out again only when the list, the chats, some conversation's
+  /// is unread) with them. Worked out again only when the list, the chats, some conversation's
   /// tags or a plugin's choices have changed.
-  Sorted sort(List<Conversation>? all, {List<({String key, MessageFacts facts})> chats = const []}) {
+  Sorted sort(List<Conversation>? all, {
+    List<({String key, MessageFacts facts})> chats = const [],
+    Map<String, bool> networkSpam = const {},
+  }) {
     final store = _store;
     if (store == null || all == null) {
       _chatAt = const {};
@@ -204,7 +205,7 @@ class ListPlugins {
     final sections = registry.sections(store);
     final chatsSeen = Object.hashAll([
       for (final s in sections) if (s.section.filter) shown(s),
-      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing)
+      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing, networkSpam[c.key])
     ]);
     if (identical(all, _sortedOf) && _sortedTags == tags.version && _sortedStamp == store.stamp && _sortedChats == chatsSeen && _sortedCodes == _codeVersion) return _sorted;
     _sortedOf = all;
@@ -249,6 +250,7 @@ class ListPlugins {
     var others = all.where((c) => !c.archived && at[c.id] == null).length;
     // The other networks' chats, by what their newest message says, as a text is by its.
     final chatAt = <String, PluginSection?>{};
+    final spam = networkSpam.isEmpty ? null : sections.where((s) => s.id == SpamPlugin.section).firstOrNull;
     // What a chat was tagged holds while its words and the plugins' choices do.
     final switches = registry.switches(store);
     _chatFacts.clear();
@@ -258,7 +260,17 @@ class ListPlugins {
       final had = _chatTags[c.key];
       final tagged = had != null && had.$1 == seen ? had.$2 : registry.classify(c.facts, store);
       _chatTags[c.key] = (seen, tagged);
-      final s = registry.sectionOf(c.facts, tagged, store, among: sections);
+      // Provider warnings and a user's Not spam choice affect the filter,
+      // its unread count and navigation together, even without any SMS.
+      var s = registry.sectionOf(c.facts, tagged, store, among: sections);
+      final flagged = networkSpam[c.key];
+      if (spam != null && flagged != null) {
+        if (flagged) {
+          s = spam;
+        } else if (s?.id == spam.id) {
+          s = null;
+        }
+      }
       chatAt[c.key] = s;
       if (s == null) {
         others++;
@@ -290,8 +302,7 @@ class ListPlugins {
   }
 
   /// Whether the chat [key] is kept out of its network's own tab: a kind the filter hides, Spam, or a section that
-  /// takes what it has out of the main list (Matt, 2026-11-16: "Fix the filtering a bit more this message got
-  /// through"). A search finds it all the same.
+  /// takes what it has out of the main list. A search finds it all the same.
   bool hidesChat(String key, {required bool searching}) {
     if (searching) return false;
     final s = _chatAt[key];
@@ -308,7 +319,7 @@ class ListPlugins {
   static bool kindShown(AppState app, PluginSection kind) => app.flag('filter_${kind.id}', fallback: !kind.section.hidden);
 
   /// Whether Messages shows the conversations no kind has (personal texts and the rest): the filter's "Personal &
-  /// other" row (Matt, 2026-11-14: "when only selecting political messages I still see personal messages").
+  /// other" row.
   bool Function() othersShown = () => true;
 
   /// The person's choice for [othersShown]: shown until they untick it.
@@ -383,8 +394,7 @@ class ListPlugins {
     // The kinds are the filter's, not tabs.
     final s = _sorted;
     // A tab that is there always (Codes) is there from the first frame, before the list has been sorted: it came a
-    // moment after, between Messages and Circles, and the toggle changed shape as the app opened (Matt, 2026-11-19:
-    // "when I load the app on my phone for a split second the circles don't show up in the segmented toggle").
+    // moment after, between Messages and Circles, and the toggle changed shape as the app opened.
     final store = _store;
     final tabs = store == null
         ? [for (final t in s.sections) if (!t.section.filter) t]
@@ -453,8 +463,8 @@ class ListPlugins {
     ];
   }
 
-  /// The plugins' actions for the list's header as (icon, label, press), for the rows under the search (Matt, 2026-11-20:
-  /// "also the clean button is still in the header we should remove that"): the cleaner's Clean up among them.
+  /// The plugins' actions for the list's header as (icon, label, press), for the rows under the search: the cleaner's
+  /// Clean up among them.
   List<({LucideIcon icon, String label, VoidCallback press})> headerActions(BuildContext context, ListPlace place) {
     final store = _store;
     if (store == null) return const [];

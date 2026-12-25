@@ -7,7 +7,7 @@
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/notes_live_test.dart
 ///
-/// The end to end cases of test/notes_doc_test.dart, on the relays. It leaves nothing but what the account's own room
+/// The end to end cases of test/notes/notes_doc_test.dart, on the relays. It leaves nothing but what the account's own room
 /// keeps for a month, under a room nobody else can name, of an account made here and never used again.
 library;
 
@@ -16,13 +16,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/net/own_room.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/notes/notes_doc.dart';
 

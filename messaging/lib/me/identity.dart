@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// An account's name for the rest of the world (GMFB-33): a `did:key` made from its P-256 public key, the key the
-/// network already knows it by (lib/net/crypto.dart, NetKeys). Nothing is looked up anywhere to read one: the key is
+/// network already knows it by (packages/uplink_crypto/lib/crypto.dart, NetKeys). Nothing is looked up anywhere to read one: the key is
 /// written inside it.
 ///
 /// How it is written (the W3C did:key method): `did:key:z` then, in base58btc, the multicodec for a P-256 public key
@@ -103,8 +103,8 @@ class ProofCheck {
 }
 
 /// A statement signed with the account's key, to paste anywhere (GMFB-33: "Sign a short statement with the account key
-/// so people can prove an account is theirs elsewhere"). docs/proofs.md is the format for anyone checking one with
-/// standard tools, and tool/check-proof.mjs checks one with nothing but Node.
+/// so people can prove an account is theirs elsewhere"). docs/security/proofs.md is the format for anyone checking one with
+/// standard tools, and tool/vectors/check-proof.mjs checks one with nothing but Node.
 ///
 ///     -----BEGIN GHOST PROOF-----
 ///     Account: did:key:zDn…
@@ -141,7 +141,7 @@ class Proof {
     return lines.join('\n');
   }
 
-  /// Spaces and tabs off both ends, and nothing else: tool/check-proof.mjs and any other checker trim the same.
+  /// Spaces and tabs off both ends, and nothing else: tool/vectors/check-proof.mjs and any other checker trim the same.
   static String _trim(String line) => line.replaceAll(_ends, '');
   static final _ends = RegExp(r'^[ \t]+|[ \t]+$');
 

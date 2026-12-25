@@ -1,10 +1,8 @@
-/// A plugin's own page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-/// plugins page with a marketplace like look how ghostmd has"), after Ghost.md's PluginDetail: its colour across the
+/// A plugin's own page on the Plugins page, after Ghost.md's PluginDetail: its colour across the
 /// head with its icon, name and line; Add or Remove; what it does and what it adds; what it reads, keeps or sends;
 /// and, once it is added, its own settings, the cards its section in Settings has always had.
 ///
-/// A plugin from another developer (Matt, 2026-11-20: "I would like users to be able to develop and submit their own
-/// plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review process")
+/// A plugin from another developer
 /// has more: who made it and whether it was reviewed, said in every look, so an unreviewed pack's page never looks like
 /// a reviewed one's; its tags; its screenshots and what's new; Update, Reload or Report; and, where it was withdrawn or
 /// doesn't run, why, with Remove. What it reads and what it adds are made from its package alone.
@@ -18,7 +16,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../skeleton.dart' show SkeletonPicture;
+import '../assistant/mcp_image_panel.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../analytics/analytics.dart';
 import '../../vault/vault_screen.dart';
 import '../../drop/host.dart';
@@ -26,17 +25,15 @@ import '../../drop/screen.dart';
 import '../../vault/host.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart' show PluginPack, packLabels, pngInfo, sha256Hex;
 import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
 import '../dialup/title_bar.dart';
-import '../translated_card.dart' show TranslatePreview;
+import '../chat/translated_card.dart' show TranslatePreview;
 import 'market_parts.dart';
 import 'plugin_art.dart';
 import '../../l10n/words.dart';
@@ -240,6 +237,9 @@ class PluginDetail extends StatelessWidget {
         MarketButton(label: 'Open Drop', icon: Lucide.send, onPress: () => openTransfer(context), large: true),
       if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.sharelocation && transferPlugin(AppState.of(context), location: true) != null)
         MarketButton(label: 'Share Location', icon: Lucide.mapPin, onPress: () => openTransfer(context, pin: true), large: true),
+      if (added && p?.kind == PackKind.store && pk?.mcp != null)
+        if (mcpProviderOf(context, id: pk!.id) case final provider?)
+          MarketButton(label: provider.accountLabel, icon: Lucide.keyRound, onPress: () => openMcpImages(context, settings: true, requested: provider), large: true),
       if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.vault && vaultPlugin(AppState.of(context)) != null)
         MarketButton(label: 'Open Vault', icon: Lucide.lockKeyhole, onPress: () => openVault(context), large: true),
       // Dial-Up's head has no tags: whether it is added stands by its button, not on the title bar.
@@ -398,7 +398,7 @@ class PluginDetail extends StatelessWidget {
             key: ValueKey('plugins-detail-label-$l'),
             onPressed: pack?.onLabel == null ? null : () => pack!.onLabel!(packLabels[l] ?? l),
             semanticLabel: 'Find plugins for ${packLabels[l] ?? l}',
-            builder: (context, state) => MarketTag(label: packLabels[l] ?? l, ground: ground, ink: ink, ring: state.hovered ? ink : ring),
+            builder: (context, state) => MarketTag(label: packLabels[l] ?? l, ground: ground, ink: ink, ring: ring),
           ),
       ];
 
@@ -443,7 +443,7 @@ class PluginDetail extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: c.gradient),
+        decoration: GradientBox(gradient: c.gradient),
         child: Stack(
           children: [
             Positioned.fill(child: hueGlow(c, radius: radius)),
@@ -468,7 +468,7 @@ class PluginDetail extends StatelessWidget {
                             child: Container(
                               width: t.space(8),
                               height: t.space(8),
-                              decoration: BoxDecoration(color: state.hovered || state.pressed ? Color.alphaBlend(c.on.withValues(alpha: .12), c.tag) : c.tag, borderRadius: BorderRadius.circular(pluginCorner(t, t.space(4)))),
+                              decoration: BoxDecoration(color: state.pressed ? Color.alphaBlend(c.on.withValues(alpha: .12), c.tag) : c.tag, borderRadius: BorderRadius.circular(pluginCorner(t, t.space(4)))),
                               alignment: Alignment.center,
                               child: AppIcon(Lucide.x, size: 16, strokeWidth: 2.4, color: c.on, wash: false),
                             ),

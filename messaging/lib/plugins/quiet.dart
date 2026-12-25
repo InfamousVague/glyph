@@ -1,9 +1,6 @@
 /// Quiet hours: texts that arrive between ten at night and seven in the morning from someone who is not a contact come
 /// without a sound, and from everyone where chosen, a contact's urgent words still sounding; and the conversations
-/// the filter hides (spam, political texts, debt collectors, sales) muted as they come (Matt, 2026-11-14, of the ideas
-/// to streamline someone's day: "Quiet hours with a pass-through: sales, political and debt texts never notify,
-/// people always do, and anything urgent from someone you know gets through", with "Commute and focus modes" grouped
-/// with it).
+/// the filter hides (spam, political texts, debt collectors, sales) muted as they come.
 ///
 /// The hours are worked out by the phone's own side as a text arrives (android Notifier.quietNow), whether the app is
 /// open or not: a quiet text is shown on a Quiet hours channel, without sound or vibration. The kinds are muted by the
@@ -12,7 +9,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 
 class QuietPlugin extends UplinkPlugin {
   const QuietPlugin()
@@ -33,10 +30,8 @@ class QuietPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => Lucide.bell;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['quiet'];
 

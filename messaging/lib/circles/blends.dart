@@ -5,7 +5,7 @@ part of 'circles.dart';
 /// and who may moderate whom. One of these hangs off [Circles] ([Circles.blends]); it keeps the lists heard and the
 /// keys held with the device's choices (`circles_blends`).
 ///
-/// **Invites** (Matt, 2026-11-29: "find ways to make it more intuitive to use and ways to send blend invites cleanly").
+/// **Invites**.
 /// Each invite is for one circle, and is made as it is sent, never ahead: to a friend in the app ([sendInvites], which
 /// reaches their device as a [BlendOffer], as a circle's invite does), to another circle of this device's at once
 /// ([bringIn], with no code at all), or as a link, a QR code or the share sheet ([invite]). The host's record says who
@@ -141,7 +141,7 @@ class CircleBlends {
   }
 
   /// Whether another circle shares the blend [seed] yet: a guest's always, a host's once a circle has accepted. A space
-  /// only opened to blend, with nobody else in it, is not drawn as one (Matt, 2026-11-29).
+  /// only opened to blend, with nobody else in it, is not drawn as one.
   bool blended(String seed) => guestsOf(seed).isNotEmpty || (hostOf(seed)?.host.joined.isNotEmpty ?? false);
 
   /// What the blend [seed]'s chat is told of its circles coming and going, oldest first.
@@ -238,9 +238,10 @@ class CircleBlends {
   }
 
   /// Makes [seed], a space of [c], a blend: its first key, said in its room. Whoever may manage [c]'s spaces.
+  /// Exclusive `human` or `agents` spaces must be changed to `mixed` before becoming a multi-circle blend.
   Future<bool> enable(Circle c, String seed) async {
     final s = c.space(seed);
-    if (s == null || s.isBlend || !_c.can(c, CirclePerm.spaces)) return false;
+    if (s == null || s.isBlend || s.agentMode != SpaceAgentMode.mixed || !_c.can(c, CirclePerm.spaces)) return false;
     if (!await _setSpace(c, seed, (s) => s.withBlendHost(BlendHost.fresh()))) return false;
     await _queued();
     return true;
@@ -313,23 +314,21 @@ class CircleBlends {
   /// could not be reached, and those there was no room left for.
   Future<List<Buddy>> sendInvites(Circle c, String seed, List<Buddy> friends) async {
     final missed = <Buddy>[];
-    final by = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
     for (final f in friends) {
-      if (sendOverride == null && Net.instance.byId(f.id) == null) {
-        missed.add(f);
-        continue;
-      }
-      final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: f.shown);
-      if (inv == null) {
-        missed.add(f);
-        continue;
-      }
-      if (!await _sendTo(f, {'t': 'blend-invite', 'l': inv.link, 'by': by})) {
-        await _dropInvite(_c.bySeed(c.seed) ?? c, seed, inv.id);
-        missed.add(f);
-      }
+      if (await sendInvite(c, seed, f) == null) missed.add(f);
     }
     return missed;
+  }
+
+  /// Returns the invitation that reached [friend] so the drawer can track its recall by ID.
+  Future<BlendInvite?> sendInvite(Circle c, String seed, Buddy friend) async {
+    if (sendOverride == null && Net.instance.byId(friend.id) == null) return null;
+    final inv = await invite(_c.bySeed(c.seed) ?? c, seed, to: friend.shown);
+    if (inv == null) return null;
+    final by = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
+    if (await _sendTo(friend, {'t': 'blend-invite', 'l': inv.link, 'by': by})) return inv;
+    await _dropInvite(_c.bySeed(c.seed) ?? c, seed, inv.id);
+    return null;
   }
 
   Future<bool> _sendTo(Buddy f, Map<String, Object?> body) async {

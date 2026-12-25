@@ -1,5 +1,4 @@
-/// Relays people add by hand (Matt, 2026-12-06: "i'd like to have a section to add more relays in the settings ... we'll
-/// simply have people manually add their relays for now"): a community relay someone runs (relay/, set up with
+/// Relays people add by hand: a community relay someone runs (relay/, set up with
 /// `relay init`), kept beside Uplink's official ones (official_relays.dart) in Settings › Routes › Relay server and the
 /// title bar's relay pill, timed while something shows them, and moved to the way any relay is ([Net.useRelay], asked
 /// first with what moving means).
@@ -14,6 +13,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../app/app_seen.dart';
 import '../platform_info.dart';
 import 'net.dart';
 import 'official_relays.dart';
@@ -64,6 +64,9 @@ class AddedRelays extends ChangeNotifier {
   Timer? _timer;
   int _listeners = 0;
   bool _asking = false;
+
+  /// A turn came round with the app out of sight, where nothing is shown and so nobody is asked ([_turn]).
+  bool _missed = false;
   final Map<String, AddedRelayStatus> _status = {};
 
   /// The relays added, oldest first.
@@ -112,16 +115,26 @@ class AddedRelays extends ChangeNotifier {
     final list = urls;
     if (list.contains(url)) return null;
     if (list.length >= most) return 'You can keep $most relays here. Remove one to add another.';
-    final check = await _check(url);
+    final RelayCheck check;
+    try {
+      check = await _check(url);
+    } catch (_) {
+      return 'No Uplink relay answered there.';
+    }
+    // A check can finish after another addition or a removal. Commit to
+    // the current list and recheck the limit so those changes survive.
+    final current = urls;
+    if (current.contains(url)) return null;
     if (!check.ok) return check.problem;
+    if (current.length >= most) return 'You can keep $most relays here. Remove one to add another.';
     _status[url] = AddedRelayStatus(up: true, ms: check.took?.inMilliseconds, talks: check.relay?.fed ?? false, at: DateTime.now(), place: check.place);
-    _keep([...list, url]);
+    _keep([...current, url]);
     return null;
   }
 
   /// Takes [url] off the list. The relay in use stays in use: moving off it is Routes' "Go back to Uplink's relay".
   void remove(String url) {
-    final list = urls;
+    final list = urls.toList();
     if (!list.remove(url)) return;
     _status.remove(url);
     _keep(list);
@@ -132,8 +145,20 @@ class AddedRelays extends ChangeNotifier {
     super.addListener(listener);
     if (_listeners++ == 0) {
       unawaited(refresh());
-      _timer = Timer.periodic(every, (_) => unawaited(refresh()));
+      _missed = false;
+      _timer = Timer.periodic(every, (_) => _turn());
+      AppSeen.follow();
+      AppSeen.now.addListener(_seen);
     }
+  }
+
+  void _turn() => AppSeen.now.value ? unawaited(refresh()) : _missed = true;
+
+  /// The app is seen again: asked at once where a turn was missed, so none is shown as it stood before.
+  void _seen() {
+    if (!_missed || !AppSeen.now.value) return;
+    _missed = false;
+    unawaited(refresh());
   }
 
   @override
@@ -142,12 +167,14 @@ class AddedRelays extends ChangeNotifier {
     if (_listeners > 0 && --_listeners == 0) {
       _timer?.cancel();
       _timer = null;
+      AppSeen.now.removeListener(_seen);
     }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    AppSeen.now.removeListener(_seen);
     super.dispose();
   }
 
@@ -159,8 +186,12 @@ class AddedRelays extends ChangeNotifier {
     _asking = true;
     try {
       final now = DateTime.now();
+      final previous = {..._status};
       final answers = await Future.wait(list.map((u) => _check(u).catchError((Object e) => RelayCheck.failed('$e'))));
+      final current = urls.toSet();
       for (var i = 0; i < list.length; i++) {
+        // A removed relay, or one removed and added anew, has moved on.
+        if (!current.contains(list[i]) || !identical(previous[list[i]], _status[list[i]])) continue;
         final a = answers[i];
         _status[list[i]] = AddedRelayStatus(up: a.ok, ms: a.ok ? a.took?.inMilliseconds : null, talks: a.relay?.fed ?? false, at: now, place: a.ok ? a.place : _status[list[i]]?.place);
       }

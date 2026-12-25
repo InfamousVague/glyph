@@ -46,7 +46,11 @@ class DeskSessionTest {
         var video = ByteArray(2000000) { (it % 241).toByte() }
         var partReads = 0
         override fun part(id: Long): ByteArray? = when (id) { 5L -> picture; 7L -> video; else -> null }?.also { partReads++ }
-        override fun send(addresses: List<String>, body: String): Long { sentTexts += addresses to body; return 7L }
+        override fun sendGmGroup(thread: Long, conv: String, body: String): Long {
+            did += "sendGmGroup $thread $conv $body"
+            return thread
+        }
+        override fun send(addresses: List<String>, body: String, thread: Long?): Long { sentTexts += addresses to body; return 7L }
         override fun markRead(thread: Long) { read += thread }
         override fun setFlag(name: String, thread: Long, on: Boolean) {}
         override fun setName(thread: Long, name: String) { did += "name $thread $name" }
@@ -204,6 +208,20 @@ class DeskSessionTest {
     }
 
     @Test
+    fun aGroupReplyFromTheComputerRequiresItsOwnDestinationAndIsSentOnlyOnce() {
+        val (host, mac) = paired()
+        mac.hello(); mac.ready()
+        val args = JSONObject().put("key", "group-1").put("thread", -42).put("body", "Group only")
+            .put("addresses", JSONArray(listOf("+15550100")))
+        assertFalse(mac.ask("sendGmGroup", args).getBoolean("ok"))
+        args.put("conv", "gm:shortcut:first")
+        assertEquals(-42, mac.ask("sendGmGroup", args).getJSONObject("r").getInt("thread"))
+        assertTrue(mac.ask("sendGmGroup", args).getJSONObject("r").getBoolean("again"))
+        assertTrue(host.phone.sentTexts.isEmpty())
+        assertEquals(listOf("sendGmGroup -42 gm:shortcut:first Group only"), host.phone.did)
+    }
+
+    @Test
     fun aTextAskedForTwiceIsSentOnce() {
         val (host, mac) = paired()
         mac.hello(); mac.ready()
@@ -303,7 +321,6 @@ class DeskSessionTest {
     /** What the phone's screens do, a computer may ask for too: each reaches the phone as it was asked. */
     @Test
     fun `the computer is told the phone's number, and its Me asks reach the phone's Dart side`() {
-        // Matt, 2026-11-14: "on desktop the phone number reads as unknown and is not proxying the verification process".
         val phone = FakePhone()
         val calls = DeskCalls(phone)
         assertEquals("+14436537451", calls.call("ownNumber", JSONObject()))
@@ -477,7 +494,7 @@ class DeskSessionTest {
         assertEquals(0, mac.ask("archivedCount").getInt("r"))
     }
 
-    // Matt, 2026-11-20: "some photos and videos are not coming through". A computer fetches every picture a
+    // A computer fetches every picture a
     // conversation shows together: the phone kept one, so each piece of two fetched together read its whole file
     // again, and the computer gave up waiting.
     @Test

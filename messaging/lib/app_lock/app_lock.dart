@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import '../app_state.dart';
 import '../desktop/platform.dart' show KeychainUnavailable, MacPlatform;
 import '../desktop/private_files.dart';
@@ -31,7 +31,7 @@ import 'totp.dart';
 ///   each guess slow. The growing wait after wrong tries ([waitAfter]) is what holds on the lock screen itself, and it
 ///   goes by the device's clock.
 ///
-/// The optional second step (Matt, 2026-12-16: "the yubikey is an optional 2FA just like authy"): an authenticator
+/// The optional second step: an authenticator
 /// app's code ([Totp]), a security key ([SecurityKey]), or both, asked for after the PIN or the fingerprint where one is
 /// set ([second]). What it is and is not:
 /// - It is the same door as the PIN, one more lock on it: nothing the app keeps is sealed under the code or the key
@@ -44,7 +44,7 @@ import 'totp.dart';
 ///   the wait is let go of only once the app is open: a right PIN does not hand out fresh tries at the code.
 /// - "Forgot your PIN?" is the way out of the second step as well: signing out with everything, as before.
 ///
-/// Nothing here runs until [load] is called (lib/main.dart, lib/desktop/main.dart, lib/bubble.dart), and with no PIN
+/// Nothing here runs until [load] is called (lib/main.dart, lib/desktop/main.dart, lib/app/bubble.dart), and with no PIN
 /// set nothing is asked of the device and nothing is written.
 class AppLock extends ChangeNotifier {
   AppLock({AppLockStore? store, AppLockPlatform? platform, SecurityKeyPlatform? keyPlatform, DateTime Function()? now, PinHasher? hasher, this.memoryKiB = PinHash.memoryKiB, this.passes = PinHash.passes, this.timers = true, bool? desktop})
@@ -533,14 +533,14 @@ class AppLock extends ChangeNotifier {
   Future<void> setAfter(int seconds) async {
     final r = _record;
     if (r == null || r.after == seconds || !afterChoices.contains(seconds)) return;
-    await _keep(r.copyWith(after: seconds));
+    await _keepOrThrow(r.copyWith(after: seconds));
     notifyListeners();
   }
 
   Future<void> setBiometric(bool on) async {
     final r = _record;
     if (r == null || r.bio == on) return;
-    await _keep(r.copyWith(bio: on));
+    await _keepOrThrow(r.copyWith(bio: on));
     notifyListeners();
   }
 
@@ -551,8 +551,8 @@ class AppLock extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// [_keep] where the person is told if it wasn't kept: a change to the second step, which they would otherwise
-  /// believe made.
+  /// Publish a settings change only once it has been stored. Callers show
+  /// an error and keep the previous selection if persistence fails.
   Future<void> _keepOrThrow(LockRecord next) async {
     await store.write(jsonEncode(next.toJson()));
     _record = next;
@@ -623,7 +623,7 @@ class AppLock extends ChangeNotifier {
 /// Works a PIN and its salt into the hash that is kept: [PinHash.of] in the app, something quick in a test.
 typedef PinHasher = Future<Uint8List> Function(String pin, Uint8List salt, int memoryKiB, int passes);
 
-/// The PIN's hash: Argon2id (pointycastle's, as the account's password is hashed, lib/account/account_crypto.dart)
+/// The PIN's hash: Argon2id (pointycastle's, as the account's password is hashed, packages/uplink_crypto/lib/account_crypto.dart)
 /// under a salt of its own, off the main isolate. Lighter than a password's (19 MiB, 2 passes: a few tenths of a
 /// second on a phone) since it is run at every unlock; with at most a hundred million PINs no setting would keep the
 /// hash safe from someone who holds it.

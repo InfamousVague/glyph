@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,8 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
-import 'package:ghost_messaging/ui/settings.dart' show SettingsScreen, SettingsSectionScreen;
+import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsScreen, SettingsSectionScreen;
 
 import '../tool/l10n.dart' as l10n;
 import 'support/list_harness.dart';
@@ -22,6 +22,21 @@ import 'support/space_call_harness.dart' show SpaceHarness;
 class _Files extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async => ByteData.sublistView(await File(key).readAsBytes());
+}
+
+class _Languages extends CachingAssetBundle {
+  final spanish = Completer<String>();
+
+  @override
+  Future<ByteData> load(String key) async {
+    final text = switch (key) {
+      'assets/l10n/app_en.arb' => '{"a": "Settings"}',
+      'assets/l10n/app_es.arb' => await spanish.future,
+      'assets/l10n/app_fr.arb' => '{"a": "Réglages"}',
+      _ => throw StateError('missing language'),
+    };
+    return ByteData.sublistView(utf8.encode(text));
+  }
 }
 
 Map<String, String> _arb(String lang) => l10n.readArb(File('assets/l10n/app_$lang.arb'));
@@ -113,6 +128,40 @@ void main() {
     expect(Words.meant('xx', device: 'fi'), 'en', reason: 'a choice from a newer build that this one has not');
   });
 
+  test('a translated status line wins over translating its pieces separately', () {
+    Words.instance.setForTest('fr', {'Blue': 'Bleu', 'Blue · Light': 'Bleu clair'});
+    expect(translatedParts('Blue · Light'), 'Bleu clair');
+    expect(translatedParts('Blue · Maya'), 'Bleu · Maya');
+  });
+
+  test('a missing language falls back to English and later selections still work', () async {
+    final app = AppState()..set(Words.key, 'de');
+    await Words.instance.follow(app, bundle: _Languages());
+    expect(Words.instance.language, 'en');
+    expect('Settings'.t, 'Settings');
+    app.set(Words.key, 'fr');
+    await Words.instance.settled;
+    expect('Settings'.t, 'Réglages');
+  });
+
+  for (final last in ['en', 'fr']) {
+    test('a delayed language cannot overwrite the latest choice ($last)', () async {
+      final bundle = _Languages();
+      final app = AppState()..set(Words.key, 'en');
+      final words = Words.instance;
+      await words.follow(app, bundle: bundle);
+      app.set(Words.key, 'es');
+      final loadingSpanish = words.settled;
+      app.set(Words.key, last);
+      final latest = words.settled;
+      if (last == 'fr') await latest;
+      bundle.spanish.complete('{"a": "Ajustes"}');
+      await Future.wait([loadingSpanish, latest]);
+      expect(words.language, last);
+      expect('Settings'.t, last == 'fr' ? 'Réglages' : 'Settings');
+    });
+  }
+
   test('loaded from the files: English drawn as written, Spanish by its English, anything untranslated in English', () async {
     final app = AppState()..set(Words.key, 'en');
     await Words.instance.follow(app, bundle: _Files());
@@ -153,7 +202,7 @@ void main() {
     expect(find.text('Message previews'), findsNothing);
   });
 
-  testWidgets('pictures with real fonts: Settings and its Appearance page in Spanish (test/shots/l10n-es-*)', (tester) async {
+  testWidgets('pictures with real fonts: Settings and its Appearance page in Spanish (build/shots/l10n-es-*)', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final app = AppState();
@@ -199,7 +248,7 @@ void main() {
       expect(built.hasMatch(f.readAsStringSync()), isFalse, reason: f.path);
     }
     // The layer is only ever read where things are drawn: nothing under lib/net or the relay's code asks it.
-    for (final dir in ['lib/net', 'relay/lib']) {
+    for (final dir in ['lib/net', 'services/relay/lib']) {
       for (final f in Directory(dir).listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
         expect(f.readAsStringSync().contains('l10n/words.dart'), isFalse, reason: f.path);
       }

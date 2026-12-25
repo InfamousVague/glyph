@@ -14,7 +14,7 @@ import '../inbox/inbox.dart';
 import '../me/me.dart';
 import '../ui/circles/circle_picture.dart' show circlePictureOf;
 import '../voice/channels.dart';
-import '../voice/hangout.dart' show OutgoingFile;
+import '../files/chat_uploads.dart' show OutgoingFile;
 import '../voice/voice.dart';
 import 'archive.dart';
 import 'cloner.dart';
@@ -141,7 +141,3 @@ ArchiveReader? archiveReaderOf(Circle c, {ArchiveFiles files = const AppArchiveF
   final key = '${c.seed}/${a.index.id}';
   return _readers[key] ??= ArchiveReader(files: files, store: archiveStoreOf(c, a.seed), indexFile: a.index, by: c.manifest.ownerId);
 }
-
-/// Forgets the readers made (a test's).
-@visibleForTesting
-void forgetArchiveReaders() => _readers.clear();

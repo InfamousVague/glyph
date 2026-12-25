@@ -1,8 +1,10 @@
+// The bar in Uplink Studio that replays one animation at a time over the real screen, with speed and before/after
+// controls. The list it steps through is test/studio/motion_studies.dart; test/studio/main.dart puts it on the page.
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/look/interaction_motion.dart';
 import 'motion_studies.dart';
 
 const _mint = Color(0xff86edc5);
