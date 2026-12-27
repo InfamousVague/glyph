@@ -1,6 +1,5 @@
 /// The Wallet plugin's three messages, drawn as cards in a conversation with a friend, and what the conversation's +
-/// offers for them (lib/wallet/pay_card.dart is how each is carried as words; Matt, 2026-11-28: "the ability to send
-/// crypto between friends within the app").
+/// offers for them (lib/wallet/pay_card.dart is how each is carried as words).
 ///
 /// - **A payment** says coins were sent only once the chain shows that transfer ([Payments]). Until then it says where
 ///   it stands, and it never takes the message's word for it: who wrote the message and what the chain holds are the
@@ -14,6 +13,7 @@
 library;
 
 import 'dart:async';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -21,8 +21,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
+import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/wallet.dart';
@@ -31,7 +30,9 @@ import '../../wallet/chains.dart' show shortAddress;
 import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
+import '../common/common.dart';
+import 'engraved.dart';
+import '../motion/motion.dart';
 import 'coin_icon.dart';
 import 'wallet_screen.dart';
 import 'wallet_request.dart';
@@ -74,10 +75,6 @@ void openSendCoins(BuildContext context, WalletFriend friend, {Wallet? wallet}) 
 /// told, shows whoever has it what that address holds and has done. With no wallet connected, the wallet's page.
 void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wallet}) {
   final w = wallet ?? Wallet.instance;
-  // The book is given where it keeps what it learns before it learns anything, or the first thing shared would be
-  // forgotten as it is given one later.
-  final app = AppState.maybeOf(context);
-  if (app != null) WalletBook.instance.attach(app);
   unawaited(w.load().then((_) {
     if (!context.mounted) return;
     final card = w.shareable;
@@ -86,19 +83,32 @@ void shareWalletAddress(BuildContext context, WalletFriend friend, {Wallet? wall
       toast(context, 'Connect a wallet first, then share its address.');
       return;
     }
-    showChoices(context, title: 'Share ${card.shown} with ${friend.name}? Anyone who has an address can see what it holds and every transfer it has made.', choices: [
+    showChoices(context, title: 'Share ${card.address} with ${friend.name}? Anyone who has an address can see what it holds and every transfer it has made.', choices: [
       Choice('Share my address', Lucide.keyRound, () {
+        if (!context.mounted) return;
+        if (w.shareable?.words != card.words) {
+          toast(context, 'Your wallet changed. Choose the address again.');
+          return;
+        }
         unawaited(() async {
           var sent = false;
           try {
             sent = await friend.write(card.words);
           } catch (_) {}
-          if (sent) card.addresses.forEach(WalletBook.instance.shared);
+          if (sent) unawaited(w.book.shared(card.address));
           if (context.mounted) toast(context, sent ? 'Shared your wallet address with ${friend.name}' : 'Couldn\'t share it. Check your connection and try again.');
         }());
       }),
     ]);
   }));
+}
+
+/// A matching card lets the reader check the transfer without offering to pay twice.
+/// Confirmation is reported by the payment card after its independent lookup.
+core.MoneyLine _moneyLine(Message m) => (words: m.body, mine: m.outgoing, plain: m.notice == null && m.attachments.isEmpty);
+bool hasWalletPaymentCard(WalletRequest request, Message original, Iterable<Message> newer) {
+  final lines = [for (final message in newer) _moneyLine(message), (words: request.words, mine: original.outgoing, plain: true)];
+  return core.moneyRequestPaid(lines);
 }
 
 /// [m] as one of the wallet's cards, drawn; null for every other message. [msgs] is the conversation newest first and
@@ -108,26 +118,23 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
   // No wallet in the App Store build (lib/store_build.dart): a card a friend sent elsewhere is its words.
   if (StoreBuild.on || m.notice != null || m.attachments.isNotEmpty || !walletCardLike(m.body)) return null;
   final on = walletOn(context);
-  final paid = WalletPayment.of(m.body);
-  if (paid != null) {
-    final mark = '"tx":"${paid.tx}"';
-    return WalletPaymentCard(
+  final card = WalletCard.of(m.body);
+  return switch (card) {
+    null => null,
+    WalletPayment() => WalletPaymentCard(
       key: ValueKey('wallet-paid-${m.key}'),
-      card: paid,
+      card: card,
       mine: m.outgoing,
       name: friend.name,
       checks: on && Sms.ownNetwork,
-      repeat: msgs.skip(i + 1).any((o) => o.body.contains(mark)),
+      repeat: core.moneyRepeated([for (final m in msgs.skip(i)) _moneyLine(m)]),
       maxWidth: maxWidth,
       onLongPress: onLongPress,
       line: line,
-    );
-  }
-  final shared = WalletAddress.of(m.body);
-  if (shared != null) {
-    return WalletAddressCard(
+    ),
+    WalletAddress() => WalletAddressCard(
       key: ValueKey('wallet-address-${m.key}'),
-      card: shared,
+      card: card,
       mine: m.outgoing,
       friend: friend,
       at: m.date.millisecondsSinceEpoch,
@@ -135,24 +142,30 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
       maxWidth: maxWidth,
       onLongPress: onLongPress,
       line: line,
-    );
-  }
-  final asked = WalletRequest.of(m.body);
-  if (asked != null) {
-    // Paid where a payment naming it is further down the page (newer), from the other side.
-    final paid = msgs.take(i).any((o) => o.outgoing != m.outgoing && WalletPayment.of(o.body)?.request == asked.id);
-    return WalletRequestCard(key: ValueKey('wallet-request-${m.key}'), card: asked, mine: m.outgoing, friend: friend, paid: paid, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line);
-  }
-  if (WalletAsk.of(m.body) != null) {
-    return WalletAskCard(key: ValueKey('wallet-ask-${m.key}'), mine: m.outgoing, friend: friend, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line);
-  }
-  return null;
+    ),
+    WalletRequest() => WalletRequestCard(
+      key: ValueKey('wallet-request-${m.key}'),
+      card: card,
+      mine: m.outgoing,
+      friend: friend,
+      paid: hasWalletPaymentCard(card, m, msgs.take(i)),
+      on: on,
+      maxWidth: maxWidth,
+      onLongPress: onLongPress,
+      line: line,
+    ),
+    WalletAsk() => WalletAskCard(key: ValueKey('wallet-ask-${m.key}'), mine: m.outgoing, friend: friend, on: on, maxWidth: maxWidth, onLongPress: onLongPress, line: line),
+  };
 }
 
-/// A card's frame: an icon, a headline, a line under it, drawn as the souls card is (lib/ui/souls_send.dart).
+/// A card's frame: an icon, a headline, a line under it, drawn as the souls card is (lib/ui/people/souls_send.dart).
 class _CardBox extends StatelessWidget {
-  const _CardBox({required this.icon, required this.title, this.line, this.after, this.real = true, this.maxWidth = 320, this.onPress, this.onLongPress, this.mono = false, this.art});
+  const _CardBox({required this.icon, required this.title, this.line, this.after, this.real = true, this.maxWidth = 320, this.onPress, this.onLongPress, this.mono = false, this.art, this.id, this.waiting = false});
   final LucideIcon icon;
+
+  /// A payment's own: what it is known by as it is sent into the chat; and that it is still waited for.
+  final String? id;
+  final bool waiting;
 
   /// Drawn in [icon]'s place: a coin's own face.
   final Widget? art;
@@ -174,12 +187,13 @@ class _CardBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final face = art == null ? AppIcon(icon, size: 20, color: t.color(real ? 'app-ink' : 'app-ink-3')) : Opacity(opacity: real ? 1 : 0.55, child: art);
     final box = Container(
       constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('22rem'))),
       padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
       child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: art == null ? AppIcon(icon, size: 20, color: t.color(real ? 'app-ink' : 'app-ink-3')) : Opacity(opacity: real ? 1 : 0.55, child: art)),
+        Padding(padding: const EdgeInsets.only(top: 1), child: id == null ? face : Leaving(id: Places.money(id!), child: face)),
         SizedBox(width: t.space(art == null ? 2 : 3)),
         Flexible(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -200,7 +214,7 @@ class _CardBox extends StatelessWidget {
       label: [title, ?line, ?after].join('. '),
       button: onPress != null,
       excludeSemantics: true,
-      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPress, onLongPress: onLongPress, onSecondaryTap: onLongPress, child: box),
+      child: HoverTarget(enabled: onPress != null, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPress, onLongPress: onLongPress, onSecondaryTap: onLongPress, child: id == null ? box : Settled(id: Places.money(id!), waiting: waiting, done: real, color: t.online, radius: t.radius('lg'), child: box))),
     );
   }
 }
@@ -247,38 +261,35 @@ class WalletPaymentCard extends StatefulWidget {
 
 class _WalletPaymentCardState extends State<WalletPaymentCard> {
   Payments get _payments => widget.payments ?? Payments.instance;
-  Timer? _again;
+
+  /// The card that the chain is asked about for as long as it is on the screen.
+  WalletPayment? _shown;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _show(widget.checks && !widget.repeat);
+    });
   }
 
   @override
   void didUpdateWidget(WalletPaymentCard old) {
     super.didUpdateWidget(old);
-    if (old.card.claim != widget.card.claim || old.checks != widget.checks || old.repeat != widget.repeat) _check();
+    final on = widget.checks && !widget.repeat;
+    if (on != (_shown != null) || _shown?.claim != widget.card.claim) _show(on);
   }
 
   @override
   void dispose() {
-    _again?.cancel();
+    _show(false);
     super.dispose();
   }
 
-  /// Asks the chain about this card where there is more to learn, and again a little later while there still is: a
-  /// card on screen follows its transfer from sent to confirmed by itself.
-  Future<void> _check() async {
-    _again?.cancel();
-    if (!mounted || !widget.checks || widget.repeat) return;
-    final app = AppState.maybeOf(context);
-    if (app != null && widget.payments == null) _payments.attach(app);
-    if (_payments.settled(widget.card)) return;
-    await _payments.check(widget.card);
-    if (!mounted || _payments.settled(widget.card)) return;
-    final wait = _payments.againAfter(widget.card);
-    _again = Timer(wait < const Duration(seconds: 4) ? const Duration(seconds: 4) : wait, _check);
+  void _show(bool on) {
+    if (_shown case final shown?) _payments.show(shown, false);
+    _shown = on ? widget.card : null;
+    if (on) _payments.show(widget.card, true);
   }
 
   void _menu() {
@@ -298,11 +309,43 @@ class _WalletPaymentCardState extends State<WalletPaymentCard> {
         final words = paymentCardWords(widget.card, state, mine: widget.mine, name: widget.name, checks: widget.checks, repeat: widget.repeat);
         final draw = widget.line;
         if (draw != null) return draw(words.line == null ? '${words.title}.' : '${words.title}. ${words.line}');
+        final sound = widget.checks && !widget.repeat, done = state == PaymentState.confirmed && sound;
+        // Known to have gone through, or on its way: the money itself. Anything else is told in words.
+        if (sound && (done || state == PaymentState.pending || state == PaymentState.unknown)) {
+          final t = context.tokens, id = Places.money(widget.card.tx), label = words.line == null ? words.title : '${words.title}. ${words.line}';
+          final (amount, unit) = switch (widget.card.label.split(' ')) { [final n, ...final rest] when rest.isNotEmpty => (n, rest.join(' ')), _ => (widget.card.label, '') };
+          return Semantics(
+            label: label,
+            button: true,
+            excludeSemantics: true,
+            child: HoverTarget(child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _menu,
+              onLongPress: widget.onLongPress,
+              onSecondaryTap: widget.onLongPress,
+              child: Settled(id: id, waiting: !done, done: done, color: CoinColors.of(widget.card.asset), radius: t.radius('lg'), child: EngravedCard(
+                key: ValueKey('payment-${widget.card.tx}'),
+                of: widget.card.tx,
+                id: id,
+                done: done,
+                color: CoinColors.of(widget.card.asset),
+                mark: CoinIcon(widget.card.asset, size: 22),
+                who: widget.mine ? (done ? 'You sent ${widget.name}' : 'To ${widget.name}') : (done ? '${widget.name} sent you' : 'From ${widget.name}'),
+                amount: amount,
+                unit: unit,
+                line: words.line,
+                maxWidth: widget.maxWidth,
+              )),
+            )),
+          );
+        }
         return _CardBox(
           icon: state == PaymentState.failed ? Lucide.circleX : (state == PaymentState.confirmed && widget.checks && !widget.repeat ? Lucide.circleCheck : LucideMore.circleDollarSign),
           title: words.title,
           line: words.line,
           real: state == PaymentState.confirmed && widget.checks && !widget.repeat,
+          id: widget.card.tx,
+          waiting: state != PaymentState.confirmed && state != PaymentState.failed && widget.checks && !widget.repeat,
           art: state == PaymentState.failed ? null : CoinIcon(widget.card.asset, size: 26),
           maxWidth: widget.maxWidth,
           onPress: _menu,
@@ -337,7 +380,7 @@ class WalletAddressCard extends StatefulWidget {
 }
 
 class _WalletAddressCardState extends State<WalletAddressCard> {
-  WalletBook get _book => widget.book ?? WalletBook.instance;
+  WalletBook get _book => widget.book ?? (widget.wallet ?? Wallet.instance).book;
 
   @override
   void initState() {
@@ -353,14 +396,12 @@ class _WalletAddressCardState extends State<WalletAddressCard> {
 
   void _learn() {
     if (!mounted) return;
-    final app = AppState.maybeOf(context);
-    if (app != null && widget.book == null) _book.attach(app);
-    widget.mine ? widget.card.addresses.forEach(_book.shared) : _book.learn(widget.friend.id, widget.card, widget.at);
+    unawaited(widget.mine ? _book.shared(widget.card.address) : _book.learn(widget.friend.id, widget.card, widget.at));
   }
 
   void _menu() {
     final c = widget.card;
-    showChoices(context, title: c.shown, choices: [
+    showChoices(context, title: c.address, choices: [
       if (!widget.mine && widget.on) Choice('Send coins to ${widget.friend.name}', LucideMore.circleDollarSign, () => openSendCoins(context, widget.friend, wallet: widget.wallet), hint: c.receiveWords),
       Choice('Copy the address', Lucide.copy, () => walletCopy(context, c.address, 'Address copied')),
     ]);
@@ -371,7 +412,7 @@ class _WalletAddressCardState extends State<WalletAddressCard> {
     final c = widget.card;
     final title = widget.mine ? 'You shared your wallet address' : '${widget.friend.name}\'s wallet address';
     final draw = widget.line;
-    if (draw != null) return draw('$title: ${c.shown}. Receives ${c.receiveWords}.');
+    if (draw != null) return draw('$title: ${c.address}. Receives ${c.receiveWords}.');
     return _CardBox(
       icon: Lucide.keyRound,
       title: title,
@@ -434,14 +475,14 @@ class WalletRequestCard extends StatelessWidget {
     final name = friend.name;
     final title = mine ? 'You asked $name for ${card.label}' : '$name asks for ${card.label}';
     final under = paid
-        ? (mine ? 'Paid. $name\'s payment is in the chat below.' : 'Paid. Your payment is in the chat below.')
+        ? (mine ? "Check $name's payment status in the chat below." : 'Check your payment status in the chat below.')
         : (mine
             ? 'To your address on ${card.asset.chain.name}. Not paid yet.'
             : (on ? 'To ${shortAddress(card.to)} on ${card.asset.chain.name}. Press to pay: your wallet asks you first.' : 'Add the Wallet plugin in Settings › Plugins to pay it.'));
     final draw = line;
     if (draw != null) return draw('$title. ${card.note.isEmpty ? '' : '${card.note}. '}$under');
     return _CardBox(
-      icon: paid ? Lucide.circleCheck : LucideMore.wallet,
+      icon: paid ? Lucide.link2 : LucideMore.wallet,
       art: CoinIcon(card.asset, size: 26),
       title: title,
       line: card.note.isEmpty ? under : card.note,

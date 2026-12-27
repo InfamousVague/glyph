@@ -1,0 +1,66 @@
+{
+  "placed": [
+    "b",
+    "a"
+  ],
+  "held": {
+    "a": "one",
+    "b": "new"
+  },
+  "hosts": [
+    "node.example",
+    "node.example",
+    "node.example:88",
+    "invalid"
+  ],
+  "flags": [
+    [
+      "us",
+      "🇺🇸"
+    ],
+    [
+      "FR",
+      "🇫🇷"
+    ],
+    [
+      "",
+      ""
+    ],
+    [
+      "ABC",
+      ""
+    ],
+    [
+      "Fr1",
+      ""
+    ],
+    [
+      " A",
+      ""
+    ],
+    [
+      "ß",
+      ""
+    ],
+    [
+      "ıa",
+      "🇮🇦"
+    ],
+    [
+      "ſt",
+      "🇸🇹"
+    ]
+  ],
+  "lines": [
+    "word",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+  ],
+  "linked": [
+    true,
+    true,
+    false,
+    true,
+    false
+  ]
+}

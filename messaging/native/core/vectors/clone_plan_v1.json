@@ -1,0 +1,84 @@
+[
+  {
+    "layout": {
+      "id": "garden", "name": "Garden",
+      "roles": [
+        {"id":"garden","permissions":"2049"},
+        {"id":"edit","position":2,"name":" Editors ","permissions":"1099511627794"},
+        {"id":"owner","position":3,"name":"Keeper","color":"3447003","permissions":"8"},
+        {"id":"bot","position":4,"name":"Robot","managed":true}
+      ],
+      "channels": [
+        {"id":"c","type":"category","name":" Work "},
+        {"id":"empty","type":"category","position":1,"name":"Empty"},
+        {"id":"extra","type":"category","position":2,"name":"Spare"},
+        {"id":"talk","type":"stage","name":" "},
+        {
+          "id":"post","type":"announce","name":" updates ","parent":"c","topic":" Seed list ",
+          "overwrites":[
+            {"id":"garden","allow":"34816","deny":"2048"},
+            {"id":"edit","allow":"2048"},
+            {"id":"owner","allow":"8"},
+            {"id":"user","type":"member","allow":"2048"},
+            {"id":"missing","deny":"2048"}
+          ]
+        },
+        {"id":"skip","type":"forum","name":"Drafts","private":true,"parent":"extra"},
+        {"id":"store","type":"store","name":"Shop"},
+        {"id":"a","type":"thread","parent":"post","name":"Today"},
+        {"id":"b","type":"thread","parent":"post","name":"Last year","archived":true}
+      ]
+    },
+    "picked": null, "threads": true,
+    "output": {
+      "name": "Garden",
+      "spaces": [
+        {"s":"0000000000000000000000000000000000000000000000000000000000000001","n":"Chat and voice","o":0},
+        {"s":"0000000000000000000000000000000000000000000000000000000000000002","n":"updates","k":"text","o":1,"g":"Work"}
+      ],
+      "extra": {
+        "ro": [
+          {"id":"000000000001","n":"Keeper","h":"blue","p":["c","s","r","i","w","v","f","a","x","d"]},
+          {"id":"000000000002","n":"Editors","h":"none","p":["s"]}
+        ],
+        "re": ["i","w","a","x"],
+        "po": {"0000000000000000000000000000000000000000000000000000000000000002":{"000000000002":"w/","@":"f/w"}},
+        "gp": ["Work","Empty"]
+      },
+      "topics": {"0000000000000000000000000000000000000000000000000000000000000002":"Seed list"},
+      "spaceOf": {
+        "talk":"0000000000000000000000000000000000000000000000000000000000000001",
+        "post":"0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "report": {
+        "unmatched":{"1":["Editors"],"40":["Editors"]},
+        "hiddenBrought":[], "hiddenLeft":["Drafts"], "rolesOver":[], "rolesManaged":["Robot"],
+        "memberOverwrites":1, "kindless":["Shop"], "notPicked":["Drafts"], "spacesOver":[],
+        "threadsBrought":1, "threadsLeft":1
+      }
+    }
+  },
+  {
+    "layout": {
+      "name":"No roles",
+      "channels":[
+        {"id":"a","type":"text","name":"Old"},
+        {"id":"b","type":"media","name":"Photo","private":true},
+        {"id":"t","type":"thread","parent":"b"}
+      ]
+    },
+    "picked":["b","missing"], "threads":false,
+    "output": {
+      "name":"No roles",
+      "spaces":[{"s":"0000000000000000000000000000000000000000000000000000000000000001","n":"Photo","k":"text","o":0}],
+      "extra":{"ro":[],"re":["i","w","v","f","a","x","d"],"gp":[]},
+      "topics":{},
+      "spaceOf":{"b":"0000000000000000000000000000000000000000000000000000000000000001"},
+      "report":{
+        "unmatched":{}, "hiddenBrought":["Photo"], "hiddenLeft":[], "rolesOver":[], "rolesManaged":[],
+        "memberOverwrites":0, "kindless":[], "notPicked":["Old"], "spacesOver":[],
+        "threadsBrought":0, "threadsLeft":1
+      }
+    }
+  }
+]

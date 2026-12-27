@@ -1,10 +1,11 @@
 # The plugin kit's own tests and analysis, on every push and pull request (Matt, 2026-12-12: "I'd like to have CI
 # process run tests on every repo").
 # The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
-name: test
+name: Plugin kit
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -23,4 +24,12 @@ jobs:
           sdk: 3.11.6
       - run: dart pub get
       - run: dart analyze
-      - run: dart test
+      - run: dart test --file-reporter=json:results.jsonl
+      - name: Save test events
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dart-tests
+          path: results.jsonl
+          if-no-files-found: error
+          retention-days: 14

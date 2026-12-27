@@ -1,0 +1,623 @@
+{
+  "base": "9ccdca84",
+  "core_base": "bf86de8",
+  "method": "Output of standalone Dart snippets run before each move. These use synthetic inputs and the old factories, helpers or isolated branches. Lines are Dart print output in input order. No live accounts, OS counters or device traffic. The Rust test names below identify related checks, not a claim that they were run.",
+  "recordings": {
+    "sms": {
+      "app": "9ccdca84",
+      "source": "lib/sms.dart Conversation.from, Message.from, E2eState.from, OpenRequest.from and GmChannel.from",
+      "inputs": [
+        "Old constructors with messageLine identity on the selected line, smsHeard blank to null, smsDeviceIds identity for the empty list. Existing Rust helpers unchanged.",
+        {
+          "id": -12.2,
+          "date": 0.8,
+          "heard": " ",
+          "error": "true",
+          "muted": true,
+          "people": [
+            {},
+            {
+              "address": "a",
+              "name": "N",
+              "gmGroup": "g"
+            }
+          ]
+        },
+        {
+          "id": 1.9,
+          "date": -32.1,
+          "kind": "mms",
+          "parts": [
+            {
+              "id": 12
+            }
+          ],
+          "reactions": [
+            "🎄",
+            3,
+            true,
+            null,
+            {
+              "a": "b"
+            }
+          ]
+        },
+        {
+          "plain": 3.6,
+          "id": 5,
+          "others": [
+            4,
+            null
+          ],
+          "hasGhost": true,
+          "person": {
+            "address": "x"
+          }
+        },
+        {
+          "thread": -0.8,
+          "desk": true,
+          "pair": "p"
+        },
+        {
+          "id": 42,
+          "popup": true
+        }
+      ],
+      "observed": [
+        "[-12, 0, null, false, true, ([, null, null], [a, N, g])]",
+        "[1, -32, sent, true, , [🎄, 3, true, null, {a: b}]]",
+        "[null, [], 3, none, , true, x]",
+        "[0, true, p, []]",
+        "[42, 42, true]"
+      ],
+      "rust_checks": [
+        "old_provider_rows_keep_shapes_and_defaults",
+        "recorded_provider_maps_and_malformed_attempts",
+        "old_phone_defaults_and_zero_dates"
+      ]
+    },
+    "remote": {
+      "app": "9ccdca84",
+      "source": "lib/desktop/remote.dart and lib/desktop/desk_texts.dart page, update and account branches",
+      "inputs": [
+        "Paged, local-only, whole at offset 4 with archived, online and stale. 110, 100, 010, 101.",
+        "Checking, downloading (half), ready, restarting and manual. Elapsed microseconds 299999999 and 300000000.",
+        "Current id 123 and address Y. Matching id with account X and fallback u, matching Y with v, no response."
+      ],
+      "observed": [
+        "(cache, false, 0)",
+        "(page, true, 4)",
+        "(all, false, 0)",
+        "(refresh, true, 4)",
+        "(checking, null, true, check)",
+        "(downloading, 0.5, true, check)",
+        "(ready, null, true, restart)",
+        "(installing, null, true, check)",
+        "(available, null, false, check)",
+        "false",
+        "true",
+        "(address: X, same: true, username: u)",
+        "(address: Y, same: true, username: v)",
+        "(address: , same: false, username: )"
+      ],
+      "rust_checks": [
+        "desktop_pages_and_update_schedule",
+        "phone_edits_and_own_accounts"
+      ]
+    },
+    "link": {
+      "app": "9ccdca84",
+      "source": "lib/desktop/link/{link,relay_socket,session}.dart phase, handshake, relay and persistence",
+      "inputs": [
+        "Phase null, showing, code, failed, done.",
+        "Was pairing, pairing, unpairing, same phone, current generation on a live link. 11101, 00111, 00011, 10011, 00010.",
+        "Local on both, local on local, relay on both, local on relay. Socket and connecting 11, 01, 00.",
+        "Forget by peer, forget here, paired here, link by peer, no save."
+      ],
+      "observed": [
+        "(null, false, false, false, false)",
+        "(showing, true, true, false, false)",
+        "(code, true, false, true, false)",
+        "(failed, false, false, false, true)",
+        "(done, false, false, false, true)",
+        "(false, true, false)",
+        "(true, false, false)",
+        "(true, true, true)",
+        "(false, false, false)",
+        "(false, false, false)",
+        "(both, local, true)",
+        "(local, local, true)",
+        "(both, relay, false)",
+        "(relay, local, false)",
+        "send",
+        "wait",
+        "close",
+        "unpaired",
+        "stored",
+        "material",
+        "material",
+        "open"
+      ],
+      "rust_checks": [
+        "pairing_is_confirmed_only_once_and_can_recover_before_the_deadline",
+        "replaced_or_stale_connections_cannot_refuse_or_adopt",
+        "envelope_and_storage_order"
+      ]
+    },
+    "voice": {
+      "app": "9ccdca84",
+      "source": "lib/desktop/linux_voice.dart and lib/desktop/desk_voice.dart recorder, WAV and container helpers",
+      "inputs": [
+        "Recorder order pw-record, parecord, arecord, ffmpeg with /x and space name.wav. AAC encoding in to out.",
+        "48000 zero PCM bytes. Peak of [0,128,0].",
+        "Synthetic test/desktop/desk_voice_test.dart and test/files/file_kinds_previews_test.dart headers. mvhd (v0,16000,120000), (v1,1000,65000,2000 preceding), Opus (312,336312), Vorbis (44100,154350).",
+        "Budget 2, 65536, 965536, 16000000 bytes. PCM sample tail 0, 1, 3201, 3202, 4137."
+      ],
+      "observed": [
+        "[/x, --rate, 16000, --channels, 1, --format, s16, space name.wav]",
+        "[/x, --rate=16000, --channels=1, --format=s16le, --file-format=wav, space name.wav]",
+        "[/x, -q, -t, wav, -f, S16_LE, -r, 16000, -c, 1, space name.wav]",
+        "[/x, -nostdin, -loglevel, error, -y, -f, alsa, -i, default, -ac, 1, -ar, 16000, -c:a, pcm_s16le, -flush_packets, 1, space name.wav]",
+        "[ffmpeg, -nostdin, -loglevel, error, -y, -i, in, -vn, -c:a, aac, -b:a, 24k, out]",
+        "[1500, 48000, (82, 73, 70, 70, 164, 187, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, ..., 0, 0)]",
+        "1.0",
+        "7500",
+        "65000",
+        "7000",
+        "3500",
+        "1",
+        "1",
+        "300",
+        "3600",
+        "(44, 0)",
+        "(44, 0)",
+        "(44, 3200)",
+        "(46, 3200)",
+        "(980, 3200)"
+      ],
+      "rust_checks": [
+        "commands_and_recording_limits",
+        "live_wav_keeps_complete_samples_and_the_original_duration",
+        "mp4_header_versions_and_ogg_granules"
+      ]
+    },
+    "platform": {
+      "app": "9ccdca84",
+      "source": "lib/desktop/platform.dart and lib/desktop/own_calls.dart platform, URL, discovery and file decisions",
+      "inputs": [
+        "macos, windows, ios, linux, android. Open url and play part 1 or 2 where macOS part 1 uses Ogg.",
+        "box-1.local., Name.local, nt.LOCAL, A.local.local. Discord ids 0, 01, 1, 10199726677767676767, 01234abc and 1 plus newline.",
+        "fe80::1, 127.0.0.1, ::1, FE80::1, 127.0.0.2 and fe80x. Key lengths 1, 64 and 63. Account null to x, x to x and x to null."
+      ],
+      "observed": [
+        "(Mac, the Mac, false)",
+        "(open, [url])",
+        "(false, true, false)",
+        "(false, false, true)",
+        "(PC, Windows, true)",
+        "(rundll32, [url.dll,FileProtocolHandler, url])",
+        "(true, false, false)",
+        "(true, false, false)",
+        "(iPhone, the iPhone, false)",
+        "(xdg-open, [url])",
+        "(false, false, true)",
+        "(false, false, true)",
+        "(computer, Linux, true)",
+        "(xdg-open, [url])",
+        "(true, false, false)",
+        "(true, false, false)",
+        "(Mac, the Mac, false)",
+        "(xdg-open, [url])",
+        "(false, false, true)",
+        "(false, false, true)",
+        "box 1",
+        "Name",
+        "nt.LOCAL",
+        "A.local",
+        "false",
+        "false",
+        "true",
+        "true",
+        "false",
+        "false",
+        "(127.0.0.1, 127.0.0.2, ::1, FE80::1)",
+        "(false, write)",
+        "(true, skip)",
+        "(false, remove)"
+      ],
+      "rust_checks": [
+        "system_and_link_choices",
+        "vault_and_identity_writes_keep_the_old_boundaries"
+      ]
+    },
+    "gm": {
+      "app": "9ccdca84",
+      "source": "lib/desktop/gm_web.dart helper event projections from decoded old gm_line maps, startup and row index",
+      "inputs": [
+        "Initial qr q, emoji e, problem p, false flags and four restarts. Receive ready, paired, inactive, connected, unpaired with offline.",
+        "Binary, fetched, requested, saved. 1000, 0001, 0000, 0010, 1100.",
+        "Rows with id/time 1/2, 2/3, 1/5 and empty object."
+      ],
+      "observed": [
+        "(q, e, p, false, false, false, 0, false)",
+        "(null, null, null, true, false, false, 0, false)",
+        "(null, null, null, true, false, true, 0, true)",
+        "(null, null, null, true, true, true, 0, false)",
+        "(null, null, offline, false, false, true, 0, true)",
+        "(false, true)",
+        "(true, true)",
+        "(false, false)",
+        "(true, true)",
+        "(true, true)",
+        "{1: {id: 1, time: 5}, 2: {id: 2, time: 3}, null: {}}"
+      ],
+      "rust_checks": [
+        "desktop_helper_events_update_only_the_fields_they_name",
+        "startup_and_conversation_replacement"
+      ]
+    },
+    "provider": {
+      "app": "bd8f55bf",
+      "source": "lib/sms.dart store updates, account access, typed events and receipts",
+      "inputs": [
+        "Store false and true. Own false and true with buddies [1].",
+        {},
+        {
+          "thread": 3.9,
+          "text": "yes",
+          "uris": [
+            "a"
+          ],
+          "report": "x"
+        },
+        {
+          "thread": -1,
+          "text": false,
+          "uris": null
+        },
+        "Receipt equality to 1 for 1, 1.0, 1.2, string 1 and null."
+      ],
+      "observed": [
+        "(false, idle, [updateCheck, updateInstall, updateBackground, updatePage, setAutoUpdate])",
+        "(true, disabled, [])",
+        "(false, [])",
+        "(true, [1])",
+        "(-1, , [], )",
+        "(3, yes, [a], x)",
+        "(-1, , [], )",
+        "true",
+        "true",
+        "false",
+        "false",
+        "false"
+      ],
+      "rust_checks": [
+        "store_updates_and_required_call_defaults",
+        "event_payloads_and_group_send_receipts"
+      ]
+    },
+    "transfer": {
+      "app": "c7f5b9fb",
+      "source": "lib/desktop/remote.dart local read, picture and attachment branches",
+      "inputs": [
+        "Wait, nonzero request, online, local, count. 0001 with null, 1100 with 12, 0110 with 42, 0100 with 42.",
+        [
+          "/a/b.jpg",
+          "/a/",
+          "content:x",
+          "t.gif",
+          "c:\\dir\\pic.jpg"
+        ],
+        "Sizes 0, 1, 12582912 and 12582913. Parts 393216, 393216 and 203568 of 990000. Threads -1, 0, 1."
+      ],
+      "observed": [
+        "(cache, 300)",
+        "(wait, 12)",
+        "(refresh, null)",
+        "(cache, null)",
+        "(true, b.jpg)",
+        "(true, )",
+        "(false, content:x)",
+        "(false, t.gif)",
+        "(false, c:\\dir\\pic.jpg)",
+        "(0, false, empty)",
+        "(1, false, transfer)",
+        "(12582912, false, transfer)",
+        "(12582913, true, large)",
+        "(393216, 393216, 990000)",
+        "(786432, 393216, 990000)",
+        "(990000, 393216, 990000)",
+        "null",
+        "0",
+        "1"
+      ],
+      "rust_checks": [
+        "files_are_validated_before_the_next_window",
+        "old_phones_finish_without_an_offset_and_windowed_writes_must_acknowledge",
+        "stale_responses_and_late_disk_completions_cannot_hide_new_rows"
+      ]
+    },
+    "small": {
+      "app": "71bbb471",
+      "source": "lib/desktop/{summary_cpu,linux_dialogs,private_browser,desk,desk_player,mini_window}.dart",
+      "inputs": [
+        "SummaryCpu startup 3000 ms. Output is elapsed ms, delay ms and read count. Inputs busy/total in time order.",
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            39,
+            101
+          ],
+          [
+            40,
+            102
+          ],
+          [
+            79,
+            201
+          ],
+          [
+            80,
+            202
+          ],
+          [
+            109,
+            301
+          ],
+          [
+            138,
+            401
+          ],
+          [
+            238,
+            501
+          ],
+          [
+            239,
+            601
+          ],
+          [
+            238,
+            600
+          ],
+          null,
+          [
+            0,
+            0
+          ]
+        ],
+        "Single picture chooser without HOME, multiple files in /test home. Browser candidates using Windows default paths.",
+        [
+          "wss://HOST/x?query#test",
+          "  ws://x/ ",
+          "https://x",
+          "wss:",
+          "wss://x"
+        ],
+        [
+          "/a/X.app/run",
+          "/bin/a",
+          ".app/a",
+          "/Applications/Test.app/a.app/run"
+        ],
+        "Player present, same part, bytes. 110, 100, 011. Elapsed 119999 and 120000 microseconds.",
+        "Mini active, busy, supported, calling. 1111, 0111, 0001, 0010, 0011. Accepted and calling 00, 10, 11. Desktop with calls on windows, macos, linux and ios."
+      ],
+      "observed": [
+        "(0, 3000, 0)",
+        "(3000, 2000, 1)",
+        "(4500, 500, 1)",
+        "(5000, null, 2)",
+        "(6999, null, 2)",
+        "(7000, 8000, 3)",
+        "(7001, 7999, 3)",
+        "(9000, 8000, 4)",
+        "(11000, null, 5)",
+        "(26000, 8000, 6)",
+        "(41001, 2000, 7)",
+        "(43001, 2000, 8)",
+        "(45001, null, 9)",
+        "(45002, 2000, 10)",
+        "[(zenity, [--file-selection, --title=Choose files, --file-filter=Pictures and videos | *.png *.apng *.jpg *.jpeg *.gif *.webp *.heic *.bmp *.mp4 *.mov *.mkv *.webm]), (kdialog, [--getopenfilename, ., Pictures and videos (*.png *.apng *.jpg *.jpeg *.gif *.webp *.heic *.bmp *.mp4 *.mov *.mkv *.webm), --title, Choose files])]",
+        "[(zenity, [--file-selection, --multiple, --separator=\\n, --title=Choose files]), (kdialog, [--getopenfilename, /test home, --multiple, --separate-output, --title, Choose files])]",
+        "[(Firefox, --private-window), (Google Chrome, --incognito), (Microsoft Edge, --inprivate), (Brave Browser, --incognito), (Vivaldi, --incognito)]",
+        "[(C:\\Program Files\\Mozilla Firefox\\firefox.exe, --private-window), (C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe, --incognito), (\\Google\\Chrome\\Application\\chrome.exe, --incognito), (C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe, --incognito), (C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe, --inprivate), (C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe, --inprivate)]",
+        "https://host/x/?query#test",
+        "http://x/",
+        "null",
+        "null",
+        "https://x/",
+        "[open, -n, /a/X.app]",
+        "null",
+        "null",
+        "[open, -n, /Applications/Test.app]",
+        "resume",
+        "absent",
+        "open",
+        "false",
+        "true",
+        "stay",
+        "skip",
+        "skip",
+        "skip",
+        "ask",
+        "skip",
+        "restore",
+        "entered",
+        "true",
+        "true",
+        "false",
+        "false"
+      ],
+      "rust_checks": [
+        "cpu_windows_and_busy_hysteresis",
+        "private_windows_and_linux_chooser_order",
+        "launch_player_and_call_window"
+      ]
+    },
+    "signin": {
+      "app": "bf082144",
+      "source": "lib/gm/{google_signin,google_signin_flow,rcs_share}.dart requirement lists and RcsState.fromJson",
+      "inputs": [
+        "All and required cookie names. After existing core parsing, retained names empty, SID, required and all. No real credentials.",
+        {},
+        {
+          "webPaired": true,
+          "webConnected": false,
+          "rcsOn": true,
+          "setUp": true,
+          "phone": "+15550100"
+        },
+        {
+          "webPaired": "true",
+          "webConnected": 1,
+          "setUp": true,
+          "phone": 4
+        }
+      ],
+      "observed": [
+        "[SID, HSID, SSID, OSID, APISID, SAPISID, __Secure-1PSIDTS]",
+        "[SID, HSID, SSID, OSID, APISID, SAPISID]",
+        "(empty, [SID, HSID, SSID, OSID, APISID, SAPISID])",
+        "(missing, [HSID, SSID, OSID, APISID, SAPISID])",
+        "(pair, [])",
+        "(pair, [])",
+        "(false, false, false, false, , false)",
+        "(true, false, true, true, +15550100, true)",
+        "(false, false, true, false, , false)"
+      ],
+      "rust_checks": [
+        "login_requirements_and_rcs_replies"
+      ]
+    },
+    "startup": {
+      "app": "07b497fd",
+      "source": "lib/desktop/main.dart _startDesktop, startDesktopServices, watchDeskHandover, _accountStatus, _reviewSync",
+      "inputs": [
+        "Updates on then off for macos, windows, linux, ios. Welcome, expand and title for alone unnamed with phone and inset, alone named with inset, paired without inset and not paired with inset.",
+        "Check by stamp, full exchange with id and device, exchange without them. Removed user usr at 17.",
+        [
+          "Exception: old",
+          "PlatformException(foo): no",
+          "IOError(4):bad",
+          "bad: detail",
+          "Error:  no",
+          "SomeError(x)y: hello"
+        ],
+        "Rooms, saved, circles, taken, loading. 11000, 01100, 00100, 00011, 00001, 00000 with Too many attempts, 00000 with other. Signed in, in call 01, 11, 10."
+      ],
+      "observed": [
+        "(macos, true, 5, true)",
+        "(macos, false, 5, true)",
+        "(windows, true, 5, false)",
+        "(windows, false, 5, false)",
+        "(linux, true, 5, false)",
+        "(linux, false, 5, false)",
+        "(ios, false, null, false)",
+        "(ios, false, null, false)",
+        "(true, false, true)",
+        "(false, true, false)",
+        "(false, false, false)",
+        "(false, true, true)",
+        "{\"only\":\"buddies\",\"have\":\"stamp\"}",
+        "{\"only\":\"buddies\",\"buddies\":\"[]\",\"gone\":{\"usr\":17},\"id\":\"id\",\"hd\":\"desk\"}",
+        "{\"only\":\"buddies\",\"buddies\":\"[]\",\"gone\":{\"usr\":17}}",
+        "old",
+        "no",
+        "bad",
+        "bad: detail",
+        " no",
+        "SomeError(x)y: hello",
+        "(rooms, true, false, true)",
+        "(saved, false, true, false)",
+        "(ready, false, true, false)",
+        "(ready, false, false, false)",
+        "(fetching, false, false, true)",
+        "(limit, true, false, true)",
+        "(unavailable, true, false, true)",
+        "sign in",
+        "leave call",
+        "choices"
+      ],
+      "rust_checks": [
+        "machines_launch_and_membership_choices",
+        "handover_wire_and_exception_prefixes"
+      ]
+    },
+    "timers": {
+      "app": "d877ff07",
+      "source": "lib/desktop/link/{link,relay_socket,session}.dart, lib/desktop/{gm_web,remote}.dart",
+      "inputs": [
+        "Offer, look, upgrade, ping, connect, handshake, retry, changeover, unpair, flush, list-save delay in milliseconds.",
+        "Helper missing on first try, after one stop and after three stops on a replaced run. Present after zero, six and seven stops. Output retries, next count, stop and ask seconds.",
+        "Capabilities a,b then empty, a/b/a, b/a, a/null/1/1 and b/c. Other event 1, changed null, changed 1.5, changed -2. Read state absent, empty object or x=2 compared with empty object."
+      ],
+      "observed": [
+        "[600000, 3000, 15000, 20000, 1500, 8000, 200, 250, 150, 2000, 300]",
+        "(false, 1, 3, 70)",
+        "(true, 2, 3, 70)",
+        "(false, 4, 3, 70)",
+        "(true, 1, 3, 70)",
+        "(true, 7, 3, 70)",
+        "(true, 8, 3, 70)",
+        "{}",
+        "null",
+        "null",
+        "{a, null, 1}",
+        "{b, c}",
+        "null",
+        "-1",
+        "1",
+        "-2",
+        "true",
+        "true",
+        "false"
+      ],
+      "rust_checks": [
+        "paired_host_timeouts",
+        "older_capabilities_and_read_events",
+        "sidecar_stop_and_retry"
+      ]
+    },
+    "envelope": {
+      "app": "036b9889",
+      "source": "lib/desktop/remote.dart _phoneCall, _send and _sendPictures",
+      "inputs": [
+        "Rows 1 archived with people A and 2 with an empty people list. Conversation 1, local 3, remote 3, archived count before and after load, people 1, 2 and local 3.",
+        "Text sends without thread and on 23, voice, sticker, one picture. Sample body hi, key k, upload id u and synthetic phone address."
+      ],
+      "observed": [
+        "({\"id\":1,\"archived\":true,\"people\":[\"A\"]}, null)",
+        "(null, null)",
+        "(ask, null)",
+        "(ask, 0)",
+        "(1, 0)",
+        "([\"A\"], [])",
+        "([], [])",
+        "(ask, [])",
+        "{\"key\":\"k\",\"addresses\":[\"+11234567\"],\"body\":\"hi\"}",
+        "{\"key\":\"k\",\"addresses\":[\"+11234567\"],\"body\":\"hi\",\"thread\":23}",
+        "{\"key\":\"k\",\"addresses\":[\"+11234567\"],\"name\":\"voice.m4a\",\"upload\":\"u\"}",
+        "{\"key\":\"k\",\"addresses\":[\"+11234567\"],\"name\":\"pic.webp\",\"upload\":\"u\"}",
+        "{\"key\":\"k\",\"addresses\":[\"+11234567\"],\"body\":\"hi\",\"files\":[{\"upload\":\"u\",\"name\":\"a.png\",\"type\":\"image/png\"}]}"
+      ],
+      "rust_checks": [
+        "cached_conversation_and_people_have_different_miss_rules",
+        "phone_submission_envelopes",
+        "desktop_routes_keep_live_group_replies_away_from_sms"
+      ]
+    }
+  }
+}

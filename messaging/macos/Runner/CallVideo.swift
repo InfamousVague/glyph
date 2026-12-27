@@ -6,11 +6,11 @@ import flutter_webrtc
 import FlutterMacOS
 
 /// A recording's picture, on the Mac (GMFB-42: "capture the webcams and screenshares in the call, not just the audio
-/// tracks"; Matt, 2026-11-23: "One composed video"): the call's cameras and shared screens drawn into one video,
+/// tracks"): the call's cameras and shared screens drawn into one video,
 /// 1280 by 720 at fifteen frames a second, encoded as it goes into a file of its own beside the voices' files.
 /// CallRecorder's mux copies that file's track into the recording's MP4 at the stop, after the voices.
 ///
-/// What is drawn where is Dart's to say (lib/voice/recording_video.dart): it hands over a plate, the whole picture with
+/// What is drawn where is Dart's to say (packages/uplink_voice/lib/recording_video.dart): it hands over a plate, the whole picture with
 /// every tile's back and name painted on it, and for each camera or screen that may be drawn (only of people whose own
 /// app said yes to voice and video) a track and a place. Nothing here decides who is seen.
 ///

@@ -31,7 +31,7 @@ abstract final class CallSeen {
 /// Settings › Voice has it ([_audioAsked]), and sent as Opus at the rate chosen there, 510 kb/s unless changed.
 /// Each connection carries one sound and one picture both ways from its start; turning video on or off
 /// puts the camera's picture in or takes it out, with nothing to work out again between the two.
-class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMedia, LinkedMedia, CameraMedia, SoundMedia, PlacedMedia, PictureMedia {
+class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMedia, LinkedMedia, QuietMedia, CameraMedia, SoundMedia, PlacedMedia, PictureMedia {
   RtcMedia({this.relay, this.settings = const VoiceSettings(), this.light = false, this.keepsMicMuted = _never});
 
   static bool _never() => false;
@@ -54,13 +54,13 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   VoiceSettings settings;
 
   /// The servers a connection asks for its own public address where the relay gives none: none. Google's public STUN
-  /// servers were here until 2026-12-04 (Matt: "Close the three leaks"), and every call that might go direct told
+  /// servers were here until 2026-12-04, and every call that might go direct told
   /// Google the address of each device in it. The relay's own STUN server, beside its TURN server ([stunBeside]),
   /// answers instead, so no one but the relay already in use is asked.
   static const defaultIce = <Map<String, Object>>[];
 
   /// The STUN server beside the relay's TURN server [turn] (an RTCIceServer entry as the hub hands it out,
-  /// relay/lib/turn.dart): coturn answers a STUN request on the port it takes TURN on (relay/deploy's
+  /// services/relay/lib/turn.dart): coturn answers a STUN request on the port it takes TURN on (services/relay/deploy's
   /// turnserver.conf.example sets no `no-stun`), so each `turn:host:port` names `stun:host:port`, once. A `turns:`
   /// address (TLS) names none: WebRTC asks STUN over UDP alone. Empty where there is no relay for calls, and then a
   /// connection finds only the addresses its own device knows (enough on one network; the relay carries the rest).
@@ -77,7 +77,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     return stun.isEmpty ? const [] : [{'urls': stun}];
   }
 
-  /// The relay's TURN server for calls as the hub last handed it out with a room joined (relay/lib/turn.dart,
+  /// The relay's TURN server for calls as the hub last handed it out with a room joined (services/relay/lib/turn.dart,
   /// HubCarrier.callRelay), asked for as each connection is made; null or none: direct only.
   final Map<String, Object>? Function()? relay;
 
@@ -202,7 +202,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     }
   }
 
-  /// Where the app plays what arrives itself (a browser: lib/voice/call_sound.dart), what plays it.
+  /// Where the app plays what arrives itself (a browser: packages/uplink_voice/lib/call_sound.dart), what plays it.
   final CallSound _out = CallSound();
 
   /// How much of each person is heard from where this device stands in an open space (open_space.dart): 1 is all.
@@ -270,6 +270,10 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static const linkEvery = Duration(seconds: 3);
   DateTime? _linksReadAt;
 
+  /// The time [linkEvery] goes by; a test's own otherwise.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
   /// Whether the call is on: between [start] and [stop].
   bool _on = false;
 
@@ -334,14 +338,12 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   }
 
   /// A connection that holds the microphone and never connects: what this device's own level is read from, alone in a
-  /// call or with others (Matt, 2026-11-15: "on desktop it doesn't seem like when i'm talking i see the wobbles coming
-  /// from my voice chat"). It was read from the connections to the others alone, so alone in a call, and wherever
+  /// call or with others. It was read from the connections to the others alone, so alone in a call, and wherever
   /// those had not yet said it, the face had nothing to ripple with.
   RTCPeerConnection? _meter;
 
   /// The meter's other end, on this device: the meter is connected to it, so the microphone is really sending even
-  /// with nobody else in the call (Matt, 2026-11-16: "make it so that even when we're in the call alone we see the
-  /// voice activity of ourselves"). A sender that never connects is never started on Android's and the Mac's WebRTC,
+  /// with nobody else in the call. A sender that never connects is never started on Android's and the Mac's WebRTC,
   /// and gave no level at all. What arrives here is silenced: nobody hears themselves.
   RTCPeerConnection? _meterSink;
 
@@ -390,6 +392,22 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static const poorAfter = 0.4;
   @visibleForTesting
   static PeerLink linkFor(double roundTrip) => roundTrip > poorAfter ? PeerLink.poor : PeerLink.connected;
+
+  /// Says who sends only silence ([QuietMedia]); null outside a call, where nothing is known of anyone.
+  bool Function(String id)? _quiet;
+  @override
+  set quiet(bool Function(String id) says) => _quiet = says;
+
+  /// The connections in the order one reading asks them: as they were made; and where someone is [quiet], those that
+  /// are through before the rest, and the quiet after the others of each. A quiet one is asked for this device's own
+  /// level alone, and only while no report before has had it: so it is had from one that is asked anyway, or else from
+  /// one that is through, since one still finding its way is handed none of the microphone's sound.
+  List<MapEntry<String, _RtcPeer>> _inTurn(Set<String> quiet) {
+    final all = _peers.entries.toList();
+    if (quiet.isEmpty) return all;
+    int turn(String id) => (linkUp(id) == true ? 0 : 2) + (quiet.contains(id) ? 1 : 0);
+    return [for (var t = 0; t < 4; t++) for (final e in all) if (turn(e.key) == t) e];
+  }
 
   /// One reading: this device's own level, then each connection's, into [levels].
   Future<void> _readLevelsOnce() async {
@@ -451,13 +469,16 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     if (_mic?.getAudioTracks().any((t) => t.enabled) == false) next['me'] = 0;
     // A connection's statistics: for the level of a voice the native half does not measure, at every reading; and for
     // everyone's round trip, every [linkEvery].
-    final now = DateTime.now();
+    final now = clock();
     final linksDue = _linksReadAt == null || now.difference(_linksReadAt!) >= linkEvery;
     if (linksDue) _linksReadAt = now;
     final fallback = [for (final id in _peers.keys) if (!tapped.contains(id)) id];
     final batch = levelBatch(fallback, _levelStart);
     if (!linksDue && fallback.isNotEmpty) _levelStart = (_levelStart + batch.length) % fallback.length;
-    for (final e in _peers.entries.toList()) {
+    // Whoever sends only silence is at rest when their turn comes, with nothing asked. They keep their turn, so in a
+    // large call the others' faces follow them no faster and no slower for it.
+    final quiet = {for (final id in fallback) if (_quiet?.call(id) ?? false) id};
+    for (final e in _inTurn(quiet)) {
       final made = e.value._pc;
       if (made == null) continue;
       final byStats = !tapped.contains(e.key);
@@ -465,6 +486,11 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
         // A skipped peer keeps the previous meter reading for this tick.
         if (byStats && levels.value.containsKey(e.key)) next[e.key] = levels.value[e.key]!;
         continue;
+      }
+      final silent = quiet.contains(e.key);
+      if (silent) {
+        next[e.key] = 0;
+        if (!linksDue && next.containsKey('me')) continue;
       }
       try {
         final pc = await made;
@@ -475,7 +501,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
           if (r.type == 'candidate-pair' && (v['nominated'] == true || v['state'] == 'succeeded') && v['currentRoundTripTime'] is num) {
             rtt = math.max(rtt ?? 0, (v['currentRoundTripTime'] as num).toDouble());
           }
-          if (byStats && r.type == 'inbound-rtp' && v['kind'] == 'audio' && v['audioLevel'] is num) next[e.key] = (v['audioLevel'] as num).toDouble();
+          if (byStats && !silent && r.type == 'inbound-rtp' && v['kind'] == 'audio' && v['audioLevel'] is num) next[e.key] = (v['audioLevel'] as num).toDouble();
           if (r.type == 'media-source' && v['kind'] == 'audio' && v['audioLevel'] is num && !next.containsKey('me')) next['me'] = (v['audioLevel'] as num).toDouble();
         }
         final link = links.value[e.key];
@@ -542,8 +568,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
       await meter.setLocalDescription(offer);
       // The partner's copy of the microphone gets ids of its own. flutter_webrtc finds a track by its id, looking at
       // this device's own tracks first, so under the microphone's id "switch off the partner's copy" switched off
-      // the microphone itself, and the copy was played (Matt, 2026-11-16: "I can hear myself also if I mute and
-      // unmute in a space"; "I cant hear the other person that joined the space"). With no ids to change, no meter.
+      // the microphone itself, and the copy was played. With no ids to change, no meter.
       final micTrack = mic.getAudioTracks().first;
       final trackId = micTrack.id;
       final sdp = offer.sdp ?? '';
@@ -597,8 +622,8 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   /// reading, 6.7 times a second. On a Mac that question is answered by WebRTC's worker thread and the app's main
   /// thread waits for the answer, and while WebRTC starts the microphone the worker is busy for about three seconds
   /// (the system's audio engine and its voice processing): the whole window froze, under a pinwheel, each time a call
-  /// was joined alone (Matt, 2026-11-24: "connecting to a call still freezes the mac and shows a pinwheel animation";
-  /// sampled on his MacBook Air: 3.2 s in `-[RTCRtpReceiver parameters]` under `getReceivers`, the worker in
+  /// was joined alone (sampled on his MacBook Air: 3.2 s in `-[RTCRtpReceiver parameters]` under `getReceivers`, the
+  /// worker in
   /// `AudioEngineDevice::InitRecording`). [ask] asks all the same, for a phone whose receiver's track is made, or made
   /// again, without the event that announces it: Android alone, every two seconds ([_readLevelsOnce]).
   Future<void> _silenceSink({bool ask = false}) async {
@@ -679,7 +704,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
 
   /// Closes [pc]. On a Mac the native half closes it first, off the main thread ([VoiceFx.closeAside]): closing waits
   /// for WebRTC to stop its sound, the system takes seconds over that, and flutter_webrtc closes on the main thread,
-  /// so the window froze as a call ended (Matt, 2026-11-24: "it lagged on the call end"; sampled: 2.6 s in
+  /// so the window froze as a call ended (sampled: 2.6 s in
   /// `PeerConnection::Close`). The plugin's own close then finds it closed and comes straight back.
   static Future<void> closeConnection(RTCPeerConnection pc) async {
     final id = _connectionIds[pc];
@@ -731,13 +756,12 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
 
   /// Windows' WebRTC (flutter_webrtc's common/cpp) takes the microphone from `optional: [{sourceId}]` and reads
   /// `deviceId` as the speaker; the Mac's and the phones' take `deviceId` as the microphone. Asked as `deviceId` on
-  /// Windows, every choice of microphone was the system's first (Matt, 2026-11-21: "the device picker is not working
-  /// in windows").
+  /// Windows, every choice of microphone was the system's first.
   static bool get _sourceIds => _os == 'windows' || _os == 'linux';
 
   /// Whether a Mac's call goes through Apple's voice processing, which there is echo cancelling, noise suppression and
   /// the turning down of every other app in one: only where "Lower other sounds in calls" asks for it
-  /// (lib/voice/ducking.dart), and not with echo cancelling off, which it cannot be had without.
+  /// (packages/uplink_voice/lib/ducking.dart), and not with echo cancelling off, which it cannot be had without.
   bool get _applesProcessing => _os == 'macos' && settings.duckOthers && settings.useEcho;
 
   /// Whether a call here can only talk and play through the system's own microphone and speaker: a Mac's without
@@ -985,7 +1009,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     _keepMic();
     // WebRTC's sound made first on a computer (SoundDevices.ready), so that what VoiceFx.apply tells the Mac's reaches
     // it: until it is made there is nothing to tell (macos/Runner/VoiceFx.swift answers 0), and in the first call after
-    // the app opened, Apple's voice processing, which turns other apps down (lib/voice/ducking.dart), was still allowed
+    // the app opened, Apple's voice processing, which turns other apps down (packages/uplink_voice/lib/ducking.dart), was still allowed
     // as the microphone opened.
     await sound.ready();
     // The native processing first: what it can run decides whether WebRTC's own noise suppression is asked for.
@@ -1094,9 +1118,8 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     _holdMic(on);
   }
 
-  /// How long a Bluetooth headset's microphone stays open on a Mac once muted before it is let go of (Matt, 2026-12-04:
-  /// "When I listen to spotify while in a voice call on uplink on mac and windows it makes the audio quieter still it's
-  /// also lower quality"). A Bluetooth headset whose microphone is open plays everything, Spotify too, as a phone call:
+  /// How long a Bluetooth headset's microphone stays open on a Mac once muted before it is let go of. A Bluetooth
+  /// headset whose microphone is open plays everything, Spotify too, as a phone call:
   /// one channel, 16 or 24 kHz, and quieter (Apple, support.apple.com/102217), and a Mac's sound held the microphone
   /// open for the whole call, muted or not: WebRTC's Mac sound mutes in Apple's voice processing, which since GMFB-117 is
   /// not used unless "Lower other sounds in calls" is on, so muted changed nothing the headset could tell. Let go of,
@@ -1280,7 +1303,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
       // flutter_webrtc 1.6.3 dereferences a null window capturer on Wayland (RTCDesktopMediaListImpl).
       // Ask only for the screen source on both the initial lookup and subsequent refreshes.
       final types = _wayland ? const [SourceType.Screen] : const [SourceType.Screen, SourceType.Window];
-      // Matt, 2026-11-23: "screen sharing on mac and pc doesn't show anything to select". What arrives after the
+      // What arrives after the
       // first answer is kept, so the picker's next asking has it.
       _listedMore ??= desktopCapturer.onAdded.stream.listen((s) {
         _listed[s.id] = s;
@@ -1621,8 +1644,7 @@ class _RtcPeer implements VoicePeer {
   /// is put in one made here, never in the stream it arrived with: flutter_webrtc adds tracks only to streams made on
   /// the device (Android, the Mac and Windows all answer "stream is null" for a received one), and the picture
   /// arrives in no stream at all (its sender names none), so it was added to the sound's received stream, refused,
-  /// and no tile ever drew another member's camera (Matt, 2026-11-21: "Video is not working on both ends it only
-  /// shows our local video").
+  /// and no tile ever drew another member's camera.
   MediaStream? _view;
 
   /// Received tracks are taken one at a time: two at once each made a stream of their own.
@@ -1915,8 +1937,7 @@ class SoundDevices {
   /// Once in the app's life, on a computer: WebRTC's sound started, so it knows every device. Until a first connection
   /// is made, the Mac's lists only "default" for the microphone and the speaker, and choosing any other answers
   /// "deviceId not found!": every device chosen in Settings was dropped at the start of a call, which took the
-  /// system's own (Matt, 2026-11-23: "switching input and output devices doesn't work we have to switch them on the
-  /// physical settings on the operating system for them to change, it seems to only use the default device"). One
+  /// system's own. One
   /// connection made and closed at once, a few milliseconds.
   Future<void> ready() => _ready ??= () async {
         if (kIsWeb || !(PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux)) return;

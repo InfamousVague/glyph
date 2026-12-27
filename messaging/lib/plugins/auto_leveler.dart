@@ -1,5 +1,5 @@
-/// Auto leveler: everyone in a call heard at about the same loudness on this device (Matt, 2026-11-20: "build the auto
-/// leveler plugin that levels everyone's voice levels"). The work is lib/voice/leveler.dart's; this turns it on in a
+/// Auto leveler: everyone in a call heard at about the same loudness on this device. The work is
+/// lib/voice/leveler.dart's; this turns it on in a
 /// call while the plugin is on, and shows in a person's sheet what it is doing to them.
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is on when the circle has it on (Circle settings ›
@@ -8,10 +8,8 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../circles/circles.dart';
-import '../voice/channels.dart';
-import 'registry.dart';
+import '../art/app_icon.dart';
+import 'call_switch.dart';
 
 /// The plugin: what the Marketplace says of it, and whether it is on in the call there is.
 class AutoLevelerPlugin extends UplinkPlugin {
@@ -54,13 +52,5 @@ class AutoLevelerPlugin extends UplinkPlugin {
       ];
 
   /// Whether it is on in the call there is now.
-  static bool onInCall() {
-    final s = Voice.instance.session;
-    final app = Voice.instance.app;
-    if (s == null || app == null) return false;
-    final reg = PluginRegistry.instance;
-    final p = reg.plugins.whereType<AutoLevelerPlugin>().firstOrNull;
-    if (p == null) return false;
-    return reg.isOnIn(p, AppStore(app), inCircle: s.channel.circle != null, circleOn: Circles.instance.pluginOnIn(s.channel, p.id));
-  }
+  static bool onInCall() => pluginOnInCall<AutoLevelerPlugin>();
 }

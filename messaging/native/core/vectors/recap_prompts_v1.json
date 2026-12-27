@@ -1,0 +1,120 @@
+{
+ "prompts": [
+  [
+   "message",
+   "the language of the messages",
+   [
+    "Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble. Write in the language of the messages.",
+    "Message:\nJo: Hello",
+    false,
+    false,
+    false,
+    true
+   ]
+  ],
+  [
+   "message",
+   "Español (es)",
+   [
+    "Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble. Write in Español (es).",
+    "Message:\nJo: Hello",
+    false,
+    false,
+    false,
+    true
+   ]
+  ],
+  [
+   "conversation",
+   "the language of the messages",
+   [
+    "Summarize the chat below for me in one sentence of at most 25 words. Each line is \"name: message\". Lines starting \"You:\" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble. Write in the language of the messages.",
+    "Chat:\nJo: Hello",
+    false,
+    false,
+    false,
+    true
+   ]
+  ],
+  [
+   "conversation",
+   "Español (es)",
+   [
+    "Summarize the chat below for me in one sentence of at most 25 words. Each line is \"name: message\". Lines starting \"You:\" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble. Write in Español (es).",
+    "Chat:\nJo: Hello",
+    false,
+    false,
+    false,
+    true
+   ]
+  ]
+ ],
+ "replies": [
+  "Suggest three different short replies I could send next in the chat below, each at most 8 words, written casually like a text, in the chat's language. Each line is \"name: message\"; lines starting \"You:\" are mine. Reply to the newest messages from others. Do not start a reply with a name.",
+  "Chat:\nJo: Hello",
+  false,
+  false,
+  true,
+  false
+ ],
+ "format": {
+  "type": "json_schema",
+  "json_schema": {
+   "schema": {
+    "type": "object",
+    "properties": {
+     "replies": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 60
+      },
+      "minItems": 3,
+      "maxItems": 3
+     }
+    },
+    "required": [
+     "replies"
+    ]
+   }
+  }
+ },
+ "cleaned": [
+  [
+   null,
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "   ",
+   null
+  ],
+  [
+   "Summary:   ",
+   null
+  ],
+  [
+   "summary: hello",
+   "hello"
+  ],
+  [
+   " Summary: 🐟  ",
+   "🐟"
+  ],
+  [
+   "SUMMARY:  first\nnext",
+   "first\nnext"
+  ],
+  [
+   "Result:  phrase",
+   "Result:  phrase"
+  ],
+  [
+   "Summary : kept",
+   "Summary : kept"
+  ]
+ ]
+}

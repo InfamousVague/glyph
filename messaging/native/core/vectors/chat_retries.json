@@ -1,0 +1,62 @@
+{
+  "source": "v0.16.6 lib/ui/chat/thread.dart _retry, extracted verbatim in standalone Dart. The thread has no Google or friend group. Stubbed _sendWords records Text and throws on refusal, resendMms and deleteMessage record the requested operations.",
+  "cases": [
+    {
+      "people": [],
+      "kind": "mms",
+      "refusal": false,
+      "steps": [
+        "Resend"
+      ]
+    },
+    {
+      "people": [],
+      "kind": "mms",
+      "refusal": true,
+      "steps": [
+        "Resend"
+      ]
+    },
+    {
+      "people": [
+        "a"
+      ],
+      "kind": "mms",
+      "refusal": false,
+      "steps": [
+        "Resend"
+      ]
+    },
+    {
+      "people": [
+        "a"
+      ],
+      "kind": "mms",
+      "refusal": true,
+      "steps": [
+        "Resend"
+      ]
+    },
+    {
+      "people": [
+        "a"
+      ],
+      "kind": "sms",
+      "refusal": false,
+      "steps": [
+        "Text",
+        "DeleteOld"
+      ]
+    },
+    {
+      "people": [
+        "a"
+      ],
+      "kind": "sms",
+      "refusal": true,
+      "steps": [
+        "Text"
+      ]
+    }
+  ]
+}

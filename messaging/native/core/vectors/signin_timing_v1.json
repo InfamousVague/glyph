@@ -1,0 +1,12 @@
+{
+  "again": [[0,600000],[1,1800000],[2,3600000],[3,3600000],[100,3600000]],
+  "codeWait": 6000,
+  "codeForget": 180000,
+  "approvalRetry": 5000,
+  "approvalTries": 24,
+  "approvalWait": 20000,
+  "slow": 180000,
+  "visible": 300000,
+  "away": 900000,
+  "manual": [[0,true],[9999,false],[10000,true],[10001,false],[19999,false],[20000,true]]
+}

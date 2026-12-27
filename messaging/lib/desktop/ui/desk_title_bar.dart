@@ -1,38 +1,34 @@
-import '../../ui/souls.dart' show SoulsChip, showSouls;
+import '../../ui/people/souls.dart' show SoulsChip, showSouls;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../ui/common.dart' show Choice, MenuTarget, showChoices;
-import '../../ui/app_scale.dart';
+import '../../ui/common/common.dart' show Choice, MenuTarget, showChoices;
+import '../../ui/common/app_scale.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
-import '../../ui/nav_bar.dart' show HoverTip;
-import '../../ui/nav_history.dart';
+import '../../ui/shell/nav_bar.dart' show HoverTip;
+import '../../ui/shell/nav_history.dart';
 import '../../ui/dialup/bevel.dart' show DialupColors, isBevelChrome;
-import '../../ui/feedback_screen.dart';
-import '../../ui/relay_pill.dart';
-import '../../ui/shell.dart' show AppShell;
-import '../../ui/vpn_pill.dart';
+import '../../ui/settings/feedback_screen.dart';
+import '../../ui/network/relay_pill.dart';
+import '../../ui/shell/shell.dart' show AppShell;
+import '../../ui/network/vpn_pill.dart';
 import '../../platform_info.dart';
-import '../../ui/window_chrome.dart';
-import '../../ui/window_title.dart';
+import '../../ui/shell/window_chrome.dart';
+import '../../ui/shell/window_title.dart';
 import 'windows_caption.dart';
 import '../window_size.dart';
 
-/// The Mac window's title strip (Matt, 2026-11-19: "I want the top bar where we drag like the window titlebar to house
-/// these buttons we can roll a custom titlebar if we need to that's a bit thicker to fit the content"): across the
+/// The Mac window's title strip: across the
 /// whole window above every page, in the look's colours, the three window buttons centred at its left
 /// (macos/Runner/MainFlutterWindow.swift places them by the height said here), in the middle the name of what is open
-/// (the circle, the conversation, or the app's own with neither: lib/ui/window_title.dart), and the
+/// (the circle, the conversation, or the app's own with neither: lib/ui/shell/window_title.dart), and the
 /// app's own buttons at its right: Share feedback, and whatever else is put in [extras]. After the window's buttons,
-/// Back and Forward (Matt, 2026-12-02: "add forward and back arrows to the titlebar section on the app and fully wire
-/// the navigation functionality"): through the places the window has shown, as a browser's are
-/// (lib/ui/nav_history.dart). Pressed and dragged anywhere else it moves the window; a double click zooms it, as a
+/// Back and Forward: through the places the window has shown, as a browser's are
+/// (lib/ui/shell/nav_history.dart). Pressed and dragged anywhere else it moves the window; a double click zooms it, as a
 /// title bar does ([WindowDragArea]).
 class DeskTitleBar extends StatelessWidget {
   const DeskTitleBar({super.key, required this.navigator, this.onReviewSync});
@@ -56,9 +52,8 @@ class DeskTitleBar extends StatelessWidget {
   static final List<Widget Function(BuildContext context, GlobalKey<NavigatorState> navigator)> extras = [];
 
   /// Whether signing up or in, or what comes before the app (linking a phone, the offer of an account, opening again),
-  /// fills the window: the strip then holds the title alone, with the window's own buttons, none of the app's (Matt,
-  /// 2026-12-10: "Don't show the titlebar stardust, share feedback or other controls on the sign up / onboarding
-  /// flow"). Said by the computer's home (lib/desktop/main.dart, DeskHome), and as the app starts, before its first
+  /// fills the window: the strip then holds the title alone, with the window's own buttons, none of the app's. Said
+  /// by the computer's home (lib/desktop/main.dart, DeskHome), and as the app starts, before its first
   /// frame.
   static final ValueNotifier<bool> setup = ValueNotifier<bool>(false);
 
@@ -69,8 +64,8 @@ class DeskTitleBar extends StatelessWidget {
         // a page of signing up that is open over the app too (the recovery words, MacChrome.onboarding).
         builder: (context, _) => MacChrome.covered.value || DeskWindow.orbitWelcome.value
             ? const SizedBox.shrink()
-            // In the rail's tone (Matt, 2026-12-12: "make the top titlebar on mac the same color as the navigation
-            // rail"): the rail and the strip are one frame round the app's body (UnderStrip, lib/ui/window_chrome.dart).
+            // In the rail's tone: the rail and the strip are one frame round the app's body (UnderStrip,
+            // lib/ui/shell/window_chrome.dart).
             : GlacierScope(classes: const {'app-side', 'app-rail'}, child: Builder(builder: (context) => _strip(context, bare: setup.value || MacChrome.onboarding.value > 0))),
       );
 
@@ -110,9 +105,8 @@ class DeskTitleBar extends StatelessWidget {
                 onMenu: recent(true),
                 onPressed: !over && (history?.canForward ?? false) ? () => history?.goForward?.call() : null,
               ),
-              // Show or hide the list, to the arrows' right (Matt, 2026-12-03: "add a sidebar toggle in the titlebar
-              // to the right of the arrows"): as the keys do (KeyCommand.toggleSidebar), so only beside something
-              // open on a wide window; lit while the list is put away.
+              // Show or hide the list, to the arrows' right: as the keys do (KeyCommand.toggleSidebar), so only
+              // beside something open on a wide window; lit while the list is put away.
               if (!compact) Padding(
                 padding: const EdgeInsetsDirectional.only(start: 4),
                 child: _Arrow(
@@ -180,7 +174,7 @@ class DeskTitleBar extends StatelessWidget {
             child: Center(
               // The circle or conversation that is open, where one is, and the app's name otherwise (Matt,
               // 2026-11-24: "show the active circle or conversation name in the titlebar where the "ghost messaging"
-              // title is"; lib/ui/window_title.dart). The window is told too, for the Window menu and Mission Control.
+              // title is"; lib/ui/shell/window_title.dart). The window is told too, for the Window menu and Mission Control.
               child: ValueListenableBuilder<String?>(
                 valueListenable: WindowTitle.now,
                 builder: (context, open, _) {
@@ -195,14 +189,12 @@ class DeskTitleBar extends StatelessWidget {
             if (onReviewSync != null) Padding(padding: EdgeInsetsDirectional.only(start: room), child: _ReviewSyncButton(onReviewSync!)),
             for (final make in extras) Padding(padding: EdgeInsetsDirectional.only(start: room), child: make(context, navigator)),
             // A shield, then the relay in use, its city and ping, pressed for privacy's switches and the map of every official relay, to move or to take it off the
-            // strip (lib/ui/relay_pill.dart;
-            // Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to see all the offical relay status").
+            // strip (lib/ui/network/relay_pill.dart).
             // The VPN, a globe beside the shield, pressed for its switch, the places it leaves through with their flags,
-            // and the map with where this computer appears (lib/ui/vpn_pill.dart; Matt, 2026-12-08).
+            // and the map with where this computer appears (lib/ui/network/vpn_pill.dart).
             if (!PlatformInfo.isWeb) Padding(padding: EdgeInsetsDirectional.only(start: room), child: VpnPill(side: 28, under: () => navigator.currentContext)),
             if (!PlatformInfo.isWeb && relayPillShown(AppState.maybeOf(context))) Padding(padding: EdgeInsetsDirectional.only(start: room), child: RelayPill(side: 28, under: () => navigator.currentContext)),
-            // IP masking and Tor are in the relay pill's popunder, behind its shield (Matt, 2026-12-07: "move ip masking,
-            // onion router and the relay into one popunder that has a shield icon").
+            // IP masking and Tor are in the relay pill's popunder, behind its shield.
           ],
           if (!bare) ...[
             // Keep the gift listener active at every width.
@@ -262,7 +254,7 @@ class _ReviewSyncButton extends StatelessWidget {
             height: 28,
             padding: EdgeInsets.symmetric(horizontal: compact ? 6 : t.space(3)),
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               border: Border.all(color: t.color('app-rule')),
               borderRadius: BorderRadius.circular(14),
             ),
@@ -304,7 +296,7 @@ class _Arrow extends StatelessWidget {
       semanticLabel: label.t,
       builder: (context, state) {
         final ink = dialup ? DialupColors.of(t).onChrome : t.color('app-ink-2');
-        final lit = !off && (state.pressed || state.hovered);
+        final lit = !off && state.pressed;
         return GlacierFocusRing(
           visible: state.focused,
           radius: side,

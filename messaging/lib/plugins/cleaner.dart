@@ -1,6 +1,5 @@
 /// Cleaner: deletes whole conversations by what the list sorted them as, in bulk, showing how far it has got as it
-/// goes (Matt, 2026-11-14: "add a "Cleaner" plugin that allows us to bulk delete messages by category and shows
-/// deletion progress in real time").
+/// goes.
 ///
 /// A button in the list's header opens a sheet of the list's groups: Codes, Spam, each kind of text, and Personal &
 /// other, each with how many conversations it has. Nothing is ticked to begin with. Ticked ones are deleted after a
@@ -9,18 +8,19 @@
 /// conversations go from the phone for every app.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../analytics/analytics.dart';
+import '../app_core.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../kit/semantic_colors.dart';
-import '../ui/common.dart' show panelAlignment;
+import '../ui/common/common.dart' show panelAlignment;
 
 class CleanerPlugin extends UplinkPlugin {
   const CleanerPlugin()
@@ -38,10 +38,8 @@ class CleanerPlugin extends UplinkPlugin {
   @override
   LucideIcon get icon => LucideMore.brushCleaning;
 
-  // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
-  // with a marketplace like look how ghostmd has").
-  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
-  // "plugin tags").
+  // Its card and page on the Plugins page.
+  // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers.
   @override
   List<String> get labels => const ['sorting'];
 
@@ -57,14 +55,12 @@ class CleanerPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.listHeader.fill((place, prefs) {
-          // Only while there is something to clean: a kind besides personal texts (Matt, 2026-11-19, of hiding the brush
-          // when there's nothing to clean: "Yes, hide it"). Personal conversations alone are not cleaned in bulk.
-          if (place.section != null || !place.groups.any((g) => g.id != ListGroup.othersId) || !Sms.can('deleteThreads')) return const [];
+          // Only while there is something to clean: a kind besides personal texts. Personal conversations alone are not cleaned in bulk.
+          if (!core.cleanerOffered(groups: [for (final g in place.groups) g.id], inSection: place.section != null, canDelete: Sms.can('deleteThreads'))) return const [];
           return [
             PluginAction(
               label: 'Clean up',
               icon: LucideMore.brushCleaning,
-              // Matt, 2026-11-14: "I wan the cleanup brush to be more subdued".
               quiet: true,
               run: (host) => host.present((context) => CleanerSheet(groups: place.groups, delete: host.deleteThread, reload: host.reload)),
             ),
@@ -83,7 +79,7 @@ class CleanerPlugin extends UplinkPlugin {
 }
 
 /// Where the sheet stands: choosing, asked to be sure, deleting, or done.
-enum CleanerStep { choose, confirm, deleting, done }
+typedef CleanerStep = core.HostCleanStep;
 
 /// The Cleaner's sheet. [delete] deletes one conversation; [reload] reads the list again as it goes and at the end.
 class CleanerSheet extends StatefulWidget implements UsagePage {
@@ -101,53 +97,84 @@ class CleanerSheet extends StatefulWidget implements UsagePage {
 }
 
 class CleanerSheetState extends State<CleanerSheet> {
-  final Set<String> _ticked = {};
-  CleanerStep step = CleanerStep.choose;
-  int done = 0, failed = 0, total = 0;
-  bool _stop = false;
+  core.HostCleaner _state = core.hostCleanBegin();
+  CleanerStep get step => _state.step;
+  int get done => _state.done;
+  int get failed => _state.failed;
+  int get total => _state.total;
+  bool get _stop => _state.stop;
   String? _now;
 
-  List<int> get _threads => [
-        for (final g in widget.groups)
-          if (_ticked.contains(g.id)) ...g.threads,
-      ];
+  void _shift(core.HostCleanEvent event, {String? id, core.CleanProgress? progress}) {
+    _state = core.hostCleanShift(state: _state, event: event, id: id, count: _confirmed.length, progress: progress);
+  }
+
+  core.HostCleanView get _view => core.hostCleanView(
+    state: _state,
+    selected: step == CleanerStep.choose ? _selection.length : 0,
+    confirmed: _confirmed.length,
+    groups: [for (final group in widget.groups) group.id],
+  );
+
+  List<core.CleanThread> _confirmed = const [];
+  List<core.CleanThread> get _selection => core.cleanerSelection(
+    [for (final group in widget.groups) (id: group.id, threads: group.threads)], _state.ticked,
+  );
+
+  void _confirm() => setState(() {
+    _confirmed = _selection;
+    _shift(core.HostCleanEvent.review);
+  });
 
   static String _count(int n) => n == 1 ? '1 conversation' : '$n conversations';
 
   /// Deletes the ticked groups' conversations one at a time, each once though two groups hold it, counting what went
   /// and what failed; stops where the person says so or the sheet closes.
   Future<void> _run() async {
-    final threads = _threads.toSet().toList();
-    final label = {for (final g in widget.groups) for (final t in g.threads) t: g.label};
-    setState(() {
-      step = CleanerStep.deleting;
-      total = threads.length;
-      done = 0;
-      failed = 0;
-      _stop = false;
-    });
-    for (final t in threads) {
-      if (_stop || !mounted) break;
-      setState(() => _now = label[t]);
-      try {
-        await widget.delete(t);
-        done++;
-      } catch (_) {
-        failed++;
-      }
-      // The list behind catches up every so often, so what is gone goes from it as the bar moves.
-      if ((done + failed) % 10 == 0) await widget.reload();
-      if (mounted) setState(() {});
+    if (!_view.start) return;
+    final labels = [for (final group in widget.groups) group.label];
+    final delete = widget.delete, reload = widget.reload;
+    setState(() => _shift(core.HostCleanEvent.start));
+    try {
+      await AppCore.use((seat) async {
+        final running = seat.running;
+        var progress = await running.cleanerStart(_confirmed, true);
+        if (progress == null) {
+          _shift(core.HostCleanEvent.stop);
+          return;
+        }
+        final job = progress.job;
+        try {
+          while (mounted && core.hostCleanWork(_state, progress).proceed) {
+            final next = progress!.next!;
+            setState(() => _now = labels[next.group]);
+            var success = true;
+            try {
+              await delete(next.thread);
+            } catch (_) {
+              success = false;
+            }
+            progress = await running.cleanerTried(job: job, thread: next.thread, success: success);
+            _shift(core.HostCleanEvent.tried, progress: progress);
+            if (core.hostCleanWork(_state, progress).reload) await reload();
+            if (mounted) setState(() {});
+          }
+        } finally {
+          await running.cleanerStop(job);
+        }
+      });
+    } finally {
+      await reload();
+      if (mounted) setState(() => _shift(core.HostCleanEvent.finish));
     }
-    await widget.reload();
-    if (mounted) setState(() => step = CleanerStep.done);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
-    final n = _threads.toSet().length;
+    final view = _view;
+    final n = view.count;
     final red = t.danger;
     Text words(String s, {String size = 'sm', String weight = 'regular', Color? color, int lines = 4}) =>
         Text(s, maxLines: lines, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize(size), weight: weight, color: color ?? t.color('app-ink'), height: 1.35));
@@ -162,10 +189,10 @@ class CleanerSheetState extends State<CleanerSheet> {
               color: onPress == null
                   ? t.color('app-paper-3')
                   : quiet
-                      ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper')
+                      ? t.color(state.pressed ? 'app-paper-3' : 'app-paper')
                       : danger
-                          ? red.withValues(alpha: state.pressed ? 0.85 : state.hovered ? .92 : 1)
-                          : t.color('app-accent').withValues(alpha: state.hovered ? .92 : 1),
+                          ? red.withValues(alpha: state.pressed ? 0.85 : 1)
+                          : t.color('app-accent'),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: quiet ? Border.all(color: t.color('app-rule')) : null,
             ),
@@ -190,11 +217,11 @@ class CleanerSheetState extends State<CleanerSheet> {
           SizedBox(height: t.space(3)),
           for (final g in widget.groups)
             GlacierPressable(
-              onPressed: () => setState(() => _ticked.contains(g.id) ? _ticked.remove(g.id) : _ticked.add(g.id)),
-              semanticLabel: '${g.label}, ${_count(g.threads.length)}, ${_ticked.contains(g.id) ? 'ticked' : 'not ticked'}',
+              onPressed: () => setState(() => _shift(core.HostCleanEvent.tick, id: g.id)),
+              semanticLabel: '${g.label}, ${_count(g.threads.length)}, ${_state.ticked.contains(g.id) ? 'ticked' : 'not ticked'}',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(3)),
-                decoration: BoxDecoration(color: state.pressed || state.hovered ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+                decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
                 child: Row(children: [
                   AppIcon(g.icon, size: 18, color: t.color('app-ink')),
                   SizedBox(width: t.space(3)),
@@ -205,12 +232,12 @@ class CleanerSheetState extends State<CleanerSheet> {
                     width: 22,
                     height: 22,
                     decoration: BoxDecoration(
-                      color: _ticked.contains(g.id) ? t.color('app-accent') : null,
+                      color: _state.ticked.contains(g.id) ? t.color('app-accent') : null,
                       borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: _ticked.contains(g.id) ? t.color('app-accent') : t.color('app-ink-4'), width: 1.5),
+                      border: Border.all(color: _state.ticked.contains(g.id) ? t.color('app-accent') : t.color('app-ink-4'), width: 1.5),
                     ),
                     alignment: Alignment.center,
-                    child: _ticked.contains(g.id) ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, color: t.color('app-on-accent'), wash: false) : null,
+                    child: _state.ticked.contains(g.id) ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, color: t.color('app-on-accent'), wash: false) : null,
                   ),
                 ]),
               ),
@@ -219,25 +246,25 @@ class CleanerSheetState extends State<CleanerSheet> {
           Row(children: [
             Expanded(child: button('Cancel', () => Navigator.of(context).pop(), quiet: true)),
             SizedBox(width: t.space(2)),
-            Expanded(child: button(n == 0 ? 'Delete' : 'Delete ${_count(n)}', n == 0 ? null : () => setState(() => step = CleanerStep.confirm), danger: true)),
+            Expanded(child: button(n == 0 ? 'Delete' : 'Delete ${_count(n)}', view.review ? _confirm : null, danger: true)),
           ]),
         ],
       CleanerStep.confirm => [
           words('Delete ${_count(n)}?', size: 'lg', weight: 'bold'),
           SizedBox(height: t.space(1)),
           words(
-              'Every message in ${n == 1 ? 'it' : 'them'} is deleted from this phone, for every app: ${[for (final g in widget.groups) if (_ticked.contains(g.id)) g.label].join(', ')}. This can\'t be undone.',
+              'Every message in ${n == 1 ? 'it' : 'them'} is deleted from this phone, for every app: ${[for (final i in view.groups) widget.groups[i].label].join(', ')}. This can\'t be undone.',
               color: t.color('app-ink-3'),
               lines: 8),
           SizedBox(height: t.space(4)),
           Row(children: [
-            Expanded(child: button('Back', () => setState(() => step = CleanerStep.choose), quiet: true)),
+            Expanded(child: button('Back', () => setState(() => _shift(core.HostCleanEvent.back)), quiet: true)),
             SizedBox(width: t.space(2)),
             Expanded(child: button('Delete', _run, danger: true)),
           ]),
         ],
       CleanerStep.deleting => [
-          words('Deleting ${done + failed + (done + failed < total ? 1 : 0)} of $total', size: 'lg', weight: 'bold'),
+          words('Deleting ${view.current} of $total', size: 'lg', weight: 'bold'),
           SizedBox(height: t.space(1)),
           words(_now ?? '', color: t.color('app-ink-3'), lines: 1),
           SizedBox(height: t.space(3)),
@@ -260,12 +287,12 @@ class CleanerSheetState extends State<CleanerSheet> {
           SizedBox(height: t.space(2)),
           words('$done deleted${failed > 0 ? ' · $failed couldn\'t be' : ''}', color: t.color('app-ink-3'), lines: 1),
           SizedBox(height: t.space(4)),
-          button(_stop ? 'Stopping…' : 'Stop', _stop ? null : () => setState(() => _stop = true), quiet: true),
+          button(_stop ? 'Stopping…' : 'Stop', _stop ? null : () => setState(() => _shift(core.HostCleanEvent.stop)), quiet: true),
         ],
       CleanerStep.done => [
-          words(_stop && done < total ? 'Stopped' : 'Done', size: 'lg', weight: 'bold'),
+          words(view.stopped ? 'Stopped' : 'Done', size: 'lg', weight: 'bold'),
           SizedBox(height: t.space(1)),
-          words('${_count(done)} deleted${failed > 0 ? ', $failed couldn\'t be' : ''}${_stop && done + failed < total ? ', ${total - done - failed} left as they were' : ''}.', color: t.color('app-ink-3')),
+          words('${_count(done)} deleted${failed > 0 ? ', $failed couldn\'t be' : ''}${view.left > 0 ? ', ${view.left} left as they were' : ''}.', color: t.color('app-ink-3')),
           SizedBox(height: t.space(4)),
           button('Done', () => Navigator.of(context).pop()),
         ],
@@ -273,7 +300,7 @@ class CleanerSheetState extends State<CleanerSheet> {
 
     return PopScope(
       // Not closed by Android's back while it is deleting: Stop is the way to end it early.
-      canPop: step != CleanerStep.deleting,
+      canPop: view.canPop,
       child: Align(
         alignment: panelAlignment(context),
         child: Padding(

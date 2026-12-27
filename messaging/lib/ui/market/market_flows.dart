@@ -1,10 +1,10 @@
-/// What the Marketplace asks before it acts (Matt, 2026-11-20: "I would like users to be able to develop and submit their
-/// own plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review
-/// process"): adding a listing after a sheet that says, from its checked package alone, what it reads and adds;
-/// switching on a plugin in development after the same sheet, which says nobody reviewed it; removing a store pack;
+/// What the Marketplace asks before it acts: adding a listing after a sheet that says, from its checked package
+/// alone, what it reads and adds; switching on a plugin in development after the same sheet, which says nobody
+/// reviewed it; removing a store pack;
 /// updating one, asking again where the new version can do more; reporting one; and the Updates page.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import '../../platform_info.dart';
 
@@ -13,11 +13,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import 'market_consent.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
@@ -29,53 +27,51 @@ import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart';
 import '../../voice/channels.dart' show Voice;
-import '../boned.dart';
-import '../common.dart';
-import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
+import '../common/boned.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
-import '../plugins_page/plugins_page.dart' show pluginsHere, pluginMatches;
-import 'market_forms.dart' show MarketLengthLimit;
+import '../plugins_page/plugins_page.dart' show pluginsHere, pluginHits;
+import 'market_forms.dart' show MarketLengthLimit, marketTabs;
 import '../../plugins/plugin_sync.dart';
 import '../../l10n/words.dart';
 
 export 'market_consent.dart' show MarketConsent;
 
 /// A computer on its own, with no phone's texts: a plugin from another developer has nothing here to sort.
-bool get marketNoTexts => !Sms.texts && !PlatformInfo.isAndroid && !PlatformInfo.isIOS;
+bool get marketNoTexts => core.pluginListingProblem(
+  texts: Sms.texts, mobile: PlatformInfo.isAndroid || PlatformInfo.isIOS, sorts: true, newerApp: false,
+) == core.ListingProblem.noTexts;
 
 /// The words a page says where a pack can't sort here.
 const String marketNoTextsWords = 'This plugin sorts texts, which this computer doesn\'t have.';
 
 /// Why the listing [l] can't be added on this device, or null where it can.
-String? listingWhyNot(ListingPlugin l) {
-  if (marketNoTexts && l.pack.sortsTexts) return marketNoTextsWords;
-  if (l.needsNewerApp) return 'Needs a newer Uplink';
-  return null;
-}
+String? listingWhyNot(ListingPlugin l) => switch (core.pluginListingProblem(
+  texts: Sms.texts, mobile: PlatformInfo.isAndroid || PlatformInfo.isIOS, sorts: l.pack.sortsTexts, newerApp: l.needsNewerApp,
+)) {
+  core.ListingProblem.noTexts => marketNoTextsWords,
+  core.ListingProblem.newerApp => 'Needs a newer Uplink',
+  null => null,
+};
 
 /// Adds the listing [l] once its sheet is agreed to. A new version by another developer than the copy on this device
-/// first removes that copy and its choices (D.5). Toasts how it went: its first tab named, or why not.
+/// replaces that copy and clears its choices only once installation succeeds (D.5).
 Future<void> addListing(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
   final why = listingWhyNot(l);
   if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
+  final here = m.installed;
+  final original = here.storeOf(l.pack.id);
   final accepted = await showMarketConsent(context, pack: l.pack, plugin: l);
-  if (accepted && context.mounted) await _add(context, l, m);
-}
-
-/// Adds the listing once agreed to, over any store copy of the same pack already here, and says where its tab is.
-Future<void> _add(BuildContext context, ListingPlugin l, MarketState m) async {
-  if (m.installed.storeOf(l.pack.id) != null) {
-    final gone = await m.installed.removeStore(l.pack.id, forget: true);
-    if (!gone.ok) {
-      if (context.mounted) toast(context, gone.message, tone: GlacierToastTone.danger);
-      return;
-    }
+  if (!accepted || !context.mounted) return;
+  if (!core.pluginApproval(accepted: accepted, sameStore: identical(here, m.installed), before: original?.sha256, installed: here.storeOf(l.pack.id)?.sha256)) {
+    return toast(context, 'Your installed plugins changed. Review this plugin again.', tone: GlacierToastTone.danger);
   }
-  final out = await m.install(l, approvedEffects: l.entry.sha256);
+  final out = await m.install(l, approvedEffects: l.entry.sha256, replacing: original);
   if (!context.mounted) return;
   if (!out.ok) return toast(context, out.message, tone: GlacierToastTone.danger);
-  final tab = l.pack.rules.sections.where((s) => s.kind == 'tab').firstOrNull;
+  final first = marketTabs(l.pack).first;
+  final tab = first == null ? null : l.pack.rules.sections[first];
   toast(context, tab == null ? '${l.name} added' : '${l.name} added. Its ${tab.label} tab is in Messages.', tone: GlacierToastTone.success);
 }
 
@@ -117,19 +113,26 @@ Future<void> removeStorePack(BuildContext context, GhostPlugin plugin) async {
 /// the copy on this device hasn't (everything, where that copy can't be read). The lines are the runtime's own, as a
 /// pack in development's consent keeps them (DevPack.consentLines), so the two never disagree on what is new; both
 /// read as on [here] (this device where null; the review screen asks for a phone's, where a pack does the most).
-({List<PluginReach> reaches, List<String> adds}) packGrew(PluginPack now, PluginPack? before, {String? here}) {
-  String line(PluginReach r) => r.hint == null ? r.label : '${r.label}: ${r.hint}';
-  final had = before == null ? const <String>{} : DevPack.consentLines(before, here: here).toSet();
-  return (reaches: [for (final r in packReaches(now, here: here)) if (!had.contains(line(r))) r], adds: [for (final a in packAdds(now, here: here)) if (!had.contains(a)) a]);
+({List<PluginReach> reaches, List<String> adds, bool ask}) packGrew(PluginPack now, PluginPack? before, {String? here}) {
+  final reaches = packReaches(now, here: here);
+  final adds = packAdds(now, here: here);
+  final diff = core.authorConsent(
+    reaches: [for (final r in reaches) (label: r.label, hint: r.hint)],
+    adds: adds,
+    previous: before == null ? const [] : DevPack.consentLines(before, here: here),
+  );
+  return (ask: diff.ask, reaches: [for (final i in diff.reaches) reaches[i]], adds: [for (final i in diff.adds) adds[i]]);
 }
 
 /// Updates the store pack of [l]'s id to [l], keeping its switch as it is; first a sheet of only what the new version
 /// can do that the copy here can't, where there is any (a new host, a new tab, a new permission).
 Future<void> updateStorePack(BuildContext context, ListingPlugin l, {MarketState? market}) async {
   final m = market ?? MarketState.instance;
+  final why = listingWhyNot(l);
+  if (why != null) return toast(context, why, tone: GlacierToastTone.danger);
   final grew = packGrew(l.pack, m.installed.storeOf(l.pack.id)?.pack);
-  if (grew.reaches.isEmpty && grew.adds.isEmpty) return _update(context, l, m);
-  final accepted = await showMarketConsent(context, pack: l.pack, plugin: l, changes: grew);
+  if (!grew.ask) return _update(context, l, m);
+  final accepted = await showMarketConsent(context, pack: l.pack, plugin: l, changes: (reaches: grew.reaches, adds: grew.adds));
   if (accepted && context.mounted) await _update(context, l, m, approvedEffects: l.entry.sha256);
 }
 
@@ -176,6 +179,7 @@ class _ReportPageState extends State<_ReportPage> {
   }
 
   Future<void> _send() async {
+    if (_sending) return;
     final m = widget.market ?? MarketState.instance;
     final id = packIdOf(widget.plugin.id);
     final username = Me.instance.username;
@@ -217,7 +221,7 @@ class _ReportPageState extends State<_ReportPage> {
               child: GestureDetector(
                 key: const ValueKey('market-report-words'),
                 onTap: _focus.requestFocus,
-                child: Container(
+                child: HoverTarget(writing: _focus, child: Container(
                   constraints: BoxConstraints(minHeight: t.lenOf('7rem')),
                   padding: EdgeInsets.all(t.space(3)),
                   decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -242,7 +246,7 @@ class _ReportPageState extends State<_ReportPage> {
                       ),
                     ),
                   ]),
-                ),
+                )),
               ),
             ),
           ]),
@@ -286,20 +290,23 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
   Future<void> _updateAll(MarketState m, List<({InstalledPack installed, ListingPlugin listing})> quiet) async {
     if (_all) return;
     setState(() => _all = true);
-    final failed = <(ListingPlugin, PackOutcome)>[];
-    var ok = 0;
+    final results = <PackOutcome>[];
     try {
       for (final u in quiet) {
-        final out = await m.update(u.listing);
-        out.ok ? ok++ : failed.add((u.listing, out));
+        results.add(await m.update(u.listing));
       }
     } finally {
       if (mounted) setState(() => _all = false);
     }
     if (!mounted) return;
-    if (failed.isEmpty) return toast(context, '$ok updated', tone: GlacierToastTone.success);
-    final (first, why) = failed.first;
-    toast(context, [if (ok > 0) '$ok updated.', '${first.name}: ${why.message}', if (failed.length > 1) '${failed.length - 1} more couldn\'t be updated.'].join(' '), tone: GlacierToastTone.danger);
+    final tally = core.authorTally([for (final r in results) r.ok]);
+    final first = tally.firstFailure;
+    if (first == null) return toast(context, '${tally.updated} updated', tone: GlacierToastTone.success);
+    toast(context, [
+      if (tally.updated > 0) '${tally.updated} updated.',
+      '${quiet[first].listing.name}: ${results[first].message}',
+      if (tally.more > 0) "${tally.more} more couldn't be updated.",
+    ].join(' '), tone: GlacierToastTone.danger);
   }
 
   @override
@@ -309,16 +316,17 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
       listenable: Listenable.merge([m, InstalledPlugins.instance]),
       builder: (context, _) {
         final t = context.tokens;
-        final query = widget.query.trim();
-        final ups = m.updates.where((u) => query.isEmpty || pluginMatches(u.listing, query)).toList();
-        final quiet = [for (final u in ups) if (() { final g = packGrew(u.listing.pack, u.installed.pack); return g.reaches.isEmpty && g.adds.isEmpty; }()) u];
+        final query = core.authorText(widget.query);
+        final updates = m.updates;
+        final ups = query.isEmpty ? updates : [for (final i in pluginHits(updates.map((u) => u.listing), query)) updates[i]];
+        final plan = core.authorUpdates(query, [for (final u in ups) packGrew(u.listing.pack, u.installed.pack).ask]);
+        final quiet = [for (final i in plan.quiet) ups[i]];
         final list = ListView(
             key: const ValueKey('market-updates-list'),
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (ups.isEmpty && m.loadingListings)
-                PaneSection(children: BonedRow.many(3, face: t.lenOf('1.85rem'), label: 16, hint: 12,
-                    control: const MarketButton(label: 'Update', look: MarketButtonLook.ring, onPress: null)))
+                PaneSection(children: BonedRow.many(3, face: t.lenOf('1.85rem'), label: 16, hint: 12, value: 6, press: true))
               else if (ups.isEmpty)
                 Padding(
                   padding: EdgeInsets.all(t.space(4)),
@@ -335,10 +343,12 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
                         '${u.installed.version} → ${u.listing.version}',
                         if ((u.listing.pack.whatsNew ?? '').isNotEmpty) u.listing.pack.whatsNew!,
                       ].join('\n')),
-                      control: MarketButton(label: m.adding(u.installed.id) ? 'Updating…' : 'Update', look: MarketButtonLook.ring, onPress: m.adding(u.installed.id) || _all ? null : () => updateStorePack(context, u.listing, market: m)),
+                      value: Text(m.adding(u.installed.id) ? 'Updating…'.t : 'Update'.t),
+                      reserveChevron: true,
+                      onPress: m.adding(u.installed.id) || _all ? null : () => updateStorePack(context, u.listing, market: m),
                     ),
                 ]),
-                if (query.isEmpty && ups.length > 1 && quiet.isNotEmpty)
+                if (plan.offer)
                   Padding(
                     padding: EdgeInsets.only(top: t.space(4)),
                     child: PaneSection(children: [

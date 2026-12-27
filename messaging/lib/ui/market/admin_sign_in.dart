@@ -1,6 +1,7 @@
 /// Sealed abuse reports retain their own sign-in. Plugin review uses Team Uplink.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -9,7 +10,6 @@ import '../../app_state.dart';
 import '../../market/team_uplink.dart';
 import '../../plugins/pack/installed.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
@@ -18,7 +18,7 @@ import '../../me/me.dart';
 /// No developer flag, username or local address allowlist grants review access.
 bool adminOfferedFor(AppState app) {
   final address = reviewWallet();
-  return address != null && InstalledPlugins.instance.team.admins.contains(address);
+  return core.reviewAdmin(address, InstalledPlugins.instance.team.admins);
 }
 
 /// The separate hub sign-in for sealed reports. Plugin review access is
@@ -57,8 +57,10 @@ class _AdminSignInState extends State<AdminSignIn> {
       _problem = null;
     });
     try {
-      final got = await (widget.ask ?? Me.instance.admin)({'dir': 'admin-login', 'user': _user.text.trim(), 'pass': _pass.text});
-      if (got['ok'] != true) throw MeError('${got['err'] ?? 'That isn\'t right.'}');
+      final request = core.reviewLogin(_user.text);
+      final got = await (widget.ask ?? Me.instance.admin)({'dir': request.direction, 'user': request.user, 'pass': _pass.text});
+      final problem = core.reviewLoginError(got['ok'] == true, got['err']?.toString());
+      if (problem != null) throw MeError(problem);
       _pass.clear();
       await widget.onDone();
     } catch (e) {

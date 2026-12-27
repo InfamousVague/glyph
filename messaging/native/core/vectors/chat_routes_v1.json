@@ -1,0 +1,228 @@
+{
+  "routes": [
+    {
+      "kind": "text",
+      "target": "",
+      "route": [
+        "text",
+        []
+      ]
+    },
+    {
+      "kind": "text",
+      "target": "@maya",
+      "route": [
+        "text",
+        [
+          "@maya"
+        ]
+      ]
+    },
+    {
+      "kind": "text",
+      "target": ",a,b,, x ,c,",
+      "route": [
+        "text",
+        [
+          "a",
+          "b",
+          " x ",
+          "c"
+        ]
+      ]
+    },
+    {
+      "kind": "group",
+      "target": "@@mygroup",
+      "route": [
+        "group",
+        "@@mygroup"
+      ]
+    },
+    {
+      "kind": "inbox",
+      "target": "a:b:c",
+      "route": [
+        "inbox",
+        "a",
+        "b:c"
+      ]
+    },
+    {
+      "kind": "inbox",
+      "target": ":x",
+      "route": [
+        "inbox",
+        "",
+        "x"
+      ]
+    },
+    {
+      "kind": "inbox",
+      "target": "a:",
+      "route": [
+        "inbox",
+        "a",
+        ""
+      ]
+    },
+    {
+      "kind": "inbox",
+      "target": "broken",
+      "route": null
+    },
+    {
+      "kind": "space",
+      "target": "room",
+      "route": [
+        "space",
+        "room"
+      ]
+    },
+    {
+      "kind": "other",
+      "target": "unknown",
+      "route": null
+    }
+  ],
+  "pages": [
+    {
+      "to": [],
+      "group": null,
+      "google": false,
+      "checking": false,
+      "closed": false,
+      "typing": null,
+      "alone": false,
+      "flat": false,
+      "scheduled": null
+    },
+    {
+      "to": [
+        "@maya"
+      ],
+      "group": null,
+      "google": false,
+      "checking": false,
+      "closed": false,
+      "typing": "friend:@maya",
+      "alone": true,
+      "flat": true,
+      "scheduled": [
+        "text",
+        "@maya",
+        "label @maya"
+      ]
+    },
+    {
+      "to": [
+        "@maya"
+      ],
+      "group": null,
+      "google": false,
+      "checking": true,
+      "closed": false,
+      "typing": "friend:@maya",
+      "alone": true,
+      "flat": true,
+      "scheduled": null
+    },
+    {
+      "to": [
+        "@maya",
+        "@li"
+      ],
+      "group": "grp",
+      "google": false,
+      "checking": false,
+      "closed": false,
+      "typing": "group:grp",
+      "alone": false,
+      "flat": true,
+      "scheduled": [
+        "group",
+        "grp",
+        "label @maya, label @li"
+      ]
+    },
+    {
+      "to": [
+        "@maya",
+        "@li"
+      ],
+      "group": "grp",
+      "google": false,
+      "checking": false,
+      "closed": true,
+      "typing": "group:grp",
+      "alone": false,
+      "flat": true,
+      "scheduled": null
+    },
+    {
+      "to": [
+        "@maya",
+        "@li"
+      ],
+      "group": null,
+      "google": false,
+      "checking": false,
+      "closed": false,
+      "typing": null,
+      "alone": false,
+      "flat": true,
+      "scheduled": [
+        "text",
+        "@maya,@li",
+        "label @maya, label @li"
+      ]
+    },
+    {
+      "to": [
+        "+1"
+      ],
+      "group": null,
+      "google": true,
+      "checking": false,
+      "closed": false,
+      "typing": null,
+      "alone": false,
+      "flat": false,
+      "scheduled": null
+    },
+    {
+      "to": [
+        "+2"
+      ],
+      "group": null,
+      "google": false,
+      "checking": false,
+      "closed": false,
+      "typing": null,
+      "alone": false,
+      "flat": false,
+      "scheduled": [
+        "text",
+        "+2",
+        "label +2"
+      ]
+    },
+    {
+      "to": [
+        "@:notes"
+      ],
+      "group": null,
+      "google": false,
+      "checking": false,
+      "closed": false,
+      "typing": null,
+      "alone": false,
+      "flat": true,
+      "scheduled": [
+        "text",
+        "@:notes",
+        "label @:notes"
+      ]
+    }
+  ]
+}

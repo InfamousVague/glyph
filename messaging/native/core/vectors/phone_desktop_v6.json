@@ -1,0 +1,266 @@
+{
+  "app": "b0baf3ed",
+  "core": "74b6347",
+  "method": "Isolated pre-change Dart branch recordings using synthetic inputs and handles. The transcript lists outputs in input order. No live accounts, keys, sockets or other private data. The named Rust tests cover these rules.",
+  "groups": {
+    "session": {
+      "source": "lib/desktop/link/session.dart _apply and event",
+      "columns": "Step case, ordered side effects. Local forget includes the previous automatic acknowledgement before the final write.",
+      "tests": [
+        "desktop_and_android_observe_the_same_frames_and_store_barriers",
+        "desktop_delivery_preserves_nulls_errors_and_event_order"
+      ],
+      "recordings": [
+        ["dial",["write","wake"]],
+        ["ready",["ready","open","wake"]],
+        ["rekey",["ready","store link"]],
+        ["persisted",["write","open","wake"]],
+        ["failed store",["close"]],
+        ["refusal",["refuse unknown"]],
+        ["sent",["bind 22","write","wake"]],
+        ["not paired",["reject","wake"]],
+        ["result",[["result",22,[1,2]],"wake"]],
+        ["null result",[["result",22,null],"wake"]],
+        ["failed",[["failed",22,"no"],"wake"]],
+        ["missing error",[["failed",22,"The phone could not do that"],"wake"]],
+        ["timed out",["write","timeout 3","timeout 7","wake"]],
+        ["incoming cancel",[["event","cancel",{}],"close"]],
+        ["confirmed first",[["event","confirmed",{}],"wake"]],
+        ["confirmed second",[["event","confirmed",{}],"store paired"]],
+        ["our turn",["write","store paired"]],
+        ["peer forgot",[["event","unpaired",{}]]],
+        ["local forget",["acknowledge","write","close"]]
+      ]
+    },
+    "mirror": {
+      "source": "lib/desktop/remote.dart cache callbacks, _trim, _readListNow and _heard",
+      "columns": "recall-list: current, kept, already loaded, apply. saved: current, same revision, trim. page: current, quiet, changed, actions. busy: signed opening or closing thread, protected IDs (open 1 and pending 4,7, zero clears focus). changed: core answer and effects.",
+      "tests": [
+        "clearing_during_a_read_discards_disk_pages_phone_rows_and_their_acknowledgements",
+        "an_open_reader_releases_only_its_own_hold_on_saved_rows",
+        "partial_answers_win_over_a_late_disk_snapshot_and_quiet_pages_still_save"
+      ],
+      "recordings": [
+        ["recall-list",false,false,false,false],
+        ["recall-list",false,false,true,false],
+        ["recall-list",false,true,false,false],
+        ["recall-list",false,true,true,false],
+        ["saved",false,false,false],
+        ["saved",false,true,false],
+        ["page",false,false,false,[]],
+        ["page",false,false,true,[]],
+        ["page",false,true,false,[]],
+        ["page",false,true,true,[]],
+        ["recall-list",true,false,false,false],
+        ["recall-list",true,false,true,false],
+        ["recall-list",true,true,false,true],
+        ["recall-list",true,true,true,false],
+        ["saved",true,false,false],
+        ["saved",true,true,true],
+        ["page",true,false,false,["prefetch"]],
+        ["page",true,false,true,["save","notify","prefetch"]],
+        ["page",true,true,false,["prefetch"]],
+        ["page",true,true,true,["save","prefetch"]],
+        ["busy",2,[1,2,4,7]],
+        ["busy",2,[1,2,4,7]],
+        ["busy",3,[1,2,3,4,7]],
+        ["busy",-2,[1,2,3,4,7]],
+        ["busy",-2,[1,3,4,7]],
+        ["busy",-3,[1,4,7]],
+        ["busy",0,[4,7]],
+        ["changed","gone",["delete","saveSoon"]],
+        ["changed","read",["read","saveSoon"]],
+        ["changed","notify",["notify","saveSoon"]],
+        ["changed","",["saveSoon"]]
+      ]
+    },
+    "replay": {
+      "source": "lib/desktop/remote.dart _flush, _flushRead, _replay",
+      "columns": "send | first result | actions, read | first conversation | markRead result | actions. Remaining requests succeed. The second row is already read.",
+      "tests": [
+        "sends_are_ordered_and_callbacks_are_single_use",
+        "read_replay_observes_current_rows_and_stops_on_disconnect",
+        "late_receipts_cannot_settle_a_new_read_or_a_new_phone"
+      ],
+      "recordings": [
+        ["send","accepted",["send:first","remove","notify","send:second","remove","notify"]],
+        ["read","unread","accepted",["conversation:3","markRead:3","settle:3","conversation:5","settle:5"]],
+        ["read","newer","accepted",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","read","accepted",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","absent","accepted",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","offline","accepted",["conversation:3"]],
+        ["read","refused","accepted",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["send","refused",["send:first","fail","notify","send:second","remove","notify"]],
+        ["read","unread","refused",["conversation:3","markRead:3","settle:3","conversation:5","settle:5"]],
+        ["read","newer","refused",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","read","refused",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","absent","refused",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","offline","refused",["conversation:3"]],
+        ["read","refused","refused",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["send","offline",["send:first"]],
+        ["read","unread","offline",["conversation:3","markRead:3"]],
+        ["read","newer","offline",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","read","offline",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","absent","offline",["conversation:3","settle:3","conversation:5","settle:5"]],
+        ["read","offline","offline",["conversation:3"]],
+        ["read","refused","offline",["conversation:3","settle:3","conversation:5","settle:5"]]
+      ]
+    },
+    "relay": {
+      "source": "lib/desktop/link/relay_socket.dart connect, _onMessage, _ended, forgetAndClose",
+      "columns": "Input d dial a attach f forget x close o joined p peer l left m frame, effects, joined, peer, closed",
+      "tests": [
+        "relay_forget_follows_the_greeting_and_prevents_late_frames",
+        "relay_departure_keeps_the_socket_and_close_notifies_once"
+      ],
+      "recordings": [
+        ["x",["end","complete","change"],false,false,true],
+        ["dax",["dial","hello","end","complete","change"],false,false,true],
+        ["dfax",["dial","wait","hello","delete","end","complete"],false,false,true],
+        ["dafax",["dial","hello","delete","wait","end","complete"],false,false,true],
+        ["dafpfx",["dial","hello","delete","wait","wait","end","complete"],false,false,true],
+        ["dfxax",["dial","wait","end","complete"],false,false,true],
+        ["dxax",["dial","end","complete","change"],false,false,true],
+        ["ddaplx",["dial","hello","change","end","change","end","complete","change"],false,false,true],
+        ["daomlpfx",["dial","hello","change","frame","end","change","change","delete","wait","end","complete"],false,false,true],
+        ["ddffaxx",["dial","wait","wait","hello","delete","end","complete"],false,false,true],
+        ["dfpaxx",["dial","wait","hello","delete","end","complete"],false,false,true]
+      ]
+    },
+    "sms": {
+      "source": "lib/sms.dart markRead, archive, deleteThread(s), deleteMessage, editMessage, cancelNotification, retryDownload and listen",
+      "columns": "Mutation method, accepted, effects. Event metadata, store, projection of open thread/addresses/computers/pairing, update phase/minimum, voice part/length/position/playing, or original binary.",
+      "tests": [
+        "accepted_writes_have_ordered_local_effects",
+        "event_and_request_decoders_agree_without_reparsing"
+      ],
+      "recordings": [
+        ["markRead",false,[]],
+        ["deleteThread",false,[]],
+        ["deleteThreads",false,[]],
+        ["deleteMessage",false,[]],
+        ["archive",false,[]],
+        ["editMessage",false,[]],
+        ["cancelChat",false,[]],
+        ["retryDownload",false,[]],
+        ["markRead",true,["read"]],
+        ["deleteThread",true,["deletion","kept"]],
+        ["deleteThreads",true,["deletion","kept"]],
+        ["deleteMessage",true,["deletion","kept"]],
+        ["archive",true,["change"]],
+        ["editMessage",true,[]],
+        ["cancelChat",true,[]],
+        ["retryDownload",true,[]],
+        [{"type":"open","thread":7,"addresses":["a"],"desk":true},true,[7,["a"],true,null]],
+        [{"type":"open","pair":"q"},true,[null,[],false,"q"]],
+        [{"type":"update","required":"2","phase":"available"},true,null],
+        [{"type":"voice","part":45,"duration":42,"position":1},true,[45,42,1,false]],
+        [{"type":"voice"},true,[-1,0,0,false]],
+        [{"type":"netSms","bytes":[1,2]},true,"original bytes"],
+        [{"type":"open","thread":7,"addresses":["a"],"desk":true},false,[7,["a"],true,null]],
+        [{"type":"open","pair":"q"},false,[null,[],false,"q"]],
+        [{"type":"update","required":"2","phase":"available"},false,["available","2"]],
+        [{"type":"voice","part":45,"duration":42,"position":1},false,[45,42,1,false]],
+        [{"type":"voice"},false,[-1,0,0,false]],
+        [{"type":"netSms","bytes":[1,2]},false,"original bytes"]
+      ]
+    },
+    "routing": {
+      "source": "lib/desktop/desk_texts.dart _answer",
+      "columns": "Thread IDs (3 and 9 local) and ordered owners, page offset/archive and contributors, composite method and order of calls or constants",
+      "tests": [
+        "desktop_call_routes_the_original_owners_before_any_deletion",
+        "desktop_call_adds_local_rows_only_to_the_first_phone_page"
+      ],
+      "recordings": [
+        ["deleteThreads",[7,3,9,3],[["own",[3,9,3]],["phone",[7]]]],
+        ["deleteThreads",[3,3,9],[["own",[3,3,9]]]],
+        ["deleteThreads",[7,7],[["phone",[7,7]]]],
+        ["deleteThreads",[],[]],
+        ["conversationsPage",null,true,["phone","own-archived"]],
+        ["conversationsPage",null,false,["phone","own"]],
+        ["conversationsPage",0,true,["phone","own-archived"]],
+        ["conversationsPage",0,false,["phone","own"]],
+        ["conversationsPage",1,true,["phone"]],
+        ["conversationsPage",1,false,["phone"]],
+        ["conversationsPage",2,true,["phone"]],
+        ["conversationsPage",2,false,["phone"]],
+        ["conversationsPage",-1,true,["phone"]],
+        ["conversationsPage",-1,false,["phone"]],
+        ["conversations",["phone-or-empty","own"]],
+        ["searchContacts",["phone-or-empty","own"]],
+        ["e2eList",["phone-or-empty","own"]],
+        ["archivedCount",["phone-or-empty","own"]],
+        ["status",["own","overlay"]],
+        ["setOpenThread",["own","phone-unawaited"]],
+        ["netSmsAvailable",[false]],
+        ["netSmsDrain",[[]]]
+      ]
+    },
+    "provider": {
+      "source": "lib/desktop/remote.dart _call, updateState and _askCaps",
+      "columns": "Method, thread, paired Google ownership, dismissed notice, route, default message or page limit. Update phase and projected map. Capabilities result with previous nonempty, ordered effects.",
+      "tests": [
+        "linked_reads_dismiss_before_either_provider_and_pages_request_all_rows",
+        "desktop_updates_keep_the_phone_shape_and_capabilities_refresh_in_order"
+      ],
+      "recordings": [
+        ["markRead",null,false,null,"phone"],
+        ["markRead",null,true,null,"read"],
+        ["markRead",-1,false,-1,"phone"],
+        ["markRead",-1,true,-1,"read"],
+        ["markRead",5,false,5,"phone"],
+        ["markRead",5,true,5,"read"],
+        ["messages",null,false,null,"phone"],
+        ["messages",null,true,null,"messages",50],
+        ["messages",-1,false,null,"phone"],
+        ["messages",-1,true,null,"messages",50],
+        ["messages",5,false,null,"phone"],
+        ["messages",5,true,null,"messages",50],
+        ["conversationsPage",null,false,null,"page",0],
+        ["conversationsPage",null,true,null,"page",0],
+        ["conversationsPage",-1,false,null,"page",0],
+        ["conversationsPage",-1,true,null,"page",0],
+        ["conversationsPage",5,false,null,"page",0],
+        ["conversationsPage",5,true,null,"page",0],
+        ["send",null,false,null,"phone"],
+        ["send",null,true,null,"phone"],
+        ["send",-1,false,null,"phone"],
+        ["send",-1,true,null,"phone"],
+        ["send",5,false,null,"phone"],
+        ["send",5,true,null,"phone"],
+        ["update",null,{"phase":"disabled","current":"app"}],
+        ["update","idle",{"phase":"idle","current":"1","available":"2","progress":null,"error":null,"auto":true,"canInstall":true,"source":"host"}],
+        ["update","manual",{"phase":"available","current":"1","available":"2","progress":null,"error":null,"auto":true,"canInstall":false,"source":"host"}],
+        ["update","downloading",{"phase":"downloading","current":"1","available":"2","progress":0.5,"error":null,"auto":true,"canInstall":true,"source":"host"}],
+        ["update","ready",{"phase":"ready","current":"1","available":"2","progress":null,"error":null,"auto":true,"canInstall":true,"source":"host"}],
+        ["update","restarting",{"phase":"installing","current":"1","available":"2","progress":null,"error":null,"auto":true,"canInstall":true,"source":"host"}],
+        ["caps","offline",[]],
+        ["caps","refused",["assign","askAll","notify"]],
+        ["caps","same",[]],
+        ["caps","changed",["assign","askAll","notify"]]
+      ]
+    },
+    "compose": {
+      "source": "lib/desktop/desk_texts.dart _answer before unifying dispatch and projection",
+      "columns": "Method, phone offline, answer or call order. Phone rows number and @else, account row @ann, counts 2 and 1, status contacts true and phone and SMS false.",
+      "tests": [
+        "typed_desktop_steps_apply_phone_and_local_contributions_in_order"
+      ],
+      "recordings": [
+        ["conversations",false,["number","@else","@ann"]],
+        ["conversations",true,["@ann"]],
+        ["e2eList",false,["number","@ann"]],
+        ["e2eList",true,["@ann"]],
+        ["conversationsPage",false,{"items":["number","@else","@ann"],"next":null}],
+        ["conversationsPage",true,{"items":["@ann"],"next":null}],
+        ["archivedCount",false,3],
+        ["archivedCount",true,1],
+        ["status",false,{"phone":true,"sms":true,"contacts":true}],
+        ["status",true,{"phone":true,"sms":true,"contacts":true}],
+        ["setOpenThread",false,["own","phone unawaited",null]],
+        ["setOpenThread",true,["own","phone unawaited",null]]
+      ]
+    }
+  }
+}

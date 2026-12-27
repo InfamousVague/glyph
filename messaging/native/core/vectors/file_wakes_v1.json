@@ -1,0 +1,361 @@
+{
+  "pieces": [
+    {
+      "first": 0,
+      "n": 1,
+      "size": 0,
+      "offset": 0,
+      "length": 0
+    },
+    {
+      "first": 0,
+      "n": 1,
+      "size": 37,
+      "offset": 0,
+      "length": 37
+    },
+    {
+      "first": 0,
+      "n": 3,
+      "size": 262145,
+      "offset": 0,
+      "length": 262145
+    },
+    {
+      "first": 3,
+      "n": 1,
+      "size": 1048576,
+      "offset": 786432,
+      "length": 262144
+    },
+    {
+      "first": 1,
+      "n": 1,
+      "size": 262145,
+      "offset": 262144,
+      "length": 1
+    },
+    {
+      "first": 8,
+      "n": 2,
+      "size": 268435456,
+      "offset": 2097152,
+      "length": 524288
+    }
+  ],
+  "progress": [
+    {
+      "browser": false,
+      "size": 1,
+      "shown": false
+    },
+    {
+      "browser": true,
+      "size": 1,
+      "shown": false
+    },
+    {
+      "browser": false,
+      "size": 8388607,
+      "shown": false
+    },
+    {
+      "browser": true,
+      "size": 8388607,
+      "shown": false
+    },
+    {
+      "browser": false,
+      "size": 8388608,
+      "shown": false
+    },
+    {
+      "browser": true,
+      "size": 8388608,
+      "shown": true
+    },
+    {
+      "browser": false,
+      "size": 67108863,
+      "shown": false
+    },
+    {
+      "browser": true,
+      "size": 67108863,
+      "shown": true
+    },
+    {
+      "browser": false,
+      "size": 67108864,
+      "shown": true
+    },
+    {
+      "browser": true,
+      "size": 67108864,
+      "shown": true
+    },
+    {
+      "browser": false,
+      "size": 2147483648,
+      "shown": true
+    },
+    {
+      "browser": true,
+      "size": 2147483648,
+      "shown": true
+    }
+  ],
+  "sides": [
+    {
+      "most": 1024,
+      "sides": [
+        160,
+        120,
+        88,
+        64,
+        48,
+        32
+      ]
+    },
+    {
+      "most": 18431,
+      "sides": [
+        160,
+        120,
+        88,
+        64,
+        48,
+        32
+      ]
+    },
+    {
+      "most": 18432,
+      "sides": [
+        160,
+        120,
+        88,
+        64
+      ]
+    },
+    {
+      "most": 20000,
+      "sides": [
+        160,
+        120,
+        88,
+        64
+      ]
+    }
+  ],
+  "events": [
+    [
+      [
+        "begin",
+        true,
+        false,
+        true,
+        false
+      ],
+      [
+        "changed",
+        true,
+        true,
+        false,
+        false
+      ],
+      [
+        "changed",
+        true,
+        true,
+        false,
+        false
+      ],
+      [
+        "begin",
+        true,
+        true,
+        false,
+        false
+      ],
+      [
+        "over",
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        "begin",
+        true,
+        false,
+        true,
+        false
+      ],
+      [
+        "over",
+        false,
+        false,
+        false,
+        false
+      ]
+    ],
+    [
+      [
+        "changed",
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        "changed",
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        "begin",
+        true,
+        false,
+        true,
+        false
+      ],
+      [
+        "changed",
+        true,
+        true,
+        false,
+        false
+      ],
+      [
+        "stop",
+        true,
+        false,
+        false,
+        false
+      ],
+      [
+        "over",
+        false,
+        false,
+        false,
+        false
+      ]
+    ],
+    [
+      [
+        "begin",
+        true,
+        false,
+        true,
+        false
+      ],
+      [
+        "begin",
+        true,
+        false,
+        false,
+        false
+      ],
+      [
+        "over",
+        false,
+        false,
+        false,
+        false
+      ],
+      [
+        "changed",
+        false,
+        false,
+        false,
+        true
+      ],
+      [
+        "stop",
+        false,
+        false,
+        false,
+        false
+      ]
+    ]
+  ],
+  "uploads": [
+    {
+      "state": "failed",
+      "error": null,
+      "answer": "that didn't go up"
+    },
+    {
+      "state": "failed",
+      "error": "Too big for the room",
+      "answer": "too big"
+    },
+    {
+      "state": "failed",
+      "error": "Not enough room",
+      "answer": "with no room left in drive"
+    },
+    {
+      "state": "failed",
+      "error": "Too big",
+      "answer": "too big"
+    },
+    {
+      "state": "failed",
+      "error": "too big",
+      "answer": "that didn't go up"
+    },
+    {
+      "state": "waiting",
+      "error": null,
+      "answer": "drive can't be reached right now."
+    },
+    {
+      "state": "waiting",
+      "error": "Too big for the room",
+      "answer": "drive can't be reached right now."
+    },
+    {
+      "state": "waiting",
+      "error": "Not enough room",
+      "answer": "drive can't be reached right now."
+    },
+    {
+      "state": "waiting",
+      "error": "Too big",
+      "answer": "drive can't be reached right now."
+    },
+    {
+      "state": "waiting",
+      "error": "too big",
+      "answer": "drive can't be reached right now."
+    },
+    {
+      "state": "done",
+      "error": null,
+      "answer": "done"
+    },
+    {
+      "state": "done",
+      "error": "Too big for the room",
+      "answer": "done"
+    },
+    {
+      "state": "done",
+      "error": "Not enough room",
+      "answer": "done"
+    },
+    {
+      "state": "done",
+      "error": "Too big",
+      "answer": "done"
+    },
+    {
+      "state": "done",
+      "error": "too big",
+      "answer": "done"
+    }
+  ]
+}

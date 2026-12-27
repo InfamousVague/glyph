@@ -4,7 +4,7 @@
 /// agreed (HttpClient's `connectionTimeout`, or the client closed), the socket is out of anyone's reach and stays open
 /// for good, and one whose TLS is agreed a moment too late is handed to nobody and stays open too. A slow server, a
 /// network that changed, a laptop woken or a busy machine each leave one: Matt's Mac held 176 from the relays' status
-/// check alone (docs/performance-audit-2.md, 2026-12-11, which then held its own socket: official_relays_io.dart).
+/// check alone (docs/reports/performance-audit-2.md, 2026-12-11, which then held its own socket: official_relays_io.dart).
 /// This is for everything else the app asks over HTTPS (tunnel.dart).
 library;
 
@@ -18,7 +18,7 @@ import 'dart:io';
 /// had it done so, and dart:io then fails the handshake and closes the socket itself. The way to tell it is the handler
 /// it listens with, which is registered with the zone it is made in, as every stream's is: taken note of there. That
 /// handler is dart:io's own business, so a later Dart may listen some other way; nothing then goes wrong but that the
-/// socket stays open as before, and test/tunnel_test.dart says so.
+/// socket stays open as before, and test/net/tunnel_test.dart says so.
 ///
 /// (The other way would be to hold a RawSocket and speak TLS over it, RawSecureSocket, as the relays' status check does:
 /// HttpClient wants a Socket, though, and dart:io makes none of one, so every byte the app sends and gets over HTTPS

@@ -1,0 +1,57 @@
+Posix
+Posix
+WindowsAcl
+IosSandbox
+Posix
+WindowsAcl
+WindowsAcl
+Posix
+WindowsAcl
+Posix
+Posix
+WindowsAcl
+chmod 600 600 ./-x
+chmod 600 600 key
+chmod 600 600 ./-x
+chmod 600 600 key
+chmod 600 600 ./-x
+chmod 600 600 key
+chmod 600 600 ./-x
+chmod 600 600 key
+chmod 600 600 ./-x
+chmod 600 600 key
+chmod 700 700 ./-x
+chmod 700 700 key
+-
+-
+chmod 700 700 ./-x
+chmod 700 700 key
+-
+-
+chmod 700 700 ./-x
+chmod 700 700 key
+Local
+Scrub
+Scrub
+Local
+Scrub
+Scrub
+Local
+Marker
+Scrub
+Local
+Marker
+Scrub
+Verify,Scrub
+Scrub
+DeleteVault,Scrub
+Verify,Scrub
+Scrub
+DeleteVault,Scrub
+Verify,Marker
+Marker
+DeleteVault,Scrub
+Verify,InspectFolder
+Marker
+DeleteVault,Scrub
+whoami /user|/user,/fo,csv,/nh

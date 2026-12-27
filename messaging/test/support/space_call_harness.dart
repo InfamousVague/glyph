@@ -7,25 +7,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
+import 'space_store.dart';
 
-/// What a space's call page (lib/ui/space_designs) is drawn and tried with: a call made up of people, levels
-/// and a chat, with no relay and no WebRTC, and a way to draw a page and keep its picture (test/shots).
-///
-///   final h = await SpaceHarness.load(tester);
-///   final c = h.call(log: log);                  // five people, Maya talking, Sam muted, Riley a guest with video
-///   await h.shoot(tester, TelegramCall(call: c), 'space-telegram', phone: true, dark: false);
-
-class _NoRoute implements VoiceRoute {
-  _NoRoute(this.me);
+/// A room with no relay or incoming events.
+class OfflineVoiceRoute implements VoiceRoute {
+  OfflineVoiceRoute(this.me);
   @override
   final String me;
   @override
@@ -46,6 +41,12 @@ class _NoRoute implements VoiceRoute {
   Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
+/// What a space's call page (lib/ui/space_designs) is drawn and tried with: a call made up of people, levels
+/// and a chat, with no relay and no WebRTC, and a way to draw a page and keep its picture (build/shots).
+///
+///   final h = await SpaceHarness.load(tester);
+///   final c = h.call(log: log);                  // five people, Maya talking, Sam muted, Riley a guest with video
+///   await h.shoot(tester, TelegramCall(call: c), 'space-telegram', phone: true, dark: false);
 class SpaceHarness {
   SpaceHarness._(this.sheet);
   final TokenSheet sheet;
@@ -83,10 +84,11 @@ class SpaceHarness {
   final levels = ValueNotifier<Map<String, double>>(const {'a': 0.42, 'me': 0.18});
 
   /// A space's chat with a few messages, this device its owner, Maya a moderator.
-  /// [threaded]: Maya's first message has a thread of two replies (GMFB-36).
-  HangoutRoom room({bool threaded = false}) {
+  /// [threaded]: Maya's first message has a thread of two replies (GMFB-36). [of]: another space's. [muted]: for everyone.
+  /// [usernames]: of people who were here before.
+  HangoutRoom room({bool threaded = false, VoiceChannel? of, SpaceKind kind = SpaceKind.voice, Set<String> muted = const {}, Map<String, String> usernames = const {}}) {
     final keys = NetKeys.generate();
-    final channel = VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public));
+    final channel = of ?? VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys.public), kind: kind);
     final store = MemoryHangoutStore();
     final at = DateTime(2026, 11, 16, 19, 40).millisecondsSinceEpoch;
     store.keepMessages(channel.chatRoom, [
@@ -99,14 +101,15 @@ class SpaceHarness {
         HangoutMessage(id: 't2', from: 'a', name: 'Maya Chen', text: 'The new one with the robots', at: at + 40000, thread: '1'),
       ],
     ]);
-    store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
-    return HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
+    store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}, muted: muted));
+    store.keep(channel.chatRoom, ':n_v', usernames);
+    return HangoutRoom(channel: channel, route: OfflineVoiceRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
   }
 
   /// A made-up call. [people]: how many besides this device (0 is alone, up to 8). [video]: who has video on (ids:
   /// `me`, `a` Maya, `b` Sam, `c` Riley, `d` Jordan, `e` Priya, `f` Alex, `g` Noor, `h` Hana). Every button's press is written to
   /// [log] ("mute", "leave", "person a", ...), so a test can see the buttons do what they say.
-  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false}) {
+  SpaceCall call({bool chatBelow = false, int people = 4, Set<String> video = const {'c'}, bool muted = false, bool deafened = false, bool myVideo = false, bool withChat = true, List<String>? log, bool micLocked = false, bool canShare = false, bool sharing = false, List<SpaceExtra> extras = const []}) {
     final room = withChat ? this.room() : null;
     final roster = room?.roster;
     const names = {'a': 'Maya Chen', 'b': 'Sam Ortiz', 'c': 'Riley', 'd': 'Jordan Lee', 'e': 'Priya Natarajan', 'f': 'Alex Kim', 'g': 'Noor Haddad', 'h': 'Hana Sato'};
@@ -147,6 +150,7 @@ class SpaceHarness {
       onSettings: (context) => say('settings'),
       onInvite: (context) => say('invite'),
       onDevices: (context) => say('devices'),
+      extras: extras,
       chatBuilder: room == null ? null : ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom),
     );
   }
@@ -154,7 +158,7 @@ class SpaceHarness {
   /// A phone held upright, a phone's width, or a computer's window.
   static const phone = Size(412, 892), computer = Size(1280, 800);
 
-  /// Draws [page] at [size] in the app's theme, light or [dark], and keeps its picture as test/shots/[name]-light.png
+  /// Draws [page] at [size] in the app's theme, light or [dark], and keeps its picture as build/shots/[name]-light.png
   /// or -dark.png when run with --update-goldens (pictures are written, never compared: they hold the time). [dir]: the
   /// folder beside test/ the picture goes in, for pictures not kept in the repo (`../build/...`). [choices]: what the
   /// person chose besides the theme, by its key (a look, a call's layout).

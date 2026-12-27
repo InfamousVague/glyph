@@ -1,0 +1,624 @@
+{
+  "teams": {
+    "sample": {
+      "GET /graph/me/chats": {
+        "value": [
+          {
+            "id": "19:me-1_u-2@unq.gbl.spaces",
+            "chatType": "oneOnOne",
+            "topic": null,
+            "members": [
+              {
+                "@odata.type": "#microsoft.graph.aadUserConversationMember",
+                "userId": "me-1",
+                "displayName": "Matt",
+                "tenantId": "tenant-1"
+              },
+              {
+                "@odata.type": "#microsoft.graph.aadUserConversationMember",
+                "userId": "u-2",
+                "displayName": "Jo Park",
+                "tenantId": "tenant-1"
+              }
+            ],
+            "viewpoint": {
+              "lastMessageReadDateTime": "2026-11-17T08:00:00Z"
+            },
+            "lastMessagePreview": {
+              "createdDateTime": "2026-11-17T12:00:00Z",
+              "body": {
+                "contentType": "html",
+                "content": "<p>See you at <b>7</b> &amp; bring snacks</p>"
+              },
+              "from": {
+                "user": {
+                  "id": "u-2",
+                  "displayName": "Jo Park"
+                }
+              }
+            }
+          }
+        ],
+        "@odata.nextLink": "http://127.0.0.1:55639/graph/me/chats?$expand=members,lastMessagePreview&$orderby=lastMessagePreview/createdDateTime%20desc&page=2"
+      },
+      "GET /graph/me/chats2": {
+        "value": [
+          {
+            "id": "19:group@thread.v2",
+            "chatType": "group",
+            "topic": "Launch crew",
+            "members": [
+              {
+                "@odata.type": "#microsoft.graph.aadUserConversationMember",
+                "userId": "me-1",
+                "displayName": "Matt",
+                "tenantId": "tenant-1"
+              },
+              {
+                "@odata.type": "#microsoft.graph.aadUserConversationMember",
+                "userId": "u-2",
+                "displayName": "Jo Park",
+                "tenantId": "tenant-1"
+              },
+              {
+                "@odata.type": "#microsoft.graph.aadUserConversationMember",
+                "userId": "u-3",
+                "displayName": "Sam Lee",
+                "tenantId": "tenant-1"
+              }
+            ],
+            "viewpoint": {
+              "lastMessageReadDateTime": "2026-11-17T10:00:00Z"
+            },
+            "lastMessagePreview": {
+              "createdDateTime": "2026-11-17T09:00:00Z",
+              "body": {
+                "contentType": "text",
+                "content": "shipped"
+              },
+              "from": {
+                "user": {
+                  "id": "u-3",
+                  "displayName": "Sam Lee"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "GET /graph/users": {
+        "value": [
+          {
+            "id": "me-1",
+            "displayName": "Matt"
+          },
+          {
+            "id": "u-5",
+            "displayName": "O'Neil",
+            "mail": "oneil@example.com"
+          }
+        ]
+      },
+      "GET /graph/chats/19:me-1_u-2@unq.gbl.spaces/messages": {
+        "value": [
+          {
+            "id": "m3",
+            "messageType": "message",
+            "createdDateTime": "2026-11-17T12:00:00Z",
+            "from": {
+              "user": {
+                "id": "u-2",
+                "displayName": "Jo Park"
+              }
+            },
+            "body": {
+              "contentType": "html",
+              "content": "<p>See you at <b>7</b> &amp; bring snacks</p><ul><li>chips</li><li>dip</li></ul><img src=\"http://127.0.0.1:55639/graph/chats/x/messages/m3/hostedContents/h1/$value\">"
+            },
+            "reactions": [
+              {
+                "reactionType": "like",
+                "user": {
+                  "user": {
+                    "id": "me-1"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "m2",
+            "messageType": "systemEventMessage",
+            "createdDateTime": "2026-11-17T11:00:00Z",
+            "eventDetail": {
+              "@odata.type": "#microsoft.graph.membersAddedEventMessageDetail",
+              "members": [
+                {
+                  "id": "u-2",
+                  "displayName": "Jo Park"
+                }
+              ]
+            }
+          },
+          {
+            "id": "m1",
+            "messageType": "message",
+            "createdDateTime": "2026-11-17T10:00:00Z",
+            "from": {
+              "user": {
+                "id": "me-1",
+                "displayName": "Matt"
+              }
+            },
+            "body": {
+              "contentType": "html",
+              "content": "are you coming<br>tonight?"
+            }
+          },
+          {
+            "id": "m0",
+            "messageType": "message",
+            "createdDateTime": "2026-11-17T09:00:00Z",
+            "deletedDateTime": "2026-11-17T09:01:00Z",
+            "body": {
+              "contentType": "html",
+              "content": ""
+            }
+          }
+        ]
+      }
+    },
+    "lines": [
+      {
+        "id": "m1",
+        "text": "are you coming\ntonight?",
+        "date": 1794909600000000,
+        "mine": true,
+        "sender": "",
+        "senderId": "me-1",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      },
+      {
+        "id": "m2",
+        "text": "Jo Park joined",
+        "date": 1794913200000000,
+        "mine": false,
+        "sender": "",
+        "senderId": "",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": true,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      },
+      {
+        "id": "m3",
+        "text": "See you at 7 & bring snacks\n• chips\n• dip",
+        "date": 1794916800000000,
+        "mine": false,
+        "sender": "Jo Park",
+        "senderId": "u-2",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [
+          {
+            "kind": "photo",
+            "file": 165847891,
+            "path": null,
+            "name": "Picture"
+          }
+        ],
+        "reactions": [
+          {
+            "emoji": "👍",
+            "mine": true,
+            "count": 1
+          }
+        ]
+      }
+    ],
+    "chats": [
+      {
+        "id": "19:me-1_u-2@unq.gbl.spaces",
+        "title": "Jo Park",
+        "avatar": null,
+        "date": 1794916800000000,
+        "snippet": "See you at 7 & bring snacks",
+        "unread": 1,
+        "group": false,
+        "mine": false,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      },
+      {
+        "id": "19:group@thread.v2",
+        "title": "Launch crew",
+        "avatar": null,
+        "date": 1794906000000000,
+        "snippet": "Sam: shipped",
+        "unread": 0,
+        "group": true,
+        "mine": false,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      }
+    ],
+    "colleague": {
+      "id": "users/u-5",
+      "name": "O'Neil",
+      "avatar": null,
+      "handle": "oneil@example.com",
+      "lookup": false
+    },
+    "saved": {
+      "refresh": "r2",
+      "me": "me-1",
+      "tenant": "tenant-1",
+      "account": "matt@contoso.example",
+      "directory": true
+    },
+    "base": "http://127.0.0.1:55639"
+  },
+  "google_chat": {
+    "sample": {
+      "POST /token": {
+        "access_token": "at2",
+        "expires_in": 3599
+      },
+      "GET /v1/spaces100": {
+        "spaces": [
+          {
+            "name": "spaces/G",
+            "spaceType": "GROUP_CHAT",
+            "displayName": "",
+            "lastActiveTime": "2026-11-17T09:00:00Z"
+          },
+          {
+            "name": "spaces/S",
+            "spaceType": "SPACE",
+            "displayName": "Launch team",
+            "lastActiveTime": "2026-11-17T08:00:00Z"
+          },
+          {
+            "name": "spaces/D",
+            "spaceType": "DIRECT_MESSAGE",
+            "lastActiveTime": "2026-11-17T10:00:00Z"
+          }
+        ]
+      },
+      "GET /v1/spaces/G/members20": {
+        "memberships": [
+          {
+            "member": {
+              "name": "users/1",
+              "type": "HUMAN"
+            }
+          },
+          {
+            "member": {
+              "name": "users/2",
+              "type": "HUMAN"
+            }
+          },
+          {
+            "member": {
+              "name": "users/3",
+              "type": "HUMAN",
+              "displayName": "Sam Lee"
+            }
+          }
+        ]
+      },
+      "GET /people/people:batchGet": {
+        "responses": [
+          {
+            "requestedResourceName": "people/2",
+            "person": {
+              "names": [
+                {
+                  "displayName": "Jo Park"
+                }
+              ],
+              "photos": [
+                {
+                  "url": "https://photos.example/jo.png"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "GET /v1/users/me/spaces/G/spaceReadState": {
+        "lastReadTime": "2026-11-17T11:00:00Z"
+      },
+      "GET /v1/spaces/G/messages1": {
+        "messages": [
+          {
+            "name": "spaces/G/messages/g3",
+            "text": "second thing",
+            "createTime": "2026-11-17T09:00:00Z",
+            "sender": {
+              "name": "users/3",
+              "type": "HUMAN"
+            },
+            "thread": {
+              "name": "spaces/G/threads/t2"
+            }
+          }
+        ]
+      },
+      "GET /v1/users/me/spaces/S/spaceReadState": {
+        "lastReadTime": "2026-11-17T11:00:00Z"
+      },
+      "GET /v1/spaces/S/messages1": {
+        "messages": [
+          {
+            "name": "spaces/S/messages/s1",
+            "text": "shipped",
+            "createTime": "2026-11-17T08:00:00Z",
+            "sender": {
+              "name": "users/1",
+              "type": "HUMAN"
+            },
+            "thread": {
+              "name": "spaces/S/threads/ts"
+            }
+          }
+        ]
+      },
+      "GET /v1/spaces/D/members20": {
+        "memberships": [
+          {
+            "member": {
+              "name": "users/1",
+              "type": "HUMAN"
+            }
+          },
+          {
+            "member": {
+              "name": "users/2",
+              "type": "HUMAN"
+            }
+          }
+        ]
+      },
+      "GET /v1/users/me/spaces/D/spaceReadState": {
+        "name": "users/me/spaces/D/spaceReadState",
+        "lastReadTime": "2026-11-17T09:30:00Z"
+      },
+      "GET /v1/spaces/D/messages1": {
+        "messages": [
+          {
+            "name": "spaces/D/messages/d1",
+            "text": "lunch?",
+            "createTime": "2026-11-17T10:00:00Z",
+            "sender": {
+              "name": "users/2",
+              "type": "HUMAN"
+            },
+            "thread": {
+              "name": "spaces/D/threads/t0"
+            }
+          }
+        ]
+      },
+      "GET /people/people:searchDirectoryPeople30": {
+        "people": [
+          {
+            "resourceName": "people/1"
+          },
+          {
+            "resourceName": "people/42",
+            "names": [
+              {
+                "displayName": "Nia Rose"
+              }
+            ],
+            "emailAddresses": [
+              {
+                "value": "nia@example.org"
+              }
+            ]
+          }
+        ]
+      },
+      "GET /v1/spaces/G/messages50": {
+        "messages": [
+          {
+            "name": "spaces/G/messages/g3",
+            "text": "second thing",
+            "createTime": "2026-11-17T09:00:00Z",
+            "sender": {
+              "name": "users/3",
+              "type": "HUMAN"
+            },
+            "thread": {
+              "name": "spaces/G/threads/t2"
+            }
+          },
+          {
+            "name": "spaces/G/messages/g2",
+            "text": "yes, at 3",
+            "createTime": "2026-11-17T08:30:00Z",
+            "sender": {
+              "name": "users/2",
+              "type": "HUMAN"
+            },
+            "thread": {
+              "name": "spaces/G/threads/t1"
+            },
+            "threadReply": true
+          },
+          {
+            "name": "spaces/G/messages/g1",
+            "text": "meeting today?",
+            "createTime": "2026-11-17T08:00:00Z",
+            "sender": {
+              "name": "users/1",
+              "type": "HUMAN"
+            },
+            "thread": {
+              "name": "spaces/G/threads/t1"
+            }
+          }
+        ]
+      }
+    },
+    "lines": [
+      {
+        "id": "spaces/G/messages/g1",
+        "text": "meeting today?",
+        "date": 1794902400000000,
+        "mine": true,
+        "sender": "",
+        "senderId": "users/1",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      },
+      {
+        "id": "spaces/G/messages/g2",
+        "text": "yes, at 3",
+        "date": 1794904200000000,
+        "mine": false,
+        "sender": "Jo Park",
+        "senderId": "users/2",
+        "state": "sent",
+        "replyTo": "spaces/G/messages/g1",
+        "replyText": "meeting today?",
+        "replySender": "You",
+        "thread": "spaces/G/messages/g1",
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      },
+      {
+        "id": "spaces/G/messages/g3",
+        "text": "second thing",
+        "date": 1794906000000000,
+        "mine": false,
+        "sender": "Sam Lee",
+        "senderId": "users/3",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      }
+    ],
+    "chats": [
+      {
+        "id": "spaces/D",
+        "title": "Jo Park",
+        "avatar": "https://photos.example/jo.png",
+        "date": 1794909600000000,
+        "snippet": "lunch?",
+        "unread": 1,
+        "group": false,
+        "mine": false,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      },
+      {
+        "id": "spaces/G",
+        "title": "Jo Park, Sam Lee",
+        "avatar": null,
+        "date": 1794906000000000,
+        "snippet": "Sam Lee: second thing",
+        "unread": 0,
+        "group": true,
+        "mine": false,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      },
+      {
+        "id": "spaces/S",
+        "title": "Launch team",
+        "avatar": null,
+        "date": 1794902400000000,
+        "snippet": "shipped",
+        "unread": 0,
+        "group": true,
+        "mine": true,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      }
+    ],
+    "colleague": {
+      "id": "users/42",
+      "name": "Nia Rose",
+      "avatar": null,
+      "handle": "nia@example.org",
+      "lookup": false
+    },
+    "saved": {
+      "refresh": "rt",
+      "me": "1",
+      "email": "matt@work.example",
+      "scopes": [
+        "https://www.googleapis.com/auth/chat.spaces.readonly",
+        "https://www.googleapis.com/auth/chat.messages",
+        "https://www.googleapis.com/auth/chat.spaces.create",
+        "https://www.googleapis.com/auth/chat.messages.reactions",
+        "https://www.googleapis.com/auth/chat.memberships.readonly",
+        "https://www.googleapis.com/auth/chat.users.readstate",
+        "https://www.googleapis.com/auth/directory.readonly"
+      ]
+    },
+    "base": "http://127.0.0.1:55838"
+  }
+}

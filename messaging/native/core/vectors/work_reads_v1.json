@@ -1,0 +1,37 @@
+{
+  "vault": [
+    ["", ""],
+    ["[]", ""],
+    ["[null,3,{\"service\":\"missing\"},{\"service\":\"figma\",\"id\":\"1\",\"name\":\"Test\",\"token\":\"\"}]", ""],
+    ["[{\"token\":\"example\",\"name\":\"Maps\",\"id\":\"1\",\"service\":\"notion\",\"other\":\"ignored\",\"who\":0,\"whoId\":\"\"}]", "[{\"service\":\"notion\",\"id\":\"1\",\"name\":\"Maps\",\"token\":\"example\"}]"],
+    ["[{\"id\":\"A\",\"name\":\"Web\",\"token\":\"example\",\"service\":\"sentry\",\"places\":{\"map\":\"eu\",\"none\":null,\"web\":\"us\"},\"whoId\":\"B\",\"who\":\"Kim\"}]", "[{\"service\":\"sentry\",\"id\":\"A\",\"name\":\"Web\",\"token\":\"example\",\"who\":\"Kim\",\"whoId\":\"B\",\"places\":{\"map\":\"eu\",\"web\":\"us\"}}]"],
+    ["[", null],
+    ["{}", null]
+  ],
+  "http": [
+    ["GET",200,"{\"ok\":true}",null,{"ok":true},1],
+    ["POST",204," ",null,null,1],
+    ["GET",200,"bad",null,"odd",1],
+    ["GET",302,"",null,"odd",1],
+    ["GET",400,"",null,"hidden",1],
+    ["GET",401,"",null,"signedOut",1],
+    ["GET",403,"",null,"hidden",1],
+    ["POST",403,"",null,"readOnly",1],
+    ["PATCH",404,"",null,"hidden",1],
+    ["GET",410,"",null,"hidden",1],
+    ["GET",422,"",null,"hidden",1],
+    ["GET",429,"",0,"busy",2],
+    ["GET",503,"",5000,"busy",1],
+    ["POST",529,"",0,"busy",2],
+    ["GET",502,"",null,"offline",1]
+  ],
+  "graph": [
+    ["query",{"data":{"ok":true}},{"ok":true}],
+    ["query",{"data":[]}, "odd"],
+    ["query",{"errors":[{"extensions":{"code":"FORBIDDEN"}}]}, "hidden"],
+    ["  mutation",{"errors":[{"extensions":{"errorCode":"UNAUTHORIZED"}}]}, "readOnly"],
+    ["query",{"errors":[{"extensions":{"type":"AUTHENTICATION_ERROR"}}]}, "signedOut"],
+    ["query",{"errors":[{"message":"unauthenticated"},{"message":"rate limit"}]}, "busy"],
+    ["query",{"errors":[{"message":"unknown"}],"data":{}}, "hidden"]
+  ]
+}

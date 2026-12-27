@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -8,40 +9,37 @@ import '../account/account.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../friends/add_link.dart';
 import '../friends/pending_add_link.dart';
 import '../kit/settings_kit.dart';
-import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../sms.dart' show Sms;
 import '../store_build.dart';
-import '../ui/account_screens.dart';
-import '../ui/common.dart' show openDocs, toast;
-import '../ui/computers.dart' show PairButton;
-import '../ui/orbit_scene.dart';
-import '../ui/referral_page.dart' show referralErrorWords;
-import '../ui/signal_entry.dart';
-import '../ui/stardust_pass.dart';
-import '../ui/secure_reminder.dart' show startSecureReminder;
+import '../ui/account/account_screens.dart';
+import '../ui/account/entry_flow.dart';
+import '../ui/common/common.dart' show openDocs, toast;
+import '../ui/account/computers.dart' show PairButton;
+import '../ui/account/desk_setup.dart' show DeskSetup;
+import '../ui/orbit/orbit_scene.dart';
+import '../ui/people/referral_page.dart' show referralErrorWords;
+import '../ui/inbox/signal_entry.dart';
+import '../ui/people/your_callsign.dart';
+import '../ui/wallet/stardust_pass.dart';
+import '../ui/account/secure_reminder.dart' show startSecureReminder;
 import '../kit/semantic_colors.dart';
 import 'standalone.dart' show StandaloneCalls;
 import '../l10n/words.dart';
 
-/// The first thing a device of its own shows (lib/standalone; Matt, 2026-11-15: "roll a version of the app that works
-/// without sms"). Since 2026-11-20 it asks for two things only (Matt: "rework the onboarding flow to be very simple and
-/// just ask for a username and password"): the username, which is how anyone reaches someone here, claimed on the
+/// The first thing a device of its own shows (lib/standalone). Since 2026-11-20 it asks for two things only: the
+/// username, which is how anyone reaches someone here, claimed on the
 /// relay server's directory (it keeps only the username's hash and this device's public key), and a password, which
 /// makes the Uplink account at the same moment (lib/account), so the username can be signed in to on another device.
-/// The recovery words came after, to write down and check, until 2026-12-12 (Matt: "hid the seed phrase step too it's
-/// confusing users we can just ask them to back it up every 15 days or set a password"): the account is made and the
-/// app opens, and the conversations list reminds to back the words up or set a password (lib/ui/secure_reminder.dart).
+/// The recovery words came after, to write down and check, until 2026-12-12: the account is made and the
+/// app opens, and the conversations list reminds to back the words up or set a password (lib/ui/account/secure_reminder.dart).
 ///
-/// Since 2026-11-30 a device asks for the username alone (Matt: "the signup flow should literally just be asking them
-/// for their username they want to use after setting up their account (display name should be set to whatever they
-/// set their username to, to simplify) then the seed phrase should have a button to skip and do this later, that's it
-/// there should only be two setups to entry"); the seed phrase step itself gone since 2026-12-12, above): the name shown is the username until it is changed in Settings › Me,
+/// Since 2026-11-30 a device asks for the username alone; the seed phrase step itself gone since 2026-12-12, above):
+/// the name shown is the username until it is changed in Settings › Me,
 /// and the account is made with no password typed (Account.createWithoutPassword), one being set later in Settings ›
 /// Me. A page in a browser still asks for a password: it keeps no recovery words, so the password is what brings the
 /// account back to it ([askPassword]).
@@ -75,24 +73,31 @@ String? welcomeNote(String note) {
 
 /// Whether the first page asks for a password as well as the username: only in a browser, which keeps no recovery
 /// words (Account.keepsWords) and so needs one to open the account again.
-bool get askPassword => !Account.keepsWords;
+bool get askPassword => core.entryAskPassword(Sms.browser);
 
-/// Sends the friend's invite code typed at sign-up (Matt, 2026-12-09: "on the signup flow there is nowhere to enter a
-/// referral code"; relay/lib/referrals.dart takes one from an account with a username, in its first week), once the
+/// Sends the friend's invite code typed at sign-up (services/relay/lib/referrals.dart takes one from an account with a
+/// username, in its first week), once the
 /// username is had. Answers what to say: null where nothing was typed, else whether it was taken or why not. Never
 /// stops the sign-up: a code refused or not sent can still be entered on the Invite friends page that first week.
-Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<String, dynamic>> Function(String code) claim) async {
-  final code = typed.trim();
-  if (code.isEmpty) return null;
+Future<({bool ok, String words})?> sendSignupReferral(String typed, Future<Map<String, dynamic>> Function(String code) claim) =>
+    _sendReferral(core.signupCode(typed, false), claim);
+
+Future<({bool ok, String words})?> _sendReferral(core.SignupCode? plan, Future<Map<String, dynamic>> Function(String code) claim) async {
+  if (plan == null) return null;
   final later = 'You can enter it on the Invite friends page in your first week.'.t;
+  Map<String, dynamic>? answer;
   try {
-    final s = await claim(code).timeout(const Duration(seconds: 10));
-    if (s['off'] == true) return (ok: false, words: 'Inviting friends for Stardust isn’t available on this relay.'.t);
-    if (s['claimed'] == true) return (ok: true, words: 'Your friend\'s code is in.'.t);
-    return (ok: false, words: '${referralErrorWords(s['err'] as String?)} $later');
+    answer = await claim(plan.code).timeout(Duration(milliseconds: plan.timeoutMs));
   } catch (_) {
-    return (ok: false, words: '${'Your friend\'s code couldn\'t be sent just now.'.t} $later');
+    // A failed claim still allows the person to make an account.
   }
+  final result = core.signupResult(off: answer?['off'] == true, claimed: answer?['claimed'] == true, failed: answer == null);
+  return switch (result) {
+    core.SignupResult.disabled => (ok: false, words: 'Inviting friends for Stardust isn’t available on this relay.'.t),
+    core.SignupResult.accepted => (ok: true, words: 'Your friend\'s code is in.'.t),
+    core.SignupResult.refused => (ok: false, words: '${referralErrorWords(answer?['err'] is String ? answer!['err'] as String : null)} $later'),
+    core.SignupResult.unavailable => (ok: false, words: '${'Your friend\'s code couldn\'t be sent just now.'.t} $later'),
+  };
 }
 
 class _StandaloneWelcomeState extends State<StandaloneWelcome> {
@@ -123,6 +128,13 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     unawaited(PendingAddLink.prepare(fresh: Circles.instance.all.isEmpty));
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A computer that starts here is set up next, whether an account is made or signed in to.
+    DeskSetup.expect(AppState.of(context));
+  }
+
   void _inviteArrived() {
     final link = PendingAddLink.link.value;
     final code = PendingAddLink.localCode(link);
@@ -145,19 +157,26 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     super.dispose();
   }
 
-  /// Claims the username, then makes the account; its recovery words are not shown (lib/ui/secure_reminder.dart
+  /// Claims the username, then makes the account; its recovery words are not shown (lib/ui/account/secure_reminder.dart
   /// reminds of them later). A username that cannot be had stops here; an account that cannot be made does not, and
   /// the welcome is done all the same.
   Future<void> _go() async {
     if (_busy != null) return;
     Analytics.instance.capture(UsageEvent.signupSubmitted, {'attempt': ++_attempts});
-    final want = tidyHandle(_username.text);
     final password = _password.text;
-    if (!Me.goodUsername(want)) {
+    final attempt = core.entrySignup((
+      typed: _username.text,
+      passwordUnits: password.length,
+      referral: _referral.text,
+      browser: Sms.browser,
+      store: StoreBuild.on,
+    ));
+    final want = attempt.username;
+    if (want == null) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username', 'reason': 'not_a_username'});
       return setState(() => _problem = 'A username is 3 to 20 letters, numbers, dots or underscores.');
     }
-    if (askPassword && password.length < minPassword) {
+    if (attempt.shortPassword) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'password', 'reason': 'too_short'});
       return setState(() => _problem = 'A password is at least $minPassword characters.');
     }
@@ -167,42 +186,85 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       _problem = null;
     });
     final app = AppState.of(context);
+    // Claiming the username can replace this widget before creation finishes.
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final flow = EntryFlow(app);
     try {
+      await flow.begin(core.EntryPage.welcome, referral: attempt.code != null, password: attempt.password);
+      if ((await flow.advance(core.EntryEvent.submit))?.action != core.EntryAction.claim) {
+        if (mounted) setState(() => _busy = null);
+        flow.close();
+        return;
+      }
       await Me.instance.claimUsername(want);
-      // The name shown is the username, until it is changed in Settings › Me.
-      if (Me.instance.displayName.isEmpty) Me.instance.setProfile(displayName: want);
+      if (core.entryClaimedName(want, Me.instance.displayName) case final name?) {
+        Me.instance.setProfile(displayName: name);
+      }
     } catch (e) {
+      flow.close();
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username_claim', 'reason': e is MeError ? 'refused' : 'failed'});
       if (mounted) setState(() => _problem = e is MeError ? e.message : '$e');
       if (mounted) setState(() => _busy = null);
       return;
     }
-    // The friend's code, now there is a username for it to belong to.
-    final code = _referral.text.trim();
-    if (!StoreBuild.on && code.isNotEmpty) {
+    // The app may open under this from here on. Its set-up waits for the account and the callsign.
+    DeskSetup.hold();
+    try {
+      await _account(app, navigator, attempt, password, flow);
+    } finally {
+      flow.close();
+      DeskSetup.release();
+    }
+  }
+
+  /// Once the username is this device's, finish the signup even if the claim already replaced the page.
+  Future<void> _account(AppState app, NavigatorState navigator, core.WelcomeAttempt attempt, String password, EntryFlow flow) async {
+    var next = await flow.advance(core.EntryEvent.claimed);
+    if (next?.action == core.EntryAction.refer) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
-      final said = await sendSignupReferral(code, Me.instance.claimReferral);
-      if (said?.ok == true) PendingAddLink.acceptedCode = code.toUpperCase();
+      final said = await _sendReferral(attempt.code, Me.instance.claimReferral);
+      final reply = core.entryReferral(said?.ok, attempt.code?.accepted);
+      if (reply.accepted case final code?) PendingAddLink.acceptedCode = code;
       Analytics.instance.capture(UsageEvent.onboardingStep, {'step': 'referral', 'choice': said == null ? 'none' : (said.ok ? 'added' : 'refused')});
       if (said != null && mounted) toast(context, said.words);
+      next = await flow.advance(reply.event);
+    }
+    // A different entry session may have superseded this one while the relay was answering.
+    if (next?.action != core.EntryAction.make) {
+      if (mounted) setState(() => _busy = null);
+      return;
     }
     var made = true;
     try {
       if (mounted) setState(() => _busy = 'Creating your account…');
       final draft = Account.instance.draft();
-      askPassword ? await Account.instance.create(draft, password) : await Account.instance.createWithoutPassword(draft);
+      attempt.password ? await Account.instance.create(draft, password) : await Account.instance.createWithoutPassword(draft);
       // No recovery words step: made with no password, the list reminds in 15 days to back them up or set one.
-      if (!askPassword) startSecureReminder(app);
+      next = await flow.advance(core.EntryEvent.created);
+      if (next?.action == core.EntryAction.remind) startSecureReminder(app);
     } catch (e) {
       // The username is this device's already. The account is made from Settings › Me; or, where it was made and this
       // device couldn't be added to it (Account.create says so), signed in to there.
       made = false;
+      await flow.advance(core.EntryEvent.failed).catchError((_) => null);
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'account', 'reason': e is AccountError ? 'refused' : 'failed'});
       if (mounted) toast(context, e is AccountError ? e.message : 'Your account couldn\'t be made just now. Make it from Settings › Me.');
     }
     _completed = true;
     Analytics.instance.capture(UsageEvent.signupDone, {'account': made, 'attempts': _attempts});
-    widget.onDone();
+    // The claim may already have moved the app past the welcome page.
+    if (mounted) widget.onDone();
+    // A failed creation leaves no account whose session we can query.
+    if (!made) return;
+    if (core.entryCallsign((
+      made: made,
+      ended: Account.instance.ended,
+      signedIn: Account.instance.signedIn,
+      username: Me.instance.username,
+      claimed: attempt.username!,
+    ))) {
+      await showYourCallsign(navigator, welcome: true);
+    }
   }
 
   @override
@@ -220,6 +282,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final t = context.tokens;
     final me = Me.instance;
     final busy = _busy;
+    final password = askPassword;
     final note = welcomeNote(AppState.maybeOf(context)?.choice(StandaloneCalls.noteKey, '') ?? '');
     return SignalEntry(
       compact: _pass != null,
@@ -254,7 +317,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       ],
       children: [
         SizedBox(height: t.space(2)),
-        Text(askPassword ? 'Set a password to sign in again.'.t : 'Friends can reach you by this name.'.t,
+        Text(password ? 'Set a password to sign in again.'.t : 'Friends can reach you by this name.'.t,
             style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'), height: 1.45)),
         if (note != null) ...[
           SizedBox(height: t.space(4)),
@@ -267,11 +330,11 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           label: 'Username'.t,
           icon: Lucide.atSign,
           autofill: 'username',
-          next: askPassword,
+          next: password,
           disabled: busy != null,
-          onSubmitted: askPassword ? null : (_) => _go(),
+          onSubmitted: password ? null : (_) => _go(),
         ),
-        if (askPassword) ...[
+        if (password) ...[
           SizedBox(height: t.space(3)),
           EntryField(
             key: const ValueKey('welcome-password'),
@@ -293,6 +356,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           StardustPass(
             key: const ValueKey('welcome-pass'),
             compact: true,
+            arrives: true,
             headline: 'Invited by @{name}'.tf({'name': addLinkUsername(_pass)!}),
             detail: addLinkRelay(_pass) == null
                 ? 'New accounts get 1,000 locked Stardust. Your friend earns Stardust too.'.t
@@ -357,14 +421,14 @@ class _DocLink extends StatelessWidget {
       link: true,
       label: label.t,
       excludeSemantics: true,
-      child: GestureDetector(
+      child: HoverTarget(child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: t.space(1)),
           child: Text(label.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-accent'), height: 1.3)),
         ),
-      ),
+      )),
     );
   }
 }

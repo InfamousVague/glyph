@@ -1,0 +1,663 @@
+{
+  "reads": [
+    {
+      "read": false,
+      "other": null,
+      "grow": false,
+      "fail": false,
+      "close": false,
+      "front": true,
+      "asked": [
+        3
+      ],
+      "marks": [],
+      "shown": [
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": true,
+      "other": null,
+      "grow": false,
+      "fail": false,
+      "close": false,
+      "front": true,
+      "asked": [
+        3
+      ],
+      "marks": [
+        1
+      ],
+      "shown": [
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": true,
+      "other": null,
+      "grow": false,
+      "fail": false,
+      "close": false,
+      "front": false,
+      "asked": [
+        3
+      ],
+      "marks": [],
+      "shown": [
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": false,
+      "other": true,
+      "grow": false,
+      "fail": false,
+      "close": false,
+      "front": true,
+      "asked": [
+        3,
+        3
+      ],
+      "marks": [
+        2
+      ],
+      "shown": [
+        1,
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": true,
+      "other": true,
+      "grow": false,
+      "fail": false,
+      "close": false,
+      "front": true,
+      "asked": [
+        3,
+        3
+      ],
+      "marks": [
+        1,
+        2
+      ],
+      "shown": [
+        1,
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": true,
+      "other": false,
+      "grow": true,
+      "fail": false,
+      "close": false,
+      "front": true,
+      "asked": [
+        3,
+        6
+      ],
+      "marks": [
+        2
+      ],
+      "shown": [
+        0
+      ],
+      "error": false
+    },
+    {
+      "read": false,
+      "other": true,
+      "grow": false,
+      "fail": true,
+      "close": false,
+      "front": true,
+      "asked": [
+        3,
+        3
+      ],
+      "marks": [
+        2
+      ],
+      "shown": [
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": true,
+      "other": false,
+      "grow": false,
+      "fail": true,
+      "close": false,
+      "front": true,
+      "asked": [
+        3,
+        3
+      ],
+      "marks": [
+        2
+      ],
+      "shown": [
+        1
+      ],
+      "error": false
+    },
+    {
+      "read": true,
+      "other": null,
+      "grow": false,
+      "fail": true,
+      "close": false,
+      "front": true,
+      "asked": [
+        3
+      ],
+      "marks": [],
+      "shown": [],
+      "error": true
+    },
+    {
+      "read": true,
+      "other": true,
+      "grow": false,
+      "fail": false,
+      "close": true,
+      "front": true,
+      "asked": [
+        3
+      ],
+      "marks": [],
+      "shown": [],
+      "error": false
+    }
+  ],
+  "times": [
+    {
+      "week": 1,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 1,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 1,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 2,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 2,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 2,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 3,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 3,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 3,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 4,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 4,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 4,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ]
+      ]
+    },
+    {
+      "week": 5,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          4860
+        ]
+      ]
+    },
+    {
+      "week": 5,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          4860
+        ]
+      ]
+    },
+    {
+      "week": 5,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          4860
+        ]
+      ]
+    },
+    {
+      "week": 6,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          3420
+        ]
+      ]
+    },
+    {
+      "week": 6,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          3420
+        ]
+      ]
+    },
+    {
+      "week": 6,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          3420
+        ]
+      ]
+    },
+    {
+      "week": 7,
+      "hour": 16,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1037
+        ],
+        [
+          "This evening",
+          1080
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          12060
+        ]
+      ]
+    },
+    {
+      "week": 7,
+      "hour": 17,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1097
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          12060
+        ]
+      ]
+    },
+    {
+      "week": 7,
+      "hour": 23,
+      "minute": 17,
+      "answers": [
+        [
+          "In 1 hour",
+          1457
+        ],
+        [
+          "Tomorrow morning",
+          1980
+        ],
+        [
+          "Monday morning",
+          12060
+        ]
+      ]
+    }
+  ],
+  "sync": [
+    {
+      "enabled": true,
+      "same": true,
+      "editing": false,
+      "text": "old",
+      "reset": false,
+      "last": "old",
+      "delays": [],
+      "sent": []
+    },
+    {
+      "enabled": true,
+      "same": true,
+      "editing": false,
+      "text": "new",
+      "reset": false,
+      "last": "new",
+      "delays": [
+        450
+      ],
+      "sent": [
+        "new"
+      ]
+    },
+    {
+      "enabled": true,
+      "same": true,
+      "editing": false,
+      "text": "",
+      "reset": false,
+      "last": "",
+      "delays": [
+        0
+      ],
+      "sent": [
+        ""
+      ]
+    },
+    {
+      "enabled": true,
+      "same": true,
+      "editing": true,
+      "text": "edited",
+      "reset": false,
+      "last": "old",
+      "delays": [],
+      "sent": []
+    },
+    {
+      "enabled": true,
+      "same": false,
+      "editing": false,
+      "text": "keep",
+      "reset": false,
+      "last": "keep",
+      "delays": [],
+      "sent": []
+    },
+    {
+      "enabled": false,
+      "same": true,
+      "editing": false,
+      "text": "local",
+      "reset": false,
+      "last": "local",
+      "delays": [],
+      "sent": []
+    },
+    {
+      "enabled": false,
+      "same": true,
+      "editing": false,
+      "text": "local",
+      "reset": true,
+      "last": "local",
+      "delays": [],
+      "sent": []
+    },
+    {
+      "enabled": true,
+      "same": false,
+      "editing": false,
+      "text": "moved",
+      "reset": true,
+      "last": "moved",
+      "delays": [],
+      "sent": []
+    },
+    {
+      "enabled": true,
+      "same": true,
+      "editing": false,
+      "text": "saved",
+      "reset": true,
+      "last": "old",
+      "delays": [],
+      "sent": [
+        "old"
+      ]
+    }
+  ]
+}

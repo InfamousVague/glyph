@@ -1,0 +1,18 @@
+{
+  "source": "Hand cases from desktop/updates.dart at c40abf412. Milliseconds.",
+  "environment": [
+    ["off","https://test.invalid",true,"test.invalid",false,false,"arm64","now",null,null,null],
+    [""," off ",false,"",false,false,"arm64","now",null,null,null],
+    ["","  https://test.invalid/x ",true,"test.invalid",false,false,"mac-arm64","now","https://test.invalid/x","arm64",true],
+    ["","file:/tmp",true,"",false,false,"mac-x64","","mac","x64",false],
+    ["","//example.test",false,"example.test",false,true,"mac-arm64","NOW","linux",null,false],
+    ["","",false,"",true,false,"x64","now","windows",null,true]
+  ],
+  "timing": [3600000,15000,20000],
+  "restart": [["ready",true],["manual",false],["checking",false],["idle",false],["failed",false],["restarting",false]],
+  "platform": [["mac",null,null],["windows","windows",null],["deb","linux-deb",null],["folder","linux-tar","tar"],["readOnly","linux-tar","tar"]],
+  "deb": [[false,true,null,"missing"],[true,false,null,"missing"],[true,true,null,"hash"],[true,true,false,"discard"],[true,true,true,"install"]],
+  "installer": ["/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CLOSEAPPLICATIONS","/RELAUNCH"],
+  "linux": [["deb",true,"ready"],["deb",false,"manual"],["folder",false,"unpack"],["readOnly",true,"readOnly"]],
+  "fallback": [[true,false,"complete",false],[false,true,"sequential",true],[false,false,"ranges",true]]
+}

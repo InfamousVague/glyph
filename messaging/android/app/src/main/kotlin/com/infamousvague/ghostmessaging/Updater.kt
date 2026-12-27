@@ -19,7 +19,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * The app's own updates, from the box: `apk.json` and the APK it names under [BASE], published by tool/release.mjs
+ * The app's own updates, from the box: `apk.json` and the APK it names under [BASE], published by tool/release/release.mjs
  * (Matt, 2026-11-13: "add auto update and serve it over ghost-sms.com"). Ghost Keyboard's Updater.kt, less its Offline
  * guard: this is the one place Uplink opens a connection to, and nothing of the person's goes with it.
  *
@@ -52,12 +52,16 @@ object Updater {
      * meets it (lib/net/required_version.dart); none kept otherwise. Kept so the app covers itself from its first frame.
      */
     private const val REQUIRED = "required"
-    private const val BACKGROUND_EVERY_MS = 12 * 60 * 60 * 1000L
-    private const val PAGE_EVERY_MS = 5 * 60 * 1000L
-    private const val FOCUS_FLOOR_MS = 60 * 1000L
-
     /** What apk.json says of the newest release: its version and code, the APK's hash and size, and where it is. */
-    data class Release(val version: String, val code: Long, val sha256: String, val bytes: Long, val url: String, val minVersion: String? = null)
+    data class Release(
+        val version: String,
+        val code: Long,
+        val sha256: String,
+        val bytes: Long,
+        val url: String,
+        val minVersion: String? = null,
+        val chunks: UpdateChunks.ChunkMapRef? = null,
+    )
 
     /** Where an update stands, as the settings app shows it. */
     data class State(
@@ -105,10 +109,7 @@ object Updater {
 
     fun currentVersion(context: Context): String = packageInfo(context).versionName ?: "?"
 
-    fun currentCode(context: Context): Long {
-        val info = packageInfo(context)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
-    }
+    fun currentCode(context: Context): Long = packageInfo(context).longVersionCode
 
     private fun packageInfo(context: Context): PackageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
 
@@ -126,10 +127,10 @@ object Updater {
         io.execute {
             try {
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(CHECKED_AT, System.currentTimeMillis()).apply()
-                val release = fetchRelease(app)
+                val release = fetchRelease()
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(LATEST_CODE, release.code.toLong()).apply()
                 keepRequired(app, release)
-                if (release.code <= currentCode(app)) {
+                if (!Core.updateNewer(release.code, currentCode(app))) {
                     forget(app)
                     set(State(phase = "upToDate"))
                     return@execute
@@ -139,6 +140,8 @@ object Updater {
                 if (install) downloadAndInstall(app, release, silentOnly)
             } catch (e: Exception) {
                 failed(app, e)
+            } catch (_: LinkageError) {
+                unavailable()
             } finally {
                 busy = false
             }
@@ -149,28 +152,28 @@ object Updater {
      * The app's look as it opens, at most twice a day: installs where automatic updates are on, and otherwise only
      * notes the release, so Settings can say one is waiting.
      */
-    fun backgroundCheck(context: Context) {
+    fun backgroundCheck(context: Context) = scheduled(context, Core.UpdateLook.Background)
+
+    private fun scheduled(context: Context, look: Core.UpdateLook) {
         val app = context.applicationContext
-        if (isDebuggable(app)) return
         val last = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(CHECKED_AT, 0L)
-        if (System.currentTimeMillis() - last < BACKGROUND_EVERY_MS) return
-        check(app, install = auto(app), silentOnly = true)
+        try {
+            if (Core.updateDue(look, System.currentTimeMillis(), last, isDebuggable(app), busy)) {
+                check(app, install = auto(app), silentOnly = true)
+            }
+        } catch (_: LinkageError) {
+            unavailable()
+        }
     }
 
     /**
      * The look as a page of the app opens (Matt, 2026-11-13: "the app should auto check for updates on load of any
      * page so it pops the banner"): asked for by every page, answered no oftener than every five minutes, so walking
      * through the app is one question to the site and not one a page. What it finds is on the banner over every
-     * page (lib/ui/update_banner.dart); it installs by itself only where automatic updates are on and Android lets
+     * page (lib/ui/shell/update_banner.dart); it installs by itself only where automatic updates are on and Android lets
      * the app update with no prompt, as the look at opening does.
      */
-    fun pageCheck(context: Context) {
-        val app = context.applicationContext
-        if (isDebuggable(app)) return
-        val last = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(CHECKED_AT, 0L)
-        if (System.currentTimeMillis() - last < PAGE_EVERY_MS) return
-        check(app, install = auto(app), silentOnly = true)
-    }
+    fun pageCheck(context: Context) = scheduled(context, Core.UpdateLook.Page)
 
     /**
      * The look whenever the app is in front (Matt, 2026-11-14: "it should auto check for updates when the app is in
@@ -179,13 +182,7 @@ object Updater {
      * finds is on the banner over every page; it installs by itself only where automatic updates are on and
      * Android lets the app update with no prompt, as every other look does.
      */
-    fun focusCheck(context: Context) {
-        val app = context.applicationContext
-        if (isDebuggable(app)) return
-        val last = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(CHECKED_AT, 0L)
-        if (System.currentTimeMillis() - last < FOCUS_FLOOR_MS) return
-        check(app, install = auto(app), silentOnly = true)
-    }
+    fun focusCheck(context: Context) = scheduled(context, Core.UpdateLook.Focus)
 
     /** Automatic updates: on unless switched off in Settings. */
     fun auto(context: Context): Boolean = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("auto", true)
@@ -195,8 +192,11 @@ object Updater {
     }
 
     /** Whether a release newer than this build has been seen. */
-    fun waiting(context: Context): Boolean =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LATEST_CODE, 0L) > currentCode(context)
+    fun waiting(context: Context): Boolean = try {
+        Core.updateNewer(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LATEST_CODE, 0L), currentCode(context))
+    } catch (_: LinkageError) {
+        false
+    }
 
     /** Settings' "Update now": install the release already found (or look again first). */
     fun installNow(context: Context) {
@@ -211,6 +211,8 @@ object Updater {
                 downloadAndInstall(app, release, silentOnly = false)
             } catch (e: Exception) {
                 failed(app, e)
+            } catch (_: LinkageError) {
+                unavailable()
             } finally {
                 busy = false
             }
@@ -223,6 +225,9 @@ object Updater {
     /** Writes down the release a check found, so it outlives the process. */
     private fun remember(context: Context, release: Release) {
         val json = JSONObject().put("version", release.version).put("code", release.code).put("sha256", release.sha256).put("bytes", release.bytes).put("url", release.url)
+        release.chunks?.let {
+            json.put("chunks", JSONObject().put("url", it.url).put("bytes", it.bytes).put("sha256", it.sha256))
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(FOUND, json.toString()).apply()
     }
 
@@ -242,17 +247,22 @@ object Updater {
         if (isDebuggable(app)) return
         val release = runCatching {
             val o = JSONObject(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(FOUND, null) ?: return)
-            Release(o.getString("version"), o.getLong("code"), o.getString("sha256"), o.getLong("bytes"), o.getString("url"))
+            // Older copies write the build under "code". Keep that format for earlier versions.
+            Core.updateDescription(o.put("versionCode", o.getLong("code")).toString(), BASE)
         }.getOrNull() ?: return
-        if (release.code <= currentCode(app)) { forget(app); return }
+        if (!Core.updateNewer(release.code, currentCode(app))) { forget(app); return }
         val whole = whole(app, release)
         set(State(phase = if (whole) "ready" else "available", available = release))
         // Not all of it is here yet: fetched again by itself where automatic updates are on, so the banner has only
-        // Relaunch now to say (Matt, 2026-12-01: "download the update automatically so the banner just says relaunch now").
+        // Relaunch now to say.
         if (!whole && auto(app)) check(app, install = true, silentOnly = true)
     }
 
-    /** A check or a download that did not finish. */
+    /** A copy missing its native library cannot read the feed. Never start an unchecked installation. */
+    private fun unavailable() {
+        set(State(phase = "failed", error = "Download Uplink from uplinkmessenger.com to update this copy."))
+    }
+
     /**
      * What went wrong, for Settings › Updates. Two of them the screen says in its own words rather than Java's:
      * "offline" (this phone has no connection) and "notServing" (the site is not there to ask: no certificate, no
@@ -267,21 +277,9 @@ object Updater {
         set(state.copy(phase = "failed", progress = null, error = error))
     }
 
-    private val VERSION_FORM = Regex("^\\d+\\.\\d+\\.\\d+$")
-
-    /** [a] older than [b], part by part as numbers; both are [VERSION_FORM]s. */
-    private fun older(a: String, b: String): Boolean {
-        val x = a.split('.').map { it.toLong() }
-        val y = b.split('.').map { it.toLong() }
-        for (i in 0 until 3) if (x[i] != y[i]) return x[i] < y[i]
-        return false
-    }
-
-    /** The least version let on, kept where [release] itself meets it, so a phone is never asked for what isn't out. */
     private fun keepRequired(context: Context, release: Release) {
-        val min = release.minVersion
-        val keep = min != null && VERSION_FORM.matches(release.version) && !older(release.version, min)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply { if (keep) putString(REQUIRED, min) else remove(REQUIRED) }.apply()
+        val minimum = release.minVersion?.let { Core.versionRequired(it, release.version) }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(REQUIRED, minimum).apply()
     }
 
     /** The update server has no release to offer (it answered 404), which is not the same as it being unreachable. */
@@ -311,24 +309,21 @@ object Updater {
      * Reads apk.json and refuses anything odd in it: more than 64 KB, a hash that is not a SHA-256, or a file that is
      * neither an https address nor a bare name beside it.
      */
-    private fun fetchRelease(context: Context): Release {
+    private fun fetchRelease(): Release {
         val conn = open("$BASE/apk.json?t=${System.currentTimeMillis()}")
         try {
             if (conn.responseCode == 404) throw NotServing("The update server answered 404.")
             if (conn.responseCode != 200) throw IllegalStateException("The update server answered ${conn.responseCode}.")
             val body = conn.inputStream.use { it.readBytes() }
             if (body.size > 64 * 1024) throw IllegalStateException("apk.json is too large.")
-            val json = JSONObject(String(body, Charsets.UTF_8))
-            val url = json.getString("url")
-            if (!url.startsWith("https://") && !Regex("^[A-Za-z0-9._-]+$").matches(url)) throw IllegalStateException("apk.json names a bad file.")
-            val sha = json.getString("sha256").lowercase()
-            if (!Regex("^[0-9a-f]{64}$").matches(sha)) throw IllegalStateException("apk.json has a bad hash.")
-            val min = json.optString("minVersion", "").takeIf { VERSION_FORM.matches(it) }
-            return Release(json.getString("version"), json.getLong("versionCode"), sha, json.getLong("bytes"), url, min)
+            return Core.updateDescription(String(body, Charsets.UTF_8), BASE)
+                ?: throw IllegalStateException("apk.json does not describe an update.")
         } finally {
             conn.disconnect()
         }
     }
+
+    private fun resolveUrl(pathOrUrl: String): String = if (pathOrUrl.startsWith("https://")) pathOrUrl else "$BASE/$pathOrUrl"
 
     /** Where a release's APK is kept: the app's cache, named by its version code. */
     private fun apkFile(context: Context, release: Release) =
@@ -340,29 +335,81 @@ object Updater {
      */
     private fun downloadAndInstall(context: Context, release: Release, silentOnly: Boolean) {
         val file = apkFile(context, release)
+        file.parentFile?.let(::clearPartialApks)
         if (!(file.exists() && file.length() == release.bytes && sha256(file) == release.sha256)) {
             // The right size and the wrong hash is not the release: it goes, so it is never taken for a download that is ready.
             if (file.exists() && file.length() == release.bytes) file.delete()
             download(context, release, file)
         }
         verifyArchive(context, file, release)
-        if (silentOnly && !canUpdateSilently(context)) {
-            set(State(phase = "ready", available = release))
-            return
+        val action = Core.updateAndroid(
+            silentOnly,
+            silent = silentOnly && canUpdateSilently(context),
+            permission = !silentOnly && context.packageManager.canRequestPackageInstalls(),
+        )
+        when (action) {
+            Core.UpdateAction.Ready -> set(State(phase = "ready", available = release))
+            Core.UpdateAction.Permission -> set(State(phase = "ready", available = release, error = "needsPermission"))
+            Core.UpdateAction.Install -> {
+                set(State(phase = "installing", available = release))
+                commit(context, file)
+            }
+            else -> error("Unexpected update decision")
         }
-        if (!silentOnly && !context.packageManager.canRequestPackageInstalls()) {
-            set(State(phase = "ready", available = release, error = "needsPermission"))
-            return
-        }
-        set(State(phase = "installing", available = release))
-        commit(context, file)
     }
 
     private fun download(context: Context, release: Release, file: File) {
-        // One release kept at a time: older downloads go.
-        file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
-        val url = if (release.url.startsWith("https://")) release.url else "$BASE/${release.url}"
         val part = File(file.path + ".part")
+        val url = resolveUrl(release.url)
+
+        // Collect reusable base APKs (installed base APK first, then any cached prior APKs) before pruning old files.
+        val bases = ArrayList<File>()
+        runCatching { context.applicationInfo.sourceDir }
+            .getOrNull()
+            ?.let(::File)
+            ?.takeIf { it.isFile && it.canRead() && it.length() > 0L }
+            ?.let { bases.add(it) }
+        val cached = file.parentFile?.listFiles()
+            ?.filter { it.isFile && it != file && !it.name.endsWith(".part") && it.length() > 0L }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+            .take(2)
+        bases.addAll(cached)
+
+        val chunks = release.chunks
+        if (chunks != null && bases.isNotEmpty()) {
+            var lastShown = -1
+            val outcome = UpdateChunks.downloadIncremental(
+                artifactUrl = url,
+                expectedBytes = release.bytes,
+                expectedSha256 = release.sha256,
+                chunkMapUrl = resolveUrl(chunks.url),
+                chunkMapBytes = chunks.bytes,
+                chunkMapSha256 = chunks.sha256,
+                baseFiles = bases,
+                outFile = part,
+                openConnection = ::open,
+                onProgress = { got ->
+                    val pct = (got * 100 / release.bytes).toInt()
+                    if (pct != lastShown) {
+                        lastShown = pct
+                        set(State(phase = "downloading", available = release, progress = got.toDouble() / release.bytes))
+                    }
+                },
+            )
+            if (outcome.usedIncremental) {
+                try {
+                    if (file.exists()) file.delete()
+                    if (!part.renameTo(file)) throw IllegalStateException("Could not keep the download.")
+                    file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
+                    return
+                } finally {
+                    part.delete()
+                }
+            }
+            part.delete()
+        }
+
         val digest = MessageDigest.getInstance("SHA-256")
         val conn = open(url)
         try {
@@ -389,7 +436,10 @@ object Updater {
             }
             if (got != release.bytes) throw IllegalStateException("The download stopped short.")
             if (digest.digest().toHex() != release.sha256) throw IllegalStateException("The download does not match the release's hash.")
+            if (file.exists()) file.delete()
             if (!part.renameTo(file)) throw IllegalStateException("Could not keep the download.")
+            // One release kept at a time: older cached downloads go only once the new one is verified.
+            file.parentFile?.listFiles()?.forEach { if (it != file) it.delete() }
         } finally {
             conn.disconnect()
             part.delete()
@@ -399,13 +449,11 @@ object Updater {
     /** The download is this app, at the release's version, signed by the installed app's certificate. */
     private fun verifyArchive(context: Context, file: File, release: Release) {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-        @Suppress("DEPRECATION")
-        val archive = pm.getPackageArchiveInfo(file.path, flags) ?: throw IllegalStateException("The download is not an app.")
+        val archive = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: throw IllegalStateException("The download is not an app.")
         if (archive.packageName != context.packageName) throw IllegalStateException("The download is another app (${archive.packageName}).")
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else @Suppress("DEPRECATION") archive.versionCode.toLong()
+        val code = archive.longVersionCode
         if (code != release.code) throw IllegalStateException("The download is version $code, not ${release.code}.")
-        val ours = signers(pm.getPackageInfo(context.packageName, flags))
+        val ours = signers(pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES))
         val theirs = signers(archive)
         // An archive whose signers this Android cannot read is left to the installer, which checks them itself.
         if (theirs.isNotEmpty() && ours.isNotEmpty() && theirs != ours) throw IllegalStateException("The download is not signed by this app's key.")
@@ -413,11 +461,7 @@ object Updater {
 
     /** The SHA-256 of each certificate a package is signed with, as hex. */
     private fun signers(info: PackageInfo): Set<String> {
-        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
-        } else {
-            @Suppress("DEPRECATION") info.signatures
-        }
+        val sigs = info.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
         return sigs.orEmpty().filterNotNull().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHex() }.toSet()
     }
 
@@ -481,6 +525,14 @@ object Updater {
     }
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+}
+
+// Downloads run on one executor. Leftover partials belong to interrupted attempts,
+// and native staging needs to create the current build's partial exclusively.
+internal fun clearPartialApks(directory: File) {
+    directory.listFiles()?.forEach { file ->
+        if (file.name.endsWith(".apk.part") && file.isFile) file.delete()
+    }
 }
 
 /** Where Android's installer reports on a session [Updater] committed. */

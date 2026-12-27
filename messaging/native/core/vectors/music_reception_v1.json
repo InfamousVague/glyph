@@ -1,0 +1,30 @@
+{
+  "source": "Hand transcription of spotify.dart at c920be467 and the listener-side examples in spotify_music_test.dart and spotify_lossless_test.dart.",
+  "request": [
+    [false, null, 0, 4, {"k":"ask","to":"maya","n":0}],
+    [true, "speakers", 1, 8, {"k":"ask","to":"maya","n":1,"ll":0}],
+    [true, null, 2, 16, {"k":"ask","to":"maya","n":2,"ll":1}],
+    [true, null, 3, 30, {"k":"ask","to":"maya","n":3,"ll":1}],
+    [true, null, 4, 30, {"k":"ask","to":"maya","n":4,"ll":1}]
+  ],
+  "outputChange": [
+    [false, 0, null, true, null, true],
+    [false, 1, null, false, null, false],
+    [false, null, null, false, null, false],
+    [true, 0, null, false, {"k":"ll","to":"maya","l":"link","w":1}, true],
+    [true, 1, "speakers", false, {"k":"ll","to":"maya","l":"link","w":0}, true]
+  ],
+  "fallback": [
+    ["slow", {"k":"ll","to":"maya","l":"link","w":0,"s":1}],
+    ["sink", {"k":"ll","to":"maya","l":"link","w":0}],
+    ["version", {"k":"ll","to":"maya","l":"link","w":0}]
+  ],
+  "output": [
+    ["unknown", 48000, "usb", "usb", true, true, null],
+    ["unknown", 48000, "usb", "another", false, true, "unknown"],
+    ["unknown", 48000, "", "", false, false, "unknown"],
+    ["speakers", 48000, "usb", "usb", true, false, "speakers"],
+    ["headphones", 44099, "usb", "", false, false, "callHeadset"],
+    ["headphones", 44100, "usb", "", false, false, null]
+  ]
+}

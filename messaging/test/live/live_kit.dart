@@ -13,7 +13,7 @@
 /// - nothing put where real people see it: no Alpha Testers, no Break Uplink, no Notion tickets, no texts sent;
 /// - every circle, room and Files space it makes is cleared before it ends;
 /// - on the chain, reads only, except where a test says what it writes and checks the payer can afford it;
-/// - never tool/stardust_check.dart, never a deploy.
+/// - never services/relay/tool/stardust_check.dart, never a deploy.
 library;
 
 import 'dart:async';
@@ -21,8 +21,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
@@ -45,6 +45,12 @@ OfficialRelay get box => officialRelayByCode(homeCode)!;
 
 /// A relay by its code ('ewr').
 OfficialRelay relay(String code) => officialRelayByCode(code)!;
+
+/// The links to the others of Uplink's relays that one says it has (`/mesh`), by their codes.
+Map<String, ({bool up, int? ms})> linksIn(Object? mesh) => {
+      for (final link in ((mesh is Map ? mesh['links'] : null) as List? ?? const []).cast<Map>())
+        if (officialRelayAt('${link['url']}') case final to?) to.code: (up: link['up'] == true, ms: link['ms'] as int?),
+    };
 
 /// Lets the test reach the network: flutter_test answers every HttpClient with 400 unless this is undone. Call first.
 void openNetwork() => HttpOverrides.global = null;
@@ -137,8 +143,8 @@ class Testnet {
   static const chainId = 10143;
   static const rpcUrl = 'https://testnet-rpc.monad.xyz';
 
-  /// The deployment record: contracts/stardust/deployments/monad-testnet.json.
-  static Map<String, Object?> get deployments => jsonDecode(File('contracts/stardust/deployments/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
+  /// The deployment record, copied from github.com/UplinkMessenger/contracts by tool/vectors/contracts-fixture.mjs.
+  static Map<String, Object?> get deployments => jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
 
   static int _id = 1;
 

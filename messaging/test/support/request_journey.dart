@@ -3,18 +3,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/ui/add_friend_drawer.dart';
-import 'package:ghost_messaging/ui/username_friends.dart';
+import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
+import 'package:ghost_messaging/ui/people/username_friends.dart';
 
 import '../../tool/ci/journey_step.dart';
 import 'list_harness.dart';
 
 /// Network callbacks use wall time. Flutter's debounce, animation and toast
 /// timers advance on the test clock. Give both a chance to finish each step.
-Future<void> waitForUi(WidgetTester tester, String step, bool Function() ready) async {
+Future<void> waitForUi(WidgetTester tester, String step, bool Function() ready, {Duration within = const Duration(seconds: 35)}) async {
   final timer = Stopwatch()..start();
   while (!ready()) {
-    if (timer.elapsed > const Duration(seconds: 35)) fail('Timed out waiting for $step');
+    if (timer.elapsed > within) fail('Timed out waiting for $step');
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
     await tester.pump(const Duration(milliseconds: 40));
   }

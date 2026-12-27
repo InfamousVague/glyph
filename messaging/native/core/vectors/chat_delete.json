@@ -1,0 +1,1 @@
+{"source": "v0.16.6 thread.dart _gone in standalone Dart. Fake SMS accepts or refuses, stub reload leaves the in-memory list untouched. Rows are acceptance, SMS calls, retained source keys and whether an error was shown.", "cases": [[true, 1, ["b"], false], [false, 1, ["a", "b"], true]]}

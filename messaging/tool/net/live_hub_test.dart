@@ -2,17 +2,17 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
-/// Two installs made up here, talking through a hub that is really there (docs/network.md):
+/// Two installs made up here, talking through a hub that is really there (docs/network/routes.md):
 ///
 ///     flutter test tool/net/live_hub_test.dart --dart-define=HUB=wss://satellite.im/hub
 ///
-/// It is the check run after tool/deploy-relay.mjs. Each run makes two new key pairs, so it leaves nothing behind
+/// It is the check run after tool/release/deploy-relay.mjs. Each run makes two new key pairs, so it leaves nothing behind
 /// but what it sends itself, which it also fetches: a packet held for one who is away and handed over when they
 /// come, one passed while both are there, and a room joined and left.
 const hub = String.fromEnvironment('HUB');
@@ -22,6 +22,8 @@ class _Book implements PeerBook {
   final Map<String, Peer> all = {};
   @override
   Peer? byId(String id) => all[id];
+  @override
+  Iterable<Peer> get people => all.values;
 }
 
 /// Starts a carrier and gives it ten seconds to reach the hub; fails with the carrier's own reason if it does not.

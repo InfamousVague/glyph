@@ -1,0 +1,85 @@
+# The core's own tests, on every push and pull request. The actions are named by commit, so a tag moved later cannot
+# change what runs here. The Dart is the one of the Flutter the app is built with.
+name: Core
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  # A run on main goes on to its end, however soon the next push comes: README.md's picture is drawn from it.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-26]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      # Its own tests, and that its Dart side is what it writes. The jni feature is Android's way in.
+      - name: cargo test
+        shell: bash
+        run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+      # What the picture in README.md is drawn from, also where a test failed.
+      - name: Results by area
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          system=$(echo "$RUNNER_OS" | tr '[:upper:]' '[:lower:]')
+          mkdir -p results
+          node .github/readme/results.mjs read "$RUNNER_TEMP/tests.txt" "$system" "results/$system.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: results-${{ runner.os }}
+          path: results
+          retention-days: 7
+      - name: Formatting and clippy
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add clippy rustfmt --toolchain "$(rustup show active-toolchain | cut -d' ' -f1)"
+          make check
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+      - name: From Dart, by the library Dart builds
+        working-directory: dart
+        run: dart pub get && dart analyze --fatal-infos && dart test
+      - name: For a browser
+        if: runner.os == 'Linux'
+        run: mkdir page && node web/build.mjs page
+  # Draws README.md's picture and puts it on the branch readme-status, which holds nothing else. It never touches main.
+  picture:
+    name: README picture
+    needs: test
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - run: node .github/readme/results.mjs draw results "$RUNNER_TEMP/out"
+      - run: bash .github/readme/publish.sh "$RUNNER_TEMP/out"
+        env:
+          GH_TOKEN: ${{ github.token }}

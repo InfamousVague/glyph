@@ -1,0 +1,84 @@
+{
+ "memory": [
+  [
+   "",
+   null,
+   null
+  ],
+  [
+   "MemFree: 1",
+   1024,
+   null
+  ],
+  [
+   "MemTotal: 4 MiB\nMemAvailable: 0 B\nMemFree: 12 kB",
+   0,
+   4194304
+  ],
+  [
+   "Cached: 3 b\nMemFree: 5 Kib\nBuffers: 8 MB",
+   8393731,
+   null
+  ],
+  [
+   "MemAvailable: -5 KB",
+   null,
+   null
+  ],
+  [
+   "MemFree: 0\nCached: 2.5 kB",
+   0,
+   null
+  ],
+  [
+   "MemFree:16",
+   null,
+   null
+  ],
+  [
+   "MemFree: 8 TiB",
+   null,
+   null
+  ],
+  [
+   "MemFree: 20 B\nMemFree: 9 MB",
+   9437184,
+   null
+  ],
+  [
+   "MemTotal: 0\nMemAvailable: 10 KiB\r",
+   10240,
+   0
+  ],
+  [
+   "  MemAvailable: 00012  b  ",
+   12,
+   null
+  ],
+  [
+   "MemAvailable: 99 B kB",
+   null,
+   null
+  ],
+  [
+   "MemAvailable: +33 KB",
+   null,
+   null
+  ],
+  [
+   "MemTotal: 200 GiB\nMemFree: 5 kB",
+   5120,
+   null
+  ],
+  [
+   "MemFree: 3 kB\nMemFree: 4x",
+   3072,
+   null
+  ],
+  [
+   "MemFree: 42  KB",
+   43008,
+   null
+  ]
+ ]
+}

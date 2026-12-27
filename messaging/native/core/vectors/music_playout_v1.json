@@ -1,0 +1,38 @@
+{
+  "source": "Hand transcription of spotify_lossless.dart at 0a6307b7b and the 40 ms Listening and LosslessWay fixtures in spotify_lossless_test.dart. No device, relay or wall clock.",
+  "prime": [
+    [14, 26880, false],
+    [15, 28800, true],
+    [16, 30720, false]
+  ],
+  "timers": [
+    [0, 0],
+    [5759, 0],
+    [5760, 0],
+    [5807, 0],
+    [5808, 1],
+    [28800, 480],
+    [30720, 520]
+  ],
+  "proof": [[47999, false], [48000, true], [48001, true]],
+  "gaps": [
+    [-1920, 1, 0, 0, false],
+    [0, 0, 0, 0, false],
+    [3840, 0, 1, 3840, false],
+    [48000, 0, 1, 48000, false],
+    [48001, 0, 1, 0, true]
+  ],
+  "strikesMicros": [
+    [0, 1000000, 59999999, "slow"],
+    [0, 1000000, 60000000, null],
+    [0, 60000000, 120000000, null]
+  ],
+  "sender": [
+    [false, false, 1, 0, 0, 0],
+    [true, false, 1, 0, 0, 0],
+    [true, true, 8, 8, 0, 0],
+    [true, true, 9, 8, 0, 1],
+    [true, true, 40, 8, 27, 5]
+  ],
+  "afterDrain": [36, 37, 38, 39, 40]
+}

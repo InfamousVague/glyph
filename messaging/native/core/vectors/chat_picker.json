@@ -1,0 +1,45 @@
+{
+  "source": "v0.16.6 lib/chat/scheduled.dart. Standalone Dart using ScheduledMessage and Scheduled.add, cancel, reschedule, sendNow, _try and _deliver with a fake sender, in-memory queue and no timer. Open an entry at 360000 ms then try to move it to 420000 ms after each action. failedAgain and latest start with one failed attempt.",
+  "cases": [
+    {
+      "action": "unchanged",
+      "move": true
+    },
+    {
+      "action": "cancelled",
+      "move": false
+    },
+    {
+      "action": "sending",
+      "move": false
+    },
+    {
+      "action": "failed",
+      "move": false
+    },
+    {
+      "action": "failedAgain",
+      "move": false
+    },
+    {
+      "action": "delivered",
+      "move": false
+    },
+    {
+      "action": "changed",
+      "move": false
+    },
+    {
+      "action": "unrelated",
+      "move": true
+    },
+    {
+      "action": "reloaded",
+      "move": false
+    },
+    {
+      "action": "latest",
+      "move": true
+    }
+  ]
+}

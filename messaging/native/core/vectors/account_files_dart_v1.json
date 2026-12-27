@@ -1,0 +1,49 @@
+{
+  "steps": [
+    [
+      "folder",
+      "Work"
+    ],
+    [
+      "folder",
+      "Work/Jan"
+    ],
+    [
+      "delete",
+      "a"
+    ],
+    [
+      "copy",
+      "b",
+      "Work"
+    ],
+    [
+      "delete",
+      "c"
+    ]
+  ],
+  "kept": {
+    "q": [
+      "q",
+      "b"
+    ],
+    "gone": [
+      "z",
+      "a",
+      "c"
+    ],
+    "old": 3,
+    "of": 5,
+    "copied": 3
+  },
+  "done": false,
+  "pieces": [
+    "b",
+    "c"
+  ],
+  "answers": [
+    "b",
+    "b",
+    "ab"
+  ]
+}

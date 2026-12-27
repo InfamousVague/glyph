@@ -1,0 +1,25 @@
+{
+  "source": "Hand cases from hub_manage_link.dart, manage.dart, limits.dart at c40abf412",
+  "routing": ["relay-manage","manage",12,32],
+  "durations": [20000, 10000, 120000],
+  "lease": [
+    ["acquire",0,true,1,false,null],
+    ["acquire",1,true,2,false,null],
+    ["failed",2,true,1,false,null],
+    ["failed",1,true,0,true,null],
+    ["release",2,true,1,false,null],
+    ["release",1,true,0,false,120000],
+    ["release",1,false,0,false,null],
+    ["idle",1,true,1,false,null],
+    ["idle",0,true,0,true,null]
+  ],
+  "pairing": [
+    ["969fa76a9b0401793a7cae03452d3408 WE3E-V21H-FGY5","wss://deepspaceshipping.co/hub","WE3EV21HFGY5"],
+    ["ghostmsg://relay-pair?r=969fa76a9b0401793a7cae03452d3408&c=WE3EV21HFGY5&v=wss%3A%2F%2Fx.example%2Fhub","wss://x.example/hub","WE3EV21HFGY5"],
+    ["ghostmsg://relay-pair?v=wss%3A%2F%2Fx.example%2Fhub","wss://x.example/hub",null],
+    ["bad",null,null]
+  ],
+  "code": "0123-4567-89AB",
+  "weights": [{"a":2,"off":0},["missing","off","a"],[4,0,6]],
+  "stats": [{"paused":false,"on":true,"state":"up","via":"stays"},{"paused":true,"on":false,"state":"off","via":"stays"}]
+}

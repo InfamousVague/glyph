@@ -1,0 +1,29 @@
+[
+  {
+    "who": "  ",
+    "lines": [],
+    "question": "",
+    "name": "Claude",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Someone asks you: (only \"@Claude\", nothing more)"
+      }
+    ]
+  },
+  {
+    "who": "  Guest ",
+    "lines": [
+      "first",
+      "second"
+    ],
+    "question": "What happened?",
+    "name": "Codex",
+    "messages": [
+      {
+        "role": "user",
+        "content": "<chat>\nfirst\nsecond\n</chat>\n\nGuest asks you: What happened?"
+      }
+    ]
+  }
+]

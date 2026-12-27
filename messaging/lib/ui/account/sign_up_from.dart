@@ -1,0 +1,246 @@
+/// Signing up from an account someone already has.
+///
+/// - **Discord**: signed in in the browser through the relay server (services/relay/lib/handles.dart, OAuth), which links the
+///   account as Settings › Me does and hands back what Discord said of it: its username, name and picture.
+/// - **Telegram** and **Signal**: connected here as Settings › Networks connects them (Telegram's sign-in, Signal's
+///   linked-device code), and their own profile read from them: name, username, picture, and the bio or About line as
+///   a status.
+///
+/// What comes back fills in the form (lib/standalone/welcome.dart, lib/ui/people/profile.dart): nothing is claimed or sent to
+/// friends until the person presses Continue.
+library;
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../../inbox/inbox.dart';
+import '../../inbox/signal.dart';
+import '../../inbox/telegram.dart';
+import '../../kit/semantic_colors.dart';
+import '../../kit/settings_kit.dart';
+import '../../me/me.dart';
+import '../../sms.dart';
+import '../../me/picture_make.dart';
+import '../common/common.dart';
+import '../inbox/inbox_ui.dart' show inboxMark, openInboxSignIn;
+import '../people/me.dart' show NetworkMark;
+import '../../l10n/words.dart';
+
+/// What an account someone has said of them, for a new profile.
+@immutable
+class SignUpProfile {
+  const SignUpProfile({required this.from, this.name = '', this.username = '', this.status = '', this.bio = '', this.picture});
+
+  /// "Discord", "Telegram" or "Signal".
+  final String from;
+  final String name;
+
+  /// Tidied to what an Uplink username may be ('' where it can't be one).
+  final String username;
+  final String status;
+  final String bio;
+
+  /// The picture as a profile keeps it (Me.setPicture), or null.
+  final ProfilePicture? picture;
+
+  bool get isEmpty => core.accountProfileBlank(name: name, username: username, status: status, bio: bio, picture: picture != null);
+}
+
+/// [handle] as an Uplink username: lower case, letters, numbers, dots and underscores; '' where it can't be made one.
+String usernameFrom(String handle) => core.entryProfile(source: '', name: '', handle: handle, status: '', bio: '').username;
+
+String statusFrom(String status) => core.entryProfile(source: '', name: '', handle: '', status: status, bio: '').status;
+
+/// For a test: what brings a picture's bytes down from an address.
+@visibleForTesting
+Future<Uint8List?> Function(String url) fetchPicture = _fetch;
+
+/// The bytes at [url], over https only; null where it can't be had, takes too long, or is over 8 MB.
+Future<Uint8List?> _fetch(String url) async {
+  final u = Uri.tryParse(url);
+  final photo = core.entryPhoto(u?.scheme ?? '');
+  if (u == null || photo == null) return null;
+  final client = HttpClient()..connectionTimeout = Duration(milliseconds: photo.connect);
+  try {
+    final req = await client.getUrl(u);
+    final wait = Duration(milliseconds: photo.wait);
+    final res = await req.close().timeout(wait);
+    if (!core.accountPhotoAccept(res.statusCode, 0)) return null;
+    final b = BytesBuilder(copy: false);
+    await for (final chunk in res.timeout(wait)) {
+      b.add(chunk);
+      // A profile picture is small; anything this large is not one.
+      if (!core.accountPhotoAccept(res.statusCode, b.length)) return null;
+    }
+    return b.takeBytes();
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// A picture, from a file on this device or an address, as a profile keeps it; null where there is none to be had.
+Future<ProfilePicture?> profilePictureFrom({String? path, String? url}) async {
+  Uint8List? bytes;
+  core.SignupImage? tried;
+  while (true) {
+    final action = core.entryPicture(path: path, url: url, tried: tried, bytes: bytes?.length);
+    tried = action;
+    switch (action) {
+      case core.SignupImage.local:
+        try {
+          bytes = await File(path!).readAsBytes();
+        } catch (_) {}
+      case core.SignupImage.remote:
+        bytes = await fetchPicture(url!);
+      case core.SignupImage.decode:
+        try {
+          return await profilePictureOf(bytes!);
+        } catch (_) {
+          return null;
+        }
+      case core.SignupImage.omit:
+        return null;
+    }
+  }
+}
+
+/// What [p] (a network's own profile of the account signed in there) gives a new profile.
+Future<SignUpProfile> signUpFromInbox(String from, InboxProfile p) async {
+  final profile = core.entryProfile(source: from, name: p.name, handle: p.username, status: p.status, bio: p.bio);
+  return SignUpProfile(
+    from: from,
+    name: profile.name,
+    username: profile.username,
+    status: profile.status,
+    bio: profile.bio,
+    picture: await profilePictureFrom(path: p.avatar),
+  );
+}
+
+/// What Discord's sign-in gave: its username, and its name and picture where it said them.
+Future<SignUpProfile> signUpFromDiscord(String handle, Map<String, String> about) async {
+  final profile = core.entryProfile(source: 'Discord', name: about['name'] ?? '', handle: handle, status: '', bio: '');
+  return SignUpProfile(
+    from: 'Discord',
+    name: profile.name,
+    username: profile.username,
+    picture: await profilePictureFrom(url: about['picture']),
+  );
+}
+
+/// The ways to start from an account that this device and the relay server have: Discord where the server signs in
+/// with it, Telegram and Signal where this build has them.
+List<String> signUpSources() =>
+    core.entrySources(discord: Me.instance.ways['discord'] == 'signin', telegram: Inbox.instance.named('telegram') is Telegram, signal: Inbox.instance.named('signal') is Signal);
+
+/// Starts from [source]: signs in or connects there, and reads the profile. Null where it was left unfinished.
+Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
+  switch (source) {
+    case 'discord':
+      final got = await Me.instance.signInWith('discord', Sms.instance.openLink);
+      if (got == null) throw MeError('No browser could be opened.');
+      return signUpFromDiscord(got.handle, got.about);
+    case 'telegram' || 'signal':
+      final n = Inbox.instance.named(source);
+      if (n == null) return null;
+      if (n.state != InboxState.ready) {
+        await openInboxSignIn(context, n);
+      }
+      if (n.state != InboxState.ready) return null;
+      // Signal's profile comes a moment after the link: asked a few times.
+      final replies = <InboxProfile?>[];
+      while (true) {
+        final next = core.entryProfileRead([for (final p in replies) p?.name.isNotEmpty]);
+        final delay = next.wait;
+        if (delay == null) {
+          final index = next.keep;
+          if (index == null) return SignUpProfile(from: n.name);
+          return signUpFromInbox(n.name, replies[index]!);
+        }
+        if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+        if (!context.mounted || n.state != InboxState.ready) return null;
+        replies.add(await n.ownProfile().catchError((_) => null));
+      }
+  }
+  return null;
+}
+
+/// "Start from an account you have": a row for each of [signUpSources], which signs in there and hands [onFilled]
+/// what it found.
+class SignUpFromSection extends StatefulWidget {
+  const SignUpFromSection({super.key, required this.onFilled});
+  final ValueChanged<SignUpProfile> onFilled;
+
+  @override
+  State<SignUpFromSection> createState() => _SignUpFromSectionState();
+}
+
+class _SignUpFromSectionState extends State<SignUpFromSection> {
+  String? _busy;
+  String? _problem;
+
+  /// Signs in to [source] and hands what its profile gave to the form; one at a time, a failure shown in its words.
+  Future<void> _start(String source) async {
+    if (_busy != null) return;
+    setState(() {
+      _busy = source;
+      _problem = null;
+    });
+    try {
+      final got = await signUpFrom(context, source);
+      if (got != null && mounted) widget.onFilled(got);
+    } catch (e) {
+      if (mounted) setState(() => _problem = e is MeError ? e.message : '$e');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ListenableBuilder(
+      listenable: Me.instance,
+      builder: (context, _) {
+        final sources = signUpSources();
+        if (sources.isEmpty) return const SizedBox.shrink();
+        Widget row(String id) {
+          final InboxNetwork? n = id == 'discord' ? null : Inbox.instance.named(id);
+          final name = n?.name ?? 'Discord';
+          final busy = _busy == id;
+          return SettingRow(
+            key: ValueKey('sign-up-from-$id'),
+            icon: n != null ? inboxMark(n) : NetworkMark(networkOf('discord')),
+            label: 'Sign up with $name',
+            hint: Text(
+              busy
+                  ? (id == 'discord' ? 'Finish signing in in your browser…' : 'Reading your $name profile…')
+                  : id == 'discord'
+                  ? 'Your Discord username, name and picture, and Discord linked to your profile'
+                  : id == 'telegram'
+                  ? 'Your Telegram name, username, picture and bio, and your Telegram chats here'
+                  : 'Your Signal name, picture and About, and your Signal chats here',
+            ),
+            value: busy ? const GhostSpinner(size: 16) : null,
+            onPress: _busy == null ? () => _start(id) : null,
+          );
+        }
+
+        return PaneSection(
+          title: 'Start from an account you have',
+          description: const Tr('Fills in your username, name, picture and status for you. You can change any of it.'),
+          footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
+          children: [for (final id in sources) row(id)],
+        );
+      },
+    );
+  }
+}

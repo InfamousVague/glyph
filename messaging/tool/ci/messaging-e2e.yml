@@ -148,7 +148,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs), as messaging-linux.yml has it.
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs), as messaging-linux.yml has it.
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: 3.47.6
@@ -183,8 +183,8 @@ jobs:
         id: sdk
         continue-on-error: true
         with:
-          repository: UplinkMessenger/uplink-sdk
-          path: uplink-sdk
+          repository: UplinkMessenger/sdk
+          path: sdk
           persist-credentials: false
 
       # The SDK is run from its TypeScript as it stands, which Node does from 22.18.
@@ -196,10 +196,10 @@ jobs:
       - name: The SDK's own packages
         if: steps.sdk.outcome == 'success'
         continue-on-error: true
-        working-directory: uplink-sdk/js
+        working-directory: sdk/js
         run: |
           npm ci --ignore-scripts
-          echo "UPLINK_SDK=$GITHUB_WORKSPACE/uplink-sdk" >> "$GITHUB_ENV"
+          echo "UPLINK_SDK=$GITHUB_WORKSPACE/sdk" >> "$GITHUB_ENV"
 
       # The whole suite includes synthetic Chrome audio/video on real TURN.
       # A selected set of VM files never starts an unrelated browser run.
@@ -259,7 +259,7 @@ jobs:
           echo "says=$says" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH" = yes ]; then bash tool/ci/ci-status.sh Uplink e2e "$state" "$says" "$(bash tool/ci/app-commit.sh)"; else echo "A part of the suite: nothing is published."; fi
 
-      # tool/test_status.dart writes the app's file, which needs the app's packages resolved.
+      # tool/ci/test_status.dart writes the app's file, which needs the app's packages resolved.
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         if: ${{ !cancelled() && env.PUBLISH == 'yes' }}
         with:

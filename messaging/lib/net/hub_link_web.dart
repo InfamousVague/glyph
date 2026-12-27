@@ -4,15 +4,17 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import 'package:uplink_core/uplink_core.dart' show relaySocketDelays;
+
 import 'hub_link.dart';
 
 /// [dialHub] in a browser: the browser's own WebSocket, given ten seconds to open as hub_link_io.dart's is. A page
-/// can send no pings of its own, so there is no interval to set: the browser answers the hub's (relay/lib/hub.dart
+/// can send no pings of its own, so there is no interval to set: the browser answers the hub's (services/relay/lib/hub.dart
 /// pings every 30 seconds), and the link is done when the browser says the connection closed.
 Future<HubLink> dialHub(String url) async {
   final link = _BrowserLink(web.WebSocket(url));
   try {
-    await link._opened.future.timeout(const Duration(seconds: 10));
+    await link._opened.future.timeout(Duration(milliseconds: relaySocketDelays().browser));
   } catch (_) {
     link._ws.close();
     rethrow;

@@ -1,0 +1,21 @@
+false|true|false|false|15000000
+true|true|false|true|15000000
+true|false|true|true|15000000
+true|false|false|false|15000000
+true|true|false|true|15000000
+8000000|0|false|0
+8000000|591900000|false|0
+8000000|0|false|0
+8000000|0|false|0
+8000000|0|true|0
+8000000|0|false|20000000
+8000000|0|false|0
+initial|both|initial|both|500
+   |relay||local|0
+  ﻿host:777 ||host:777||500
+changed |local|changed|local|500
+true|account_offered|1
+false|account_offered|1
+false|account_offered|1
+false|account_offered|1
+false|account_offered|1

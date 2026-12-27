@@ -1,0 +1,186 @@
+{
+  "pins": [
+    {
+      "input": {
+        "lat": 37.79549,
+        "lon": -122.3937,
+        "area": false
+      },
+      "valid": true,
+      "coarse": "{\"lat\":37.8,\"lon\":-122.39,\"area\":true}"
+    },
+    {
+      "input": {
+        "lat": -0.004,
+        "lon": -0.005,
+        "area": false
+      },
+      "valid": true,
+      "coarse": "{\"lat\":0.0,\"lon\":-0.01,\"area\":true}"
+    },
+    {
+      "input": {
+        "lat": 90.0,
+        "lon": -180.0,
+        "area": false
+      },
+      "valid": true,
+      "coarse": "{\"lat\":90.0,\"lon\":-180.0,\"area\":true}"
+    },
+    {
+      "input": {
+        "lat": 91.0,
+        "lon": 0.0,
+        "area": false
+      },
+      "valid": false,
+      "coarse": null
+    },
+    {
+      "input": {
+        "lat": 0.0,
+        "lon": 181.0,
+        "area": false
+      },
+      "valid": false,
+      "coarse": null
+    }
+  ],
+  "read": [
+    {
+      "input": {
+        "lat": 30,
+        "lon": 20,
+        "area": false
+      },
+      "accepted": true
+    },
+    {
+      "input": {
+        "lat": -0.004,
+        "lon": 18.005,
+        "area": true
+      },
+      "accepted": false
+    },
+    {
+      "input": {
+        "lat": 40.55,
+        "lon": 20.01,
+        "area": true
+      },
+      "accepted": true
+    },
+    {
+      "input": {
+        "lat": 90,
+        "lon": 180,
+        "area": true,
+        "x": 1
+      },
+      "accepted": false
+    },
+    {
+      "input": {
+        "lat": 23,
+        "lon": 256,
+        "area": false
+      },
+      "accepted": false
+    }
+  ],
+  "entered": [
+    {
+      "text": " 37.79549, -122.39370 ",
+      "value": "{\"lat\":37.79549,\"lon\":-122.3937,\"area\":false}"
+    },
+    {
+      "text": "+3e-2,+1",
+      "value": "{\"lat\":0.03,\"lon\":1.0,\"area\":false}"
+    },
+    {
+      "text": "90,-180",
+      "value": "{\"lat\":90.0,\"lon\":-180.0,\"area\":false}"
+    },
+    {
+      "text": "90,180,",
+      "value": null
+    },
+    {
+      "text": "-91,0",
+      "value": null
+    },
+    {
+      "text": "NaN,4",
+      "value": null
+    },
+    {
+      "text": "9,Infinity",
+      "value": null
+    },
+    {
+      "text": "a,b",
+      "value": null
+    },
+    {
+      "text": "1",
+      "value": null
+    },
+    {
+      "text": "1.25,2.5",
+      "value": "{\"lat\":1.25,\"lon\":2.5,\"area\":false}"
+    }
+  ],
+  "ids": [
+    {
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ok": true
+    },
+    {
+      "text": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "ok": false
+    },
+    {
+      "text": "000000000000000000000000000000",
+      "ok": false
+    },
+    {
+      "text": "0123456789abcdef0123456789abcdef",
+      "ok": true
+    },
+    {
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "ok": false
+    },
+    {
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ok": false
+    }
+  ],
+  "slots": [
+    {
+      "op": "offer",
+      "slot": "id"
+    },
+    {
+      "op": "ready",
+      "slot": "id"
+    },
+    {
+      "op": "data",
+      "slot": "peer/device/id"
+    },
+    {
+      "op": "got",
+      "slot": "id"
+    },
+    {
+      "op": "pull",
+      "slot": "id"
+    },
+    {
+      "op": "clip",
+      "slot": "id"
+    }
+  ]
+}

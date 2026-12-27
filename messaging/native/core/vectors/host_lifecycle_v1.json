@@ -1,0 +1,72 @@
+{
+  "source": "Manual cases at c40abf412 before modifying the IO, handover and Direct adapters. Milliseconds.",
+  "lifecycle": [
+    ["begin",null,"starting",false,false,false,null,null],
+    ["seat",false,"off",true,false,false,2000,null],
+    ["begin",null,"starting",true,false,false,null,null],
+    ["seat",true,"starting",false,false,false,null,null],
+    ["address",false,"starting",false,true,false,null,"offNetwork"],
+    ["stop",null,"off",false,true,false,null,null],
+    ["begin",null,"starting",false,true,false,null,null],
+    ["address",false,"starting",false,true,false,null,null],
+    ["stop",null,"off",false,true,false,null,null],
+    ["begin",null,"starting",false,true,false,null,null],
+    ["address",true,"starting",false,false,false,null,null],
+    ["started",null,"starting",false,false,false,null,"started"],
+    ["published",null,"up",false,false,false,null,null],
+    ["away",true,"up",false,false,true,60000,null],
+    ["away",false,"up",false,false,false,null,null],
+    ["network",false,"up",false,true,false,null,"offNetwork"],
+    ["stop",null,"off",false,true,false,null,null],
+    ["network",true,"off",false,false,false,null,"backOnNetwork"],
+    ["failed",true,"failed",false,false,false,2000,null]
+  ],
+  "handover": [
+    ["app",null,"window"],["window",null,"app"],["app","app","app"],["window","app","app"]
+  ],
+  "choices": [{"relay_host_id":"one","unrelated":"skip","relay_host_port":"7787","relay_host_lan":"","relay_host_place":"off"},"{\"relay_host_lan\":\"\",\"relay_host_port\":\"7787\",\"relay_host_id\":\"one\"}"],
+  "outbound": [[false,0,1,1],[true,3,4,0],[false,4,4,null],[true,4,null,0]],
+  "charged": [["history-put",4,2,true,6],["held-put",0,1,false,1],["chunk-put",0,0,null,0],[null,3,0,false,3]],
+  "rooms": [["a",0,2,3],["b",10,0,0],["c",7,1,2],["d",0,0,0]],
+  "disk": {"b":10,"c":7},
+  "traffic": {"a":5,"c":3},
+  "events": ["capReached","monthStarted","diskLow"],
+  "grantRooms": [["cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"],["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]],
+  "access": [
+    [false,false,false,null,null,false,false,false,true],
+    [false,true,false,"app","window",false,true,true,false],
+    [true,false,false,"window","window",true,true,false,true],
+    [true,true,true,"app","app",true,true,false,true]
+  ],
+  "adjustments": [
+    [false,false,false,"new","traffic",null],
+    [true,true,true,"same","same",null],
+    [true,true,true,"direct","direct","limitsChanged"],
+    [true,true,false,"direct","traffic","limitsChanged"],
+    [true,true,true,"drive","restart","limitsChanged"],
+    [true,false,true,"rate","restart","limitsChanged"],
+    [true,true,true,"rate","traffic","limitsChanged"]
+  ],
+  "routes": [
+    ["on","off",false,false,false,true,false],
+    ["on","off",true,false,false,false,false],
+    ["on","off",false,true,false,true,true],
+    ["on","off",false,true,true,false,true],
+    ["","off",false,false,false,false,true],
+    ["on","",false,true,false,false,true]
+  ],
+  "disks": [[false,false,false,true],[true,false,false,false],[false,true,false,false],[false,false,true,false]],
+  "setup": [
+    [true,true,null,false,null,0,false,null,"configured"],
+    [false,true,null,false,null,0,false,null,"elsewhere"],
+    [false,false,null,false,null,0,false,null,"inspectFile"],
+    [false,false,true,false,null,0,false,null,"checkLimits"],
+    [false,false,false,false,null,0,false,null,"inspectDrive"],
+    [false,false,false,true,1000000000,20000000000,false,null,"noSpace"],
+    [false,false,false,true,1000000001,20000000000,false,null,"fresh"],
+    [false,false,false,true,null,0,false,"known","existing"],
+    [false,false,false,true,null,0,true,null,"existing"]
+  ],
+  "defaults": {"relay_host_quick":"on","relay_host_lan":"off","relay_host_place":"off"},
+  "lan": ["ws://192.168.2.1:7787/hub","ws://[fd00::1]:7787/hub"]
+}

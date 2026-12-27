@@ -1,0 +1,460 @@
+{
+  "same": [
+    [
+      "+1 (222) 333-4444",
+      "2223334444",
+      true
+    ],
+    [
+      "@a",
+      "@b",
+      false
+    ],
+    [
+      "@a",
+      "@a",
+      true
+    ],
+    [
+      "@me2",
+      "2",
+      true
+    ],
+    [
+      "+123",
+      "00123",
+      false
+    ],
+    [
+      "",
+      "",
+      true
+    ]
+  ],
+  "edits": [
+    {
+      "text": " Hello ",
+      "was": "Hello",
+      "failed": true,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": " Hello ",
+      "was": "Hello",
+      "failed": false,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": " Hello ",
+      "was": "Hello (sent with Slam effect)",
+      "failed": true,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": " Hello ",
+      "was": "Hello (sent with Slam effect)",
+      "failed": false,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": " Hello ",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "Hello (sent with Invisible Ink effect)"
+      }
+    },
+    {
+      "text": " Hello ",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "Hello (sent with Invisible Ink effect)"
+      }
+    },
+    {
+      "text": "nothing",
+      "was": "Hello",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "nothing"
+      }
+    },
+    {
+      "text": "nothing",
+      "was": "Hello",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "nothing"
+      }
+    },
+    {
+      "text": "nothing",
+      "was": "Hello (sent with Slam effect)",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "nothing (sent with Slam effect)"
+      }
+    },
+    {
+      "text": "nothing",
+      "was": "Hello (sent with Slam effect)",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "nothing (sent with Slam effect)"
+      }
+    },
+    {
+      "text": "nothing",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "nothing (sent with Invisible Ink effect)"
+      }
+    },
+    {
+      "text": "nothing",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "nothing (sent with Invisible Ink effect)"
+      }
+    },
+    {
+      "text": "   ",
+      "was": "Hello",
+      "failed": true,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": "   ",
+      "was": "Hello",
+      "failed": false,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": "   ",
+      "was": "Hello (sent with Slam effect)",
+      "failed": true,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": "   ",
+      "was": "Hello (sent with Slam effect)",
+      "failed": false,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": "   ",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": true,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": "   ",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": false,
+      "answer": {
+        "action": "cancel"
+      }
+    },
+    {
+      "text": "🔥",
+      "was": "Hello",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "🔥"
+      }
+    },
+    {
+      "text": "🔥",
+      "was": "Hello",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "🔥"
+      }
+    },
+    {
+      "text": "🔥",
+      "was": "Hello (sent with Slam effect)",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "🔥 (sent with Slam effect)"
+      }
+    },
+    {
+      "text": "🔥",
+      "was": "Hello (sent with Slam effect)",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "🔥 (sent with Slam effect)"
+      }
+    },
+    {
+      "text": "🔥",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": true,
+      "answer": {
+        "action": "retry",
+        "body": "🔥 (sent with Invisible Ink effect)"
+      }
+    },
+    {
+      "text": "🔥",
+      "was": "Hi (sent with Invisible Ink effect)",
+      "failed": false,
+      "answer": {
+        "action": "offer",
+        "body": "🔥 (sent with Invisible Ink effect)"
+      }
+    }
+  ],
+  "images": [
+    {
+      "place": "empty",
+      "enabled": false,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "empty",
+      "enabled": false,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "empty",
+      "enabled": false,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "empty",
+      "enabled": true,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "empty",
+      "enabled": true,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "empty",
+      "enabled": true,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "phone",
+      "enabled": false,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "phone",
+      "enabled": false,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "phone",
+      "enabled": false,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "phone",
+      "enabled": true,
+      "files": 0,
+      "create": true
+    },
+    {
+      "place": "phone",
+      "enabled": true,
+      "files": 4,
+      "create": true
+    },
+    {
+      "place": "phone",
+      "enabled": true,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "google",
+      "enabled": false,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "google",
+      "enabled": false,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "google",
+      "enabled": false,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "google",
+      "enabled": true,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "google",
+      "enabled": true,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "google",
+      "enabled": true,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "friend",
+      "enabled": false,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "friend",
+      "enabled": false,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "friend",
+      "enabled": false,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "friend",
+      "enabled": true,
+      "files": 0,
+      "create": true
+    },
+    {
+      "place": "friend",
+      "enabled": true,
+      "files": 4,
+      "create": true
+    },
+    {
+      "place": "friend",
+      "enabled": true,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "group",
+      "enabled": false,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "group",
+      "enabled": false,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "group",
+      "enabled": false,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "group",
+      "enabled": true,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "group",
+      "enabled": true,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "group",
+      "enabled": true,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "notes",
+      "enabled": false,
+      "files": 0,
+      "create": false
+    },
+    {
+      "place": "notes",
+      "enabled": false,
+      "files": 4,
+      "create": false
+    },
+    {
+      "place": "notes",
+      "enabled": false,
+      "files": 5,
+      "create": false
+    },
+    {
+      "place": "notes",
+      "enabled": true,
+      "files": 0,
+      "create": true
+    },
+    {
+      "place": "notes",
+      "enabled": true,
+      "files": 4,
+      "create": true
+    },
+    {
+      "place": "notes",
+      "enabled": true,
+      "files": 5,
+      "create": false
+    }
+  ]
+}

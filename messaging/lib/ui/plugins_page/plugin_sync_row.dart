@@ -1,17 +1,17 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../account/account.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../plugins/plugin_sync.dart';
 import '../../plugins/portable_sync.dart';
-import '../common.dart' show Choice, push, showChoices;
-import '../settings.dart' show SettingsSectionScreen;
+import '../common/common.dart' show Choice, push, showChoices;
+import '../settings/settings.dart' show SettingsSectionScreen;
 
 /// "Sync plugins across my devices" (GMFB-9, @kevin: "It would be convenient to sync plugins across devices at least
 /// for the messaging apps and stuff"): in Settings › Plugins and under the Marketplace's Added. On unless switched off;
@@ -21,7 +21,7 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
       builder: (context, _) {
         final account = Account.instance.signedIn;
         final portable = PortableSync.instance;
-        final on = app.choice(PluginSync.onKey, '') != 'off';
+        final on = core.pluginSyncEnabled(account ? app.choice(PluginSync.onKey, '') : null);
         return PaneSection(
           key: const ValueKey('plugin-sync'),
           title: 'Your devices',
@@ -34,7 +34,7 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
                   : 'Sign in to an Uplink account to sync which plugins are on across your devices.'),
               disabled: !account,
               control: GlacierSwitch(
-                checked: account && on,
+                checked: on,
                 ariaLabel: 'Sync plugins across my devices',
                 onCheckedChange: account
                     ? (yes) {
@@ -121,34 +121,35 @@ class _ConnectionListState extends State<_ConnectionList> {
           showChoices(context, title: 'Rename in my list', header: GlacierInput(
             placeholder: item.label, ariaLabel: 'Connection label', onChange: (value) => name = value,
           ), choices: [
-            Choice('Save label', Lucide.check, () { if (mounted && name.trim().isNotEmpty) sync.rename(item.id, name); }),
+            Choice('Save label', Lucide.check, () {
+              if (!mounted) return;
+              if (core.pluginConnectionLabel(name) case final label?) sync.rename(item.id, label);
+            }),
             Choice('Use original name', Lucide.refreshCw, () { if (mounted) sync.rename(item.id, ''); }),
           ]);
         }),
       if (item.forgotten)
         Choice('Add to my connection list', Lucide.link, () => sync.list(item.id, true))
       else
-        Choice('Forget from my account', Lucide.trash2, () {
-          if (!mounted) return;
-          showChoices(context, title: 'Remove this listing from all your devices? You will stay signed in.', choices: [
-            Choice('Forget from my account', Lucide.trash2, () => sync.list(item.id, false), danger: true),
-          ]);
-        }, danger: true),
+        Choice('Forget from my account', Lucide.trash2, () => sync.list(item.id, false),
+            danger: true, hint: 'It leaves the list on all your devices. You stay signed in.'),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final rows = widget.sync.listings;
-    final visible = rows.where((r) => !r.hidden && !r.forgotten).length;
+    final plan = core.panelConnections([for (final r in rows) (hidden: r.hidden, forgotten: r.forgotten)], hidden);
+    final visible = plan.visible;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SettingRow(label: 'My connections ($visible)', icon: const AppIcon(Lucide.link, size: 18),
-          hint: Text(rows.isEmpty ? 'Connections appear here after setup.'.t :
-            expanded ? 'Choose a connection to manage it.'.t : 'Show connections'.t),
+      Semantics(
+        expanded: rows.isEmpty ? null : expanded,
+        child: SettingRow(label: 'My connections', icon: const AppIcon(Lucide.link, size: 18),
+          hint: rows.isEmpty ? Text('Connections appear here after setup.'.t) : null,
           onPress: rows.isEmpty ? null : () => setState(() => expanded = !expanded)),
+      ),
       if (expanded) ...[
-        for (final item in rows)
-          if (hidden || (!item.hidden && !item.forgotten))
+        for (final item in [for (final i in plan.shown) rows[i]])
             SettingRow(key: ValueKey(item.id), label: item.label,
               hint: Text(item.forgotten ? 'Removed from list'.t : item.hidden ? 'Hidden here'.t : item.status.t),
               onPress: () => _actions(item)),

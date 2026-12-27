@@ -1,0 +1,12 @@
+{
+  "source": "v0.16.6 lib/desktop/{desk_texts,remote}.dart. Isolated methods with synthetic phone replies, local row 1 and thread 5. No accounts or network.",
+  "columns": "order: replay after {5:2,3:1}. snapshot: pending after a second send queued during replay of the first. delete: args,phone. upload: initially advertised window,id length,[offset,window] while capability toggles after every reply for 786442 bytes. name: send key length. calls: method,args,[wire method,wire args,seconds]. failures: first reply,operation,threw,pending read ids,pending [send id,failed],wire methods.",
+  "delete": [[{},false],[{"id":1},false],[{"id":3},true],[{"address":"+44"},false],[{"address":"+44","id":1},false],[{"address":"@friend","id":3},true],[{"thread":5,"id":3},false],[{"thread":7,"id":1},true]],
+  "upload": [[true,16,[[0,true],[393216,true],[786432,true]]],[false,16,[[0,false],[393216,false],[786432,false]]]],
+  "name": 24,
+  "defaults": ["on",5,10,12582912],
+  "calls": [["deleteThread",{"thread":4,"op":"wrong"},["deleteThreads",{"threads":[4]},20]],["deleteThreads",{"thread":4,"op":"wrong"},["deleteThreads",{"thread":4,"op":"wrong"},20]],["translate",{"thread":4,"op":"wrong"},["translate",{"what":{"thread":4,"op":"text"}},20]],["translateModel",{"thread":4,"op":"wrong"},["translate",{"what":{"thread":4,"op":"model"}},20]],["translateLanguages",{"thread":4,"op":"wrong"},["translate",{"what":{"thread":4,"op":"languages"}},20]],["ownNumber",{"thread":4,"op":"wrong"},["ownNumber",null,20]]],
+  "failures": [["lost","markRead",false,[4],[],["markRead"]],["lost","readReplay",false,[4,5],[],["conversation"]],["lost","sendReplay",false,[],[[4,false],[5,false]],["send"]],["refused","markRead",true,[],[],["markRead"]],["refused","readReplay",false,[],[],["conversation","conversation","markRead"]],["refused","sendReplay",false,[],[[4,true]],["send","send"]],["other","markRead",true,[],[],["markRead"]],["other","readReplay",false,[],[],["conversation","conversation","markRead"]],["other","sendReplay",true,[],[[4,false],[5,false]],["send"]],["success","markRead",false,[],[],["markRead"]],["success","readReplay",false,[],[],["conversation","markRead","conversation","markRead"]],["success","sendReplay",false,[],[],["send","send"]]],
+  "order": [5,3],
+  "snapshot": ["second"]
+}

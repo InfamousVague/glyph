@@ -1,0 +1,15 @@
+[
+  ["h", "h", true, false],
+  ["a", "a", false, true],
+  ["m", "m", true, true],
+  ["human", "h", true, false],
+  ["agents", "a", false, true],
+  ["mixed", "m", true, true],
+  ["other", "m", true, true],
+  ["", "m", true, true],
+  [null, "m", true, true],
+  [{"a": "first", "p": "last", "k": "key", "s": "sig", "at": 3}, "last:first"],
+  [{"a": "first", "p": "last", "k": "key", "s": "sig", "at": 3.0}, null],
+  [{"a": "first", "p": "last", "k": "key", "s": "sig"}, null],
+  [{"a": "first", "p": "last", "k": 2, "s": "sig", "at": 3}, null]
+]

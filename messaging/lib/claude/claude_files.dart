@@ -1,5 +1,4 @@
-/// The Claude chat's pictures and files (Matt, 2026-12-10: "Add the ability for the Claude plugin to view and send
-/// images in chat for more robust prompting"): put up sealed and kept on the relay as a friend's are
+/// The Claude chat's pictures and files: put up sealed and kept on the relay as a friend's are
 /// (lib/friends/friend_files.dart), in the account's own space of files sent, and carried in the chat's message as a
 /// card of where they are and their keys ([FileCard], ClaudeMessage.files), so each of the account's devices brings
 /// them down: the phone that sent them, the computer that runs the task, and back.
@@ -10,9 +9,10 @@ import 'dart:io' show File;
 import '../files/files_store.dart';
 import '../friends/file_card.dart';
 import '../me/me.dart' show Me;
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 import '../sms.dart';
-import '../voice/hangout.dart' show OutgoingFile;
+import '../files/chat_uploads.dart' show OutgoingFile;
 
 class ClaudeFiles {
   ClaudeFiles._();
@@ -31,21 +31,20 @@ class ClaudeFiles {
     if (mineKey == null) throw StateError('task attachments need an Uplink account on this device');
     final seed = FileCard.seedOf(mineKey);
     final channel = FileCard.channelOf(seed);
+    final selection = core.filesPicks(paths: paths, sizes: const [], windows: PlatformInfo.isWindows, assistant: true, drop: false);
     final out = <OutgoingFile>[];
-    for (final pick in paths.take(FileCard.mostFiles)) {
-      if (pick.startsWith('content:')) {
-        final kept = await Sms.instance.keepFile(pick);
+    for (final pick in selection.picks) {
+      if (pick.copy) {
+        final kept = await Sms.instance.keepFile(pick.path);
         out.add(OutgoingFile(path: kept.path, name: kept.name, size: kept.size, mime: FileKind.mimeOf(kept.name), owned: true));
       } else {
-        final cleaned = SpaceFile.cleanName(pick.split(PlatformInfo.pathSeparator).last.split('/').last);
-        final name = cleaned.isEmpty ? 'File' : cleaned;
-        out.add(OutgoingFile(path: pick, name: name, size: await File(pick).length(), mime: FileKind.mimeOf(name)));
+        out.add(OutgoingFile(path: pick.path, name: pick.name, size: await File(pick.path).length(), mime: pick.mime));
       }
     }
     if (out.isEmpty) throw StateError('there was nothing to send');
     final files = <SpaceFile>[];
     for (final f in out) {
-      files.add(await FilesStore.instance.uploadForChat(channel, f, byName: Me.instance.username ?? '', thumbMost: FileCard.thumbMost(out.length), moved: () {}));
+      files.add(await FilesStore.instance.uploadForChat(channel, f, byName: Me.instance.username ?? '', thumbMost: selection.thumb, moved: () {}));
     }
     return FileCard(seed: seed, files: files).toJson();
   }

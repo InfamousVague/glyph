@@ -1,0 +1,27 @@
+Create
+Next
+Probe
+Fail
+Next
+Next
+Next
+Next
+Create
+Refuse
+Fail
+Fail
+Fail
+Fail
+Fail
+Fail
+-
+-
+cmd failed with exit code 1
+cmd failed with exit code 1: denied
+cmd failed with exit code -1
+cmd failed with exit code -1: denied
+B:\System32\whoami.exe
+-
+C:\Windows\System32\whoami.exe
+D:\Sys/System32\whoami.exe
+E:\System32\whoami.exe

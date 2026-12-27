@@ -1,0 +1,12 @@
+{"source":"v0.16.6 lib/ui/calls/hangout_screen.dart _releaseCopies selection and lib/ui/inbox/inbox_ui.dart _discardGenerated. Standalone Dart used a recording File.delete and identical discarded/kept paths in both, with owned matching the generated set and kept matching active uploads.","cases":[{"discarded":[],"kept":[],"release":[]},
+{"discarded":[],"kept":["c"],"release":[]},
+{"discarded":[],"kept":["a","b"],"release":[]},
+{"discarded":[["a",false]],"kept":[],"release":[]},
+{"discarded":[["a",false]],"kept":["c"],"release":[]},
+{"discarded":[["a",false]],"kept":["a","b"],"release":[]},
+{"discarded":[["c",true],["a",false],["c",true],["b",true]],"kept":[],"release":["c","b"]},
+{"discarded":[["c",true],["a",false],["c",true],["b",true]],"kept":["c"],"release":["b"]},
+{"discarded":[["c",true],["a",false],["c",true],["b",true]],"kept":["a","b"],"release":["c"]},
+{"discarded":[["b",true],["c",true]],"kept":[],"release":["b","c"]},
+{"discarded":[["b",true],["c",true]],"kept":["c"],"release":["b"]},
+{"discarded":[["b",true],["c",true]],"kept":["a","b"],"release":["c"]}]}

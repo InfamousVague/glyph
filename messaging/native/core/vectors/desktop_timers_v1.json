@@ -1,0 +1,4 @@
+{
+  "source": "v0.16.6 lib/desktop/{mac_quit,wake_watch,link/link}.dart defaults in milliseconds recorded from isolated Dart declarations.",
+  "timers": {"quit":5000,"wake":10000,"request":20000}
+}

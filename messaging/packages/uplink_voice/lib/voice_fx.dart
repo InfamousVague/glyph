@@ -4,9 +4,8 @@ import 'package:flutter/services.dart';
 import 'ducking.dart';
 import 'voice_settings.dart';
 
-/// The microphone's own processing, done natively inside WebRTC's capture path (Matt, 2026-11-15: "build in like krisp
-/// noise supression or other fancy noise suppression tools, add a volume slider for input ... with overboosting";
-/// RNNoise + DeepFilterNet chosen): the sound sent is boosted or lowered and, where chosen, cleaned by RNNoise or
+/// The microphone's own processing, done natively inside WebRTC's capture path (RNNoise + DeepFilterNet chosen): the
+/// sound sent is boosted or lowered and, where chosen, cleaned by RNNoise or
 /// DeepFilterNet before Opus.
 ///
 /// The native halves (channel `ghost/voicefx`) sit in flutter_webrtc's capture post-processing hook: android
@@ -73,7 +72,7 @@ class VoiceFx {
     }
   }
 
-  // --- how loud each voice in a call is (lib/voice/rtc.dart, RtcMedia._readLevelsOnce) -----------------------------
+  // --- how loud each voice in a call is (packages/uplink_voice/lib/rtc.dart, RtcMedia._readLevelsOnce) -----------------------------
 
   /// The native half can say how loud the microphone and each tapped voice are ([levels]): the phone's (android
   /// VoiceFx.kt). Where it can't, a call reads each from its connection's statistics, as it always did.
@@ -108,7 +107,7 @@ class VoiceFx {
     }
   }
 
-  // --- closing a connection off the main thread (lib/voice/rtc.dart, RtcMedia.closeConnection) ----------------------
+  // --- closing a connection off the main thread (packages/uplink_voice/lib/rtc.dart, RtcMedia.closeConnection) ----------------------
 
   /// The native half can close a WebRTC connection off the main thread ([closeAside]): the Mac's
   /// (macos/Runner/VoiceFx.swift).

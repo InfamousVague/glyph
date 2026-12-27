@@ -1,0 +1,54 @@
+{
+  "descriptors": [
+    "{\"id\":\"11111111111111111111111111111111\",\"n\":\"A.txt\",\"z\":4,\"m\":\"text/plain\",\"h\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"k\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\",\"p\":\"AAAAAAAAAAA=\",\"u\":\"B\",\"at\":123}",
+    "{\"id\":\"22222222222222222222222222222222\",\"n\":\"Å.jPg\",\"z\":50,\"m\":\"text/plain\",\"h\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"k\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\",\"p\":\"AAAAAAAAAAA=\",\"c\":4096,\"u\":\"B\",\"at\":99,\"d\":\"Home/Photos\",\"th\":\"AAAA\",\"w\":14,\"ht\":33}",
+    "{\"id\":\"33333333333333333333333333333333\",\"n\":\"b.txt\",\"z\":4,\"m\":\"text/plain\",\"h\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"k\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\",\"p\":\"AAAAAAAAAAA=\",\"u\":\"B\",\"at\":150,\"d\":\"Home\"}"
+  ],
+  "folders": [
+    "Home",
+    "Home/Photos",
+    "Home/data",
+    "Home/data/2",
+    "Space"
+  ],
+  "children": [
+    "Home/data",
+    "Home/Photos"
+  ],
+  "counts": {
+    "Home/Photos": [
+      1,
+      0
+    ],
+    "Home": [
+      2,
+      3
+    ],
+    "Home/data": [
+      0,
+      1
+    ]
+  },
+  "orders": {
+    "newest": [
+      2,
+      0,
+      1
+    ],
+    "oldest": [
+      1,
+      0,
+      2
+    ],
+    "name": [
+      0,
+      2,
+      1
+    ],
+    "size": [
+      1,
+      0,
+      2
+    ]
+  }
+}

@@ -14,6 +14,7 @@ import '../tokens/exact_lines.dart';
 import '../tokens/theme.dart';
 import '../tokens/tokens.dart';
 import 'field_core.dart';
+import 'hover.dart';
 import 'kbd.dart';
 import 'pressable.dart';
 import 'search_field.dart';
@@ -152,6 +153,7 @@ class GlacierCommandPalette extends StatefulWidget {
     required this.open,
     required this.onOpenChange,
     required this.commands,
+    this.matcher = matchCommands,
     required this.onRun,
     this.query,
     this.defaultQuery = '',
@@ -173,6 +175,10 @@ class GlacierCommandPalette extends StatefulWidget {
   /// Every command the palette can run, in the order they should be offered. Priority is the caller's to decide:
   /// the palette filters and groups but never reorders.
   final List<CommandDescriptor> commands;
+
+  /// A client can supply its own matching engine and keep the same rendering,
+  /// grouping, keyboard handling and highlighting.
+  final List<CommandMatch<CommandDescriptor>> Function(List<CommandDescriptor>, String) matcher;
 
   /// Called with the chosen command's id, after the palette has been told to close.
   final ValueChanged<String> onRun;
@@ -283,7 +289,7 @@ class _GlacierCommandPaletteState extends State<GlacierCommandPalette> with Tick
     final opening = widget.open && !oldWidget.open;
     // Every keystroke rebuilds the list, so the cursor has to be re-seated on the new top row: otherwise it keeps an
     // index that now points at a different command, and Enter runs something the user never looked at.
-    if (widget.query != oldWidget.query || !listEquals(widget.commands, oldWidget.commands)) _rematch();
+    if (widget.query != oldWidget.query || widget.matcher != oldWidget.matcher || !listEquals(widget.commands, oldWidget.commands)) _rematch();
     if (opening) {
       _opened();
     } else if (!widget.open && oldWidget.open) {
@@ -307,7 +313,7 @@ class _GlacierCommandPaletteState extends State<GlacierCommandPalette> with Tick
   /// Works the list out again for the query and the commands as they stand, and puts the cursor on the first row
   /// that can be run.
   void _rematch() {
-    _matches = matchCommands(widget.commands, _query);
+    _matches = widget.matcher(widget.commands, _query);
     _groups = groupCommands(_matches);
     final had = _keyOf;
     final next = <String, GlobalKey>{};
@@ -848,7 +854,8 @@ class _GlacierCommandPaletteState extends State<GlacierCommandPalette> with Tick
             canRequestFocus: false,
             button: false,
             selected: active,
-            builder: (context, state) => DecoratedBox(
+            // Pointing at it chooses it.
+            builder: (context, state) => HoverShape.none(child: DecoratedBox(
               decoration: BoxDecoration(color: active ? t.color('glacier-hover') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: t.space(2), horizontal: t.space(3)),
@@ -912,7 +919,7 @@ class _GlacierCommandPaletteState extends State<GlacierCommandPalette> with Tick
                   ],
                 ),
               ),
-            ),
+            )),
           ),
         ),
       ),

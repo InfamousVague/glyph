@@ -1,0 +1,1 @@
+{"choices":[["",true,1,false,false],["-1",true,0,false,false],["0x04",true,5,true,true],["+5",true,6,true,false],["0X64",false,101,true,false],["100",false,101,true,false],[" 101 ",false,102,true,false],["oops",true,1,false,false],["0x1000",false,4097,true,false]],"flush":[["linked",3600000],["username",3600000],["linked",3153600000000],["username",3153600000000]]}

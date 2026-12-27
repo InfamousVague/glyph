@@ -1,0 +1,65 @@
+{
+  "modes": [
+    [
+      "h",
+      false,
+      true
+    ],
+    [
+      "m",
+      true,
+      true
+    ],
+    [
+      "a",
+      true,
+      false
+    ]
+  ],
+  "hues": [
+    "purple",
+    "amber",
+    "blue",
+    "cyan",
+    "green",
+    "coral",
+    "indigo",
+    "orange",
+    "rose",
+    "mint",
+    "magenta",
+    "slate"
+  ],
+  "kinds": [
+    "claude",
+    "codex",
+    "custom"
+  ],
+  "order": [
+    "a",
+    "b",
+    "c"
+  ],
+  "refresh": [
+    true,
+    true,
+    true,
+    false
+  ],
+  "pages": [
+    [
+      3
+    ],
+    [
+      1
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      2
+    ]
+  ]
+}

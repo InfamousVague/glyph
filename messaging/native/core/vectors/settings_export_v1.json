@@ -1,0 +1,8 @@
+[
+  ["sms",[],[[0,"a"],[2,"unknown"],[3,"You"]]],
+  ["sms",[["a","Maya"]],[[0,"Maya"],[2,"Maya"],[3,"You"]]],
+  ["sms",[["a","First"],["a","Last"],["b","Alice"]],[[0,"Last"],[2,"unknown"],[3,"You"]]],
+  ["space",true,[["ours","Maya","Hello",false,false,false,null,null,"You","Hello",null],["a","Alice","",false,true,false,null,null,"Alice","Sticker",null],["b","","Yes?",true,true,false,"Alice","No","Found b","📊 Yes?","Replying to Alice: No"],["b","","Yes",false,false,true,"Vic","Ok","Found b","Yes","In the thread on Vic: Ok"],["c","Matt","note",false,true,false,null,null,"Matt","note",null]]],
+  ["space",false,[["ours","Maya","Hello",false,false,false,null,null,"You","Hello",null],["a","Alice","",false,true,false,null,null,"Alice","Sticker",null],["b","","Yes?",true,true,false,"Alice","No","Someone","📊 Yes?","Replying to Alice: No"],["b","","Yes",false,false,true,"Vic","Ok","Someone","Yes","In the thread on Vic: Ok"],["c","Matt","note",false,true,false,null,null,"Matt","note",null]]],
+  ["zip",[[0,0,"a",4],[0,1,"b",5],[0,2,"",0],[1,0,"",3],[0,0,"c",1]],10,2,2,[[0,0,"files/c"],[0,1,"files/b"]]]
+]

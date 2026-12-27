@@ -1,0 +1,23 @@
+[
+  ["sources",[["a","Account",null,false,["Account","A","A"]],["me","Me","a",false,["Profile","Profile","Background"]],["b","Account","a",false,["Other"]],["c","Account","a",true,["Other"]],["background","Background",null,false,["Background","Edit","Edit"]],["inbox-net","App",null,false,["Hidden"]],["plugin-netnet","Net",null,false,["Keep"]],["emoji-effects","Emoji",null,false,["Emoji","Hidden"]],["voice","Voice",null,false,["Audio"]],["audio","Audio","voice",false,[]],["developer","Developer",null,false,["Visible"]],["privacy","Privacy","a",false,["Blocked"]],["other","Other","a",false,[]],["standalone","Standalone","missing",false,[]]],[["a",null,false],["me",null,false],["b",null,true],["c",null,false],["background",null,false],["plugin-netnet",null,false],["emoji-effects",null,false],["voice",null,false],["audio",null,false],["developer",null,false],["privacy",null,false],["other",null,false],["standalone",null,false],["me","Profile",false],["b","Other",false],["c","Other",false],["background","Edit",false],["plugin-netnet","Keep",false],["voice","Audio",false],["developer","Visible",false],["privacy","Blocked",false]]],
+  ["opened","a",null,false,false,"a",null],
+  ["opened","me","a",false,false,"a",null],
+  ["opened","b","a",false,false,"a",null],
+  ["opened","c","a",true,false,"c",null],
+  ["opened","background",null,false,false,"background",null],
+  ["opened","inbox-net",null,false,false,"inbox-net",null],
+  ["opened","plugin-netnet",null,false,false,"plugin-netnet",null],
+  ["opened","emoji-effects",null,false,false,"emoji-effects",null],
+  ["opened","voice",null,false,false,"voice",null],
+  ["opened","audio","voice",false,false,"voice","Audio"],
+  ["opened","developer",null,false,false,"developer",null],
+  ["opened","privacy","a",false,false,"a","Blocked"],
+  ["opened","other","a",false,true,"other",null],
+  ["opened","standalone","missing",false,false,"standalone",null],
+  ["groups",true,"a",[["plugin-pages",["a","c","d","e","f"],true],["page",["b"],false]]],
+  ["groups",true,"e",[["plugin-pages",["a","c","d","e","f"],true],["page",["b"],false]]],
+  ["groups",true,null,[["plugin-pages",["a","c","d","e","f"],true],["page",["b"],false]]],
+  ["groups",false,"a",[["plugin-pages",["a","c","d"],true],["page",["b"],false]]],
+  ["groups",false,"e",[["plugin-pages",["a","c","d","e"],true],["page",["b"],false]]],
+  ["groups",false,null,[["plugin-pages",["a","c","d"],true],["page",["b"],false]]]
+]

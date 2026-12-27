@@ -1,18 +1,17 @@
-/// Spotify: songs queued by anyone in a circle's call and played to everyone in it from the Spotify app of one of them
-/// (Matt, 2026-11-25: "Please add a spotify plugin for circles that allows a user to add songs to a queue and play them
-/// from spotify"; "I want it to join a voice chat and stream the music over the voice chat i'm in"). The work is
-/// lib/voice/spotify.dart's and the queue's panel is lib/ui/spotify_panel.dart; this puts Spotify in a call's menu and in
+/// Spotify: songs queued by anyone in a circle's call and played to everyone in it from the Spotify app of one of
+/// them. The work is lib/voice/spotify.dart's and the queue's panel is lib/ui/inbox/spotify_panel.dart; this puts Spotify
+/// in a call's menu and in
 /// the space's header while in its call, and the line over the call saying what plays.
 ///
 /// A plugin for a whole circle and nothing else: in a circle's spaces it is there when the circle has it on.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import '../circles/circles.dart';
-import '../ui/spotify_panel.dart';
+import '../ui/inbox/spotify_panel.dart';
 import '../voice/channels.dart';
 
 class SpotifyPlugin extends UplinkPlugin {
@@ -68,7 +67,7 @@ class SpotifyPlugin extends UplinkPlugin {
 
   @override
   List<SlotFill> get slots => [
-        Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? [_open()] : const []),
+        Slots.spaceHeader.fill((place, prefs) => core.pluginVoiceHeader(place.voice, place.inCall) ? [_open()] : const []),
         Slots.callControls.fill((place, prefs) => [_open()]),
         Slots.callBanner.fill((context, place, prefs) => const [MusicLine()]),
       ];

@@ -1,0 +1,336 @@
+{
+  "list": {
+    "channels": [
+      {
+        "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": "Music 🎶",
+        "m": 1,
+        "k": "open"
+      },
+      {
+        "s": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "n": "Lunch",
+        "g": "group"
+      },
+      {
+        "s": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "n": "Notes",
+        "k": "text"
+      },
+      {
+        "s": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "n": "Files",
+        "k": "files"
+      }
+    ],
+    "circles": [],
+    "circles_gone": [],
+    "gone": [],
+    "name": "",
+    "stamp": "d31efd82"
+  },
+  "same": {
+    "same": 1,
+    "stamp": "d31efd82"
+  },
+  "relays": [
+    {
+      "said": null,
+      "answer": null
+    },
+    {
+      "said": 7,
+      "answer": null
+    },
+    {
+      "said": "",
+      "answer": null
+    },
+    {
+      "said": "relay.example.com",
+      "answer": "wss://relay.example.com/hub"
+    },
+    {
+      "said": "wss://relay.example.com/hub",
+      "answer": "wss://relay.example.com/hub"
+    },
+    {
+      "said": "wss://deepspaceshipping.co/hub",
+      "answer": null
+    },
+    {
+      "said": "wss://satellite.im/hub",
+      "answer": null
+    },
+    {
+      "said": "wss://xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.example.com/hub",
+      "answer": null
+    }
+  ],
+  "invalid": {
+    "ok": true
+  },
+  "add": {
+    "ok": true
+  },
+  "removed": {
+    "ok": true
+  },
+  "stale": {
+    "ok": false,
+    "gone": true
+  },
+  "sync": [
+    {
+      "second": 0,
+      "requests": [
+        {
+          "op": "list"
+        },
+        {
+          "op": "forget",
+          "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "op": "add",
+          "s": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "n": "Files",
+          "k": "files"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 8,
+      "requests": [
+        {
+          "op": "list",
+          "have": "one"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 119,
+      "requests": [
+        {
+          "op": "list",
+          "have": "one"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 120,
+      "requests": [
+        {
+          "op": "list",
+          "have": "one"
+        },
+        {
+          "op": "forget",
+          "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "op": "add",
+          "s": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "n": "Files",
+          "k": "files"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 121,
+      "requests": [
+        {
+          "op": "list",
+          "have": "one"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 3599,
+      "requests": [
+        {
+          "op": "list",
+          "have": "one"
+        },
+        {
+          "op": "forget",
+          "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "op": "add",
+          "s": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "n": "Files",
+          "k": "files"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 3600,
+      "requests": [
+        {
+          "op": "list"
+        },
+        {
+          "op": "forget",
+          "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "op": "add",
+          "s": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "n": "Files",
+          "k": "files"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    },
+    {
+      "second": 3608,
+      "requests": [
+        {
+          "op": "list",
+          "have": "one"
+        }
+      ],
+      "channels": [
+        [
+          "Lunch",
+          "group",
+          "voice"
+        ],
+        [
+          "Notes",
+          null,
+          "text"
+        ],
+        [
+          "Files",
+          null,
+          "files"
+        ]
+      ]
+    }
+  ],
+  "refusals": [
+    "The relay server isn't connected.",
+    "Notes is a texting space, with no voice.",
+    "Files is a files space, with no voice."
+  ]
+}

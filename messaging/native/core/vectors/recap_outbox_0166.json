@@ -1,0 +1,82 @@
+[
+  {
+    "maps": false,
+    "key": "summary_outbox_account",
+    "before": "{\"rows\":[[\"tldr\",\"abababababababababababababababababababababababababababababababab\",\"First\",\"system\",1799999998200],[\"chatMap\",\"0303030303030303030303030303030303030303030303030303030303030303\",\"Map\",\"system\",1799999998550],[\"conversation\",\"abababababababababababababababababababababababababababababababab\",\"Later\",\"qwen25\",1799999999100],[\"tldr\",\"1111111111111111111111111111111111111111111111111111111111111111\",\"Too old\",\"system\",1799395200000],[\"tldr\",\"1111111111111111111111111111111111111111111111111111111111111111\",\"Private\",\"garbage\",1800000000000],[\"message\",\"1111111111111111111111111111111111111111111111111111111111111111\",\"Private\",\"system\",1800000000000],[\"tldr\",\"1212121212121212121212121212121212121212121212121212121212121212\",\"Due soon\",\"system\",1799395203000]],\"sent\":{\"0b3fee8d11f135d4a79e7192eb13475b3b06fe301bb2f9d8d01ac96e7758c9a4\":1799999996000,\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\":1800000000000,\"6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d\":1799395200000}}",
+    "sent": {
+      "0b3fee8d11f135d4a79e7192eb13475b3b06fe301bb2f9d8d01ac96e7758c9a4": 1799999996000
+    },
+    "first": [
+      [
+        "conversation",
+        "abababababababababababababababababababababababababababababababab",
+        "Later",
+        "qwen25",
+        1799999999100
+      ],
+      [
+        "tldr",
+        "1212121212121212121212121212121212121212121212121212121212121212",
+        "Due soon",
+        "system",
+        1799395203000
+      ]
+    ],
+    "later": [
+      [
+        "conversation",
+        "abababababababababababababababababababababababababababababababab",
+        "Later",
+        "qwen25",
+        1799999999100
+      ]
+    ]
+  },
+  {
+    "maps": true,
+    "key": "summary_outbox_account",
+    "before": "{\"rows\":[[\"tldr\",\"abababababababababababababababababababababababababababababababab\",\"First\",\"system\",1799999998200],[\"chatMap\",\"0303030303030303030303030303030303030303030303030303030303030303\",\"Map\",\"system\",1799999998550],[\"conversation\",\"abababababababababababababababababababababababababababababababab\",\"Later\",\"qwen25\",1799999999100],[\"tldr\",\"1111111111111111111111111111111111111111111111111111111111111111\",\"Too old\",\"system\",1799395200000],[\"tldr\",\"1111111111111111111111111111111111111111111111111111111111111111\",\"Private\",\"garbage\",1800000000000],[\"message\",\"1111111111111111111111111111111111111111111111111111111111111111\",\"Private\",\"system\",1800000000000],[\"tldr\",\"1212121212121212121212121212121212121212121212121212121212121212\",\"Due soon\",\"system\",1799395203000]],\"sent\":{\"0b3fee8d11f135d4a79e7192eb13475b3b06fe301bb2f9d8d01ac96e7758c9a4\":1799999996000,\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\":1800000000000,\"6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d\":1799395200000}}",
+    "sent": {
+      "0b3fee8d11f135d4a79e7192eb13475b3b06fe301bb2f9d8d01ac96e7758c9a4": 1799999996000
+    },
+    "first": [
+      [
+        "chatMap",
+        "0303030303030303030303030303030303030303030303030303030303030303",
+        "Map",
+        "system",
+        1799999998550
+      ],
+      [
+        "conversation",
+        "abababababababababababababababababababababababababababababababab",
+        "Later",
+        "qwen25",
+        1799999999100
+      ],
+      [
+        "tldr",
+        "1212121212121212121212121212121212121212121212121212121212121212",
+        "Due soon",
+        "system",
+        1799395203000
+      ]
+    ],
+    "later": [
+      [
+        "chatMap",
+        "0303030303030303030303030303030303030303030303030303030303030303",
+        "Map",
+        "system",
+        1799999998550
+      ],
+      [
+        "conversation",
+        "abababababababababababababababababababababababababababababababab",
+        "Later",
+        "qwen25",
+        1799999999100
+      ]
+    ]
+  }
+]

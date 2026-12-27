@@ -1,0 +1,213 @@
+Read
+Verify
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+Read
+Short
+Read
+Short
+Read
+Verify
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+TooLong
+Read
+Short
+Read
+Short
+Read
+Short
+Read
+Short
+Read
+Verify
+TooLong
+TooLong
+Read
+Short
+Read
+Short
+Read
+Short
+Read
+Short
+Read
+Short
+TooLong
+TooLong
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+Rejected
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+assembled file size mismatch|false|0
+hash|false|0
+|false|34
+assembled file SHA-256 mismatch|false|0
+assembled file SHA-256 mismatch|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+incremental transfer failed: oops|false|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+assembled file size mismatch|true|0
+hash|false|0
+|false|34
+assembled file SHA-256 mismatch|true|0
+assembled file SHA-256 mismatch|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+incremental transfer failed: oops|true|0
+Whole
+Whole
+Probe
+Whole
+Done
+Fail
+Probe
+Fail
+true|bytes=2-7
+true|bytes=7-7
+-
+false|bytes=2-7
+false|bytes=7-7
+-
+false|bytes=2-7
+false|bytes=7-7
+-
+false|bytes=2-7
+false|bytes=7-7
+-
+32768|0.05|20|60

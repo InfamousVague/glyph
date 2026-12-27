@@ -16,9 +16,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
+import '../agents/agents.dart' show AgentsManager;
 import '../app_state.dart';
-import '../desktop/link/crypto.dart' show DeskCrypto;
 import 'api.dart';
 import '../store_build.dart';
 
@@ -38,63 +39,58 @@ class ApiServer {
   final ValueNotifier<List<String>?> addresses = ValueNotifier(null);
   final ValueNotifier<String?> problem = ValueNotifier(null);
 
-  // The person's choices: served at all (`api_local`), on the network too (`api_lan`), and on which port.
+  // The person's choices: served at all (`api_local`), agent gateway (`agents_gateway`), on the network too (`api_lan`), and on which port.
   /// Never in the App Store build (lib/store_build.dart), whatever was chosen before.
-  static bool on(AppState app) => !StoreBuild.on && app.flag('api_local', fallback: false);
+  static core.ApiServing serving(AppState app) => core.apiServing(
+    store: StoreBuild.on,
+    local: app.flag('api_local', fallback: false),
+    agents: app.flag('agents_gateway', fallback: false),
+    lan: lan(app),
+    remote: app.flag('api_remote', fallback: false),
+    port: app.choice('api_port', ''),
+  );
+  static bool on(AppState app) => serving(app).local;
+  static bool agentsOn(AppState app) => serving(app).agents;
+  /// The saved switch stays checked while the server is off. Only [serving] decides where to bind.
   static bool lan(AppState app) => app.flag('api_lan', fallback: false);
-  static int port(AppState app) => int.tryParse(app.choice('api_port', '')) ?? defaultPort;
+  static int port(AppState app) => serving(app).port;
 
-  /// The token requests carry, made the first time it is asked for.
   static String token(AppState app) {
-    final t = app.choice('api_token', '');
-    if (t.length >= 32) return t;
-    final made = DeskCrypto.hex(DeskCrypto.randomBytes(24));
-    app.set('api_token', made);
-    return made;
+    final kept = app.choice('api_token', '');
+    final value = core.apiToken(kept);
+    if (kept != value) app.set('api_token', value);
+    return value;
   }
 
-  /// Whether [a] is [b], taking as long wherever they first differ: how long a wrong token took to refuse says nothing
-  /// of how much of it was right (it matters with "Allow from Wi-Fi" on, where anyone on the network may try).
   @visibleForTesting
-  static bool sameText(String a, String b) {
-    final x = utf8.encode(a), y = utf8.encode(b);
-    var differs = x.length ^ y.length;
-    for (var i = 0; i < y.length; i++) {
-      differs |= (i < x.length ? x[i] : 0) ^ y[i];
-    }
-    return differs == 0;
-  }
-
-  /// A new token; whoever had the old one is shut out.
-  static void newToken(AppState app) => app.set('api_token', DeskCrypto.hex(DeskCrypto.randomBytes(24)));
+  static bool sameText(String a, String b) => core.apiSame(a, b);
+  static void newToken(AppState app) => app.set('api_token', core.apiToken(''));
 
   /// Serving as the person's choices say: started, stopped, or started again where the port or Wi-Fi changed.
   Future<void> apply(AppState app) async {
-    final want = on(app);
-    final key = '${lan(app)}:${port(app)}';
-    if (!want) {
+    final settings = serving(app);
+    final key = settings.binding;
+    if (key == null) {
       await stop();
       return;
     }
     if (_server != null && _servingKey == key) return;
     await stop();
     try {
-      final server = await HttpServer.bind(lan(app) ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4, port(app), shared: true);
+      final server = await HttpServer.bind(settings.lan ? InternetAddress.anyIPv4 : InternetAddress.loopbackIPv4, settings.port, shared: true);
       _server = server;
       _servingKey = key;
       problem.value = null;
       server.listen((r) => unawaited(_handle(app, r)), onError: (_) {});
-      final list = ['127.0.0.1:${server.port}'];
-      if (lan(app)) {
+      final addressesHere = <String>[];
+      if (settings.lan) {
         try {
           for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
-            for (final a in i.addresses) {
-              if (!a.isLoopback) list.add('${a.address}:${server.port}');
-            }
+            addressesHere.addAll(i.addresses.map((a) => a.address));
           }
         } catch (_) {}
       }
-      addresses.value = list;
+      if (identical(server, _server)) addresses.value = core.apiAddresses(port: server.port, lan: settings.lan, addresses: addressesHere);
     } catch (e) {
       addresses.value = null;
       problem.value = 'Couldn\'t serve the API on port ${port(app)}: $e';
@@ -114,63 +110,39 @@ class ApiServer {
   /// to match.
   Future<void> _handle(AppState app, HttpRequest r) async {
     final res = r.response;
-    Future<void> send(int status, Object? body) async {
-      res.statusCode = status;
+    Future<void> send(core.ApiRoute answer) async {
+      res.statusCode = answer.status;
       res.headers.contentType = ContentType.json;
-      res.write(jsonEncode(body));
+      res.write(answer.answer!);
       await res.close();
     }
 
     try {
-      final path = r.uri.path;
-      if (path == '/' || path.isEmpty) {
+      if (core.apiIntro(r.uri.path) case final greeting?) {
         res.headers.contentType = ContentType.text;
-        res.write('Uplink API. GET /api with "Authorization: Bearer <token>" (Settings › API) lists every method.\n');
+        res.write(greeting);
         await res.close();
         return;
       }
-      final auth = r.headers.value(HttpHeaders.authorizationHeader) ?? '';
-      if (!sameText(auth, 'Bearer ${token(app)}')) {
-        await send(401, {'ok': false, 'error': const ApiError('unauthorized', 'The token (Settings › API) is needed: "Authorization: Bearer <token>".').toJson()});
+      final settings = serving(app);
+      final gate = core.apiGate(
+        verb: r.method,
+        auth: r.headers.value(HttpHeaders.authorizationHeader) ?? '',
+        token: settings.local ? token(app) : '',
+        local: settings.local,
+        agents: settings.agents,
+        loopback: r.connectionInfo?.remoteAddress.isLoopback ?? false,
+      );
+      final agent = gate.bearer == null ? null : await AgentsManager.instance.byToken(gate.bearer!);
+      if (agent == null && gate.refusal != null) {
+        await send(gate.refusal!);
         return;
       }
-      if (!path.startsWith('/api')) {
-        await send(404, {'ok': false, 'error': const ApiError('not_found', 'Everything is under /api.').toJson()});
-        return;
-      }
-      final name = path == '/api' || path == '/api/' ? null : Uri.decodeComponent(path.substring(5));
-      if (r.method == 'GET') {
-        if (name == null) {
-          await send(200, {'ok': true, 'result': Api.instance.describe()});
-          return;
-        }
-        final m = Api.instance.method(name);
-        await send(m == null ? 404 : 200, m == null ? {'ok': false, 'error': ApiError('not_found', 'No method called "$name".').toJson()} : {'ok': true, 'result': m.toJson()});
-        return;
-      }
-      if (r.method != 'POST') {
-        await send(405, {'ok': false, 'error': const ApiError('bad_params', 'GET to read the documentation, POST to call.').toJson()});
-        return;
-      }
-      final text = await utf8.decoder.bind(r).join();
-      Object? body;
-      try {
-        body = text.trim().isEmpty ? const <String, Object?>{} : jsonDecode(text);
-      } catch (_) {
-        await send(400, {'ok': false, 'error': const ApiError('bad_params', 'The body is not JSON.').toJson()});
-        return;
-      }
-      if (body is! Map) {
-        await send(400, {'ok': false, 'error': const ApiError('bad_params', 'The body should be a JSON object.').toJson()});
-        return;
-      }
-      final request = name == null ? body.cast<String, Object?>() : {'method': name, 'params': body};
-      final answer = await Api.instance.answer(request, via: 'http');
-      final error = answer['error'] as Map?;
-      await send(answer['ok'] == true ? 200 : (error?['code'] == 'not_found' ? 404 : (error?['code'] == 'bad_params' ? 400 : 500)), answer);
+      final text = gate.body ? await utf8.decoder.bind(r).join() : '';
+      await send(await Api.instance.route(r.method, Uri.decodeComponent(r.uri.path), text, via: gate.via, agent: agent));
     } catch (e) {
       try {
-        await send(500, {'ok': false, 'error': ApiError('failed', '$e').toJson()});
+        await send(core.apiAnswer(result: '', code: 'failed', message: '$e'));
       } catch (_) {}
     }
   }

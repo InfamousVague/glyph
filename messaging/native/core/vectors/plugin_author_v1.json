@@ -1,0 +1,17 @@
+[
+  {
+    "template": "tool",
+    "bytes": "{\"description\":\"Enter a meeting length and adjust the number of people to see how many whole minutes each speaker has.\",\"format\":\"uplink-plugin/1\",\"hue\":\"blue\",\"id\":\"devstarter\",\"labels\":[\"work\"],\"name\":\"Meeting timer\",\"permissions\":[\"ui.tool\",\"copy\"],\"rules\":{\"tool\":{\"buttons\":{\"Add person\":{\"people\":[[\"read\",\"people\"],1,[\"add\"]]},\"Copy time\":{\"copy\":[[\"read\",\"minutes\"],[\"number\"],[\"read\",\"people\"],[\"div\"],[\"text\"],\" min\",[\"concat\"]]},\"Remove person\":{\"people\":[[\"read\",\"people\"],1,[\"gt\"],[\"read\",\"people\"],1,[\"sub\"],1,[\"if\"]]}},\"inputs\":{\"minutes\":\"Minutes available\"},\"lines\":{\"People\":[[\"read\",\"people\"]],\"Time per person\":[[\"read\",\"minutes\"],[\"number\"],[\"read\",\"people\"],[\"div\"],[\"text\"],\" min\",[\"concat\"]]},\"slots\":[\"workspace.menu\",\"call.controls\",\"conversation.composer\"],\"state\":{\"people\":2}}},\"shelf\":\"tools\",\"symbol\":\"clock\",\"tagline\":\"Split meeting time between speakers\",\"version\":\"1.0.0\"}",
+    "sha256": "931810a8f79f783dc55f2bb134c43f31678ca19c1411c6a740c4d3182448c1e0"
+  },
+  {
+    "template": "sounds",
+    "bytes": "{\"description\":\"Tap a cue to play it for other people who have the same plugin enabled. Change the volume or mute sounds on this device.\",\"format\":\"uplink-plugin/1\",\"hue\":\"amber\",\"id\":\"devstarter\",\"labels\":[\"events\"],\"name\":\"Stage cues\",\"permissions\":[\"ui.tool\",\"call.sounds\"],\"rules\":{\"tool\":{\"pads\":[{\"label\":\"Welcome\",\"stock\":\"tada\"},{\"label\":\"Applause\",\"stock\":\"applause\"},{\"label\":\"Ready?\",\"stock\":\"drumroll\"},{\"label\":\"Time is up\",\"stock\":\"ding\"}],\"slots\":[\"call.controls\",\"space.header\"]}},\"shelf\":\"tools\",\"symbol\":\"megaphone\",\"tagline\":\"Play short sounds during a call\",\"version\":\"1.0.0\"}",
+    "sha256": "b228162a9b17821e0be4d58760d2949efc556f95dcf2451805d0c55dd67b19d4"
+  },
+  {
+    "template": "music",
+    "bytes": "{\"description\":\"Speakers can queue Spotify tracks and control playback. A DJ can explicitly share their desktop player with the call.\",\"format\":\"uplink-plugin/1\",\"hue\":\"green\",\"id\":\"devstarter\",\"labels\":[\"events\"],\"name\":\"Listening room\",\"permissions\":[\"ui.tool\",\"call.music\",\"call.dj\"],\"rules\":{\"tool\":{\"buttons\":{\"Request a song\":{\"music.add\":[[\"read\",\"track\"],[\"trim\"]]}},\"inputs\":{\"track\":\"Spotify track link\"},\"lines\":{\"On deck\":[[\"read\",\"music.live\"],[\"read\",\"music.waiting\"],[\"text\"],\" waiting\",[\"concat\"],\"Waiting for a DJ\",[\"if\"]],\"Status\":[[\"read\",\"music.playing\"],\"Playing\",\"Idle\",[\"if\"]]},\"music\":{\"host\":true,\"provider\":\"spotify\"},\"slots\":[\"call.controls\",\"space.header\"]}},\"shelf\":\"tools\",\"symbol\":\"play\",\"tagline\":\"Build a shared playlist in a circle call\",\"version\":\"1.0.0\"}",
+    "sha256": "695ca8c672d33ea4ac745453a525ade4b9df41cdb0a151a860adc85bc6f5c28c"
+  }
+]

@@ -1,0 +1,306 @@
+{
+  "mime": [
+    {
+      "input": "video/mp4",
+      "held": "video/mp4"
+    },
+    {
+      "input": "AUDIO/OGG",
+      "held": "audio/ogg"
+    },
+    {
+      "input": "VIDEO/3GPP+X",
+      "held": "video/3gpp+x"
+    },
+    {
+      "input": "video/",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "video/x-ms-asx",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "video/x-ms-wmx",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "audio/x-scpls",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "video/smil",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "audio/realaudio",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "audio/mpegurl",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "video/mp4; codecs=abc",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "text/html",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "image/svg+xml",
+      "held": "application/octet-stream"
+    },
+    {
+      "input": "audio/a\n",
+      "held": "application/octet-stream"
+    }
+  ],
+  "cache": [
+    {
+      "held": [],
+      "at": null,
+      "first": 1,
+      "last": 10,
+      "result": [
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1
+      ]
+    },
+    {
+      "held": [
+        0,
+        3,
+        2
+      ],
+      "at": 3,
+      "first": 4,
+      "last": 10,
+      "result": [
+        2,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5,
+        4
+      ]
+    },
+    {
+      "held": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "at": 3,
+      "first": 12,
+      "last": 20,
+      "result": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "held": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "at": 3,
+      "first": 11,
+      "last": 20,
+      "result": [
+        18,
+        17,
+        16,
+        15,
+        14,
+        13,
+        12,
+        11
+      ]
+    },
+    {
+      "held": [
+        3,
+        2,
+        1
+      ],
+      "at": 5,
+      "first": 2,
+      "last": 13,
+      "result": [
+        12,
+        11,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5
+      ]
+    },
+    {
+      "held": [
+        0,
+        1
+      ],
+      "at": 1,
+      "first": 10,
+      "last": 23,
+      "result": [
+        0,
+        1,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10
+      ]
+    },
+    {
+      "held": [
+        1,
+        2
+      ],
+      "at": 1,
+      "first": 0,
+      "last": 0,
+      "result": [
+        1,
+        2,
+        0
+      ]
+    }
+  ],
+  "folder": [
+    {
+      "space": null,
+      "root": null,
+      "name": "My files",
+      "text": "{\"root\":\"\"}"
+    },
+    {
+      "space": null,
+      "root": "/Users/Matt/Test",
+      "name": "My files",
+      "text": "{\"root\":\"/Users/Matt/Test\"}"
+    },
+    {
+      "space": "ABC-1",
+      "root": null,
+      "name": "Friends",
+      "text": "{\"root\":\"\",\"name\":\"Friends\"}"
+    },
+    {
+      "space": "ABC-1",
+      "root": "C:\\data\\old",
+      "name": "∂𝄞\nnew",
+      "text": "{\"root\":\"C:\\\\data\\\\old\",\"name\":\"∂𝄞\\nnew\"}"
+    }
+  ],
+  "names": [
+    {
+      "input": ".ds_store",
+      "hidden": true,
+      "cached": ".ds_store"
+    },
+    {
+      "input": "~$tmp",
+      "hidden": true,
+      "cached": "~$tmp"
+    },
+    {
+      "input": "desktop.ini",
+      "hidden": true,
+      "cached": "desktop.ini"
+    },
+    {
+      "input": "Icon\r",
+      "hidden": true,
+      "cached": "Icon\r"
+    },
+    {
+      "input": "abc",
+      "hidden": false,
+      "cached": "abc"
+    },
+    {
+      "input": "Thumbs.DB",
+      "hidden": true,
+      "cached": "Thumbs.DB"
+    },
+    {
+      "input": "movie:1.mp4",
+      "hidden": false,
+      "cached": "movie_1.mp4"
+    },
+    {
+      "input": "A/B\\C",
+      "hidden": false,
+      "cached": "A_B_C"
+    },
+    {
+      "input": "∂𝄞",
+      "hidden": false,
+      "cached": "∂𝄞"
+    }
+  ],
+  "wait": [
+    {
+      "now": 0,
+      "turn": 0,
+      "writes": 3,
+      "wait": -3670000
+    },
+    {
+      "now": 101,
+      "turn": 100,
+      "writes": 3,
+      "wait": -3670000
+    },
+    {
+      "now": 100,
+      "turn": 101,
+      "writes": 3,
+      "wait": -3669999
+    },
+    {
+      "now": 1,
+      "turn": 4000001,
+      "writes": 0,
+      "wait": 0
+    },
+    {
+      "now": 500,
+      "turn": 4600000,
+      "writes": 3,
+      "wait": 929500
+    }
+  ]
+}

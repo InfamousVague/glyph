@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:io';
 import '../platform_info.dart';
@@ -8,7 +9,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import '../files/held_player.dart';
 
 /// Playing a voice message on a computer with no native player for one (GMFB-32): Windows and Linux, by libmpv through
-/// media_kit, which the app's video player already carries (lib/ui/video_engine.dart). The Mac and the iPhone play with
+/// media_kit, which the app's video player already carries (lib/ui/calls/video_engine.dart). The Mac and the iPhone play with
 /// DeskSound.swift. It tells where it has got to as theirs does (`{part, position, duration, playing}` in
 /// milliseconds), to [heard], which lib/desktop/platform.dart hands on to the screens.
 class DeskPlayer {
@@ -34,16 +35,17 @@ class DeskPlayer {
   /// Plays part [part]'s sound ([bytes] the first time; null goes on with the one paused): null, or why it can't.
   static Future<String?> play(int part, Uint8List? bytes) async {
     final had = _player;
-    if (had != null && _part == part) {
-      await had.play();
+    final step = core.deskVoiceStep(current: had == null ? null : _part, part: part, bytes: bytes?.length ?? 0);
+    if (step == core.DeskVoiceStep.resume) {
+      await had!.play();
       return null;
     }
     await halt();
-    if (bytes == null || bytes.isEmpty) return 'the sound isn\'t here';
+    if (step == core.DeskVoiceStep.absent) return 'the sound isn\'t here';
     try {
       final dir = Directory('${Directory.systemTemp.path}${PlatformInfo.pathSeparator}ghost-voice-play')..createSync(recursive: true);
       final file = File('${dir.path}${PlatformInfo.pathSeparator}part-$part.m4a');
-      await file.writeAsBytes(bytes, flush: true);
+      await file.writeAsBytes(bytes!, flush: true);
       final player = heldPlayer();
       _player = player;
       _part = part;
@@ -60,7 +62,7 @@ class DeskPlayer {
           _at = p;
           // A few times a second is enough for the line under the button.
           final now = DateTime.now();
-          if (now.difference(_said) >= const Duration(milliseconds: 120)) {
+          if (core.deskVoiceProgress(now.difference(_said).inMicroseconds)) {
             _said = now;
             _say();
           }

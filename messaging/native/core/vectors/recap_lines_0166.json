@@ -1,0 +1,153 @@
+{
+  "rows": [
+    [
+      "hello there",
+      "photo",
+      "hello there"
+    ],
+    [
+      "a **bold** b",
+      "photo",
+      "a bold b"
+    ],
+    [
+      "a *it* b _too_",
+      "photo",
+      "a it b too"
+    ],
+    [
+      "~~gone~~ now",
+      "photo",
+      "gone now"
+    ],
+    [
+      "run `ls -la` here",
+      "photo",
+      "run ls -la here"
+    ],
+    [
+      "**bold *and it***",
+      "photo",
+      "bold and it"
+    ],
+    [
+      "***both***",
+      "photo",
+      "both"
+    ],
+    [
+      "*a **b** c*",
+      "photo",
+      "a b c"
+    ],
+    [
+      "~~**x**~~",
+      "photo",
+      "x"
+    ],
+    [
+      "2*3*4 = 24",
+      "photo",
+      "2*3*4 = 24"
+    ],
+    [
+      "snake_case_name",
+      "photo",
+      "snake_case_name"
+    ],
+    [
+      "a * b * c",
+      "photo",
+      "a * b * c"
+    ],
+    [
+      "** not bold **",
+      "photo",
+      "** not bold **"
+    ],
+    [
+      "*unclosed",
+      "photo",
+      "*unclosed"
+    ],
+    [
+      "****",
+      "photo",
+      "****"
+    ],
+    [
+      "||",
+      "photo",
+      "||"
+    ],
+    [
+      "``",
+      "photo",
+      "``"
+    ],
+    [
+      "5 > 3",
+      "photo",
+      "5 > 3"
+    ],
+    [
+      "**one\ntwo**",
+      "photo",
+      "**one two**"
+    ],
+    [
+      "*a*\n*b*",
+      "photo",
+      "a b"
+    ],
+    [
+      "  ",
+      null,
+      ""
+    ],
+    [
+      "  ",
+      "photo",
+      "Picture"
+    ],
+    [
+      "  ",
+      "video",
+      "Video"
+    ],
+    [
+      "  ",
+      "sticker",
+      "Sticker"
+    ],
+    [
+      "  ",
+      "audio",
+      "Audio"
+    ],
+    [
+      "  ",
+      "gif",
+      "File"
+    ],
+    [
+      "  ",
+      "",
+      "File"
+    ]
+  ],
+  "lines": [
+    [
+      "one  two ",
+      "one  two"
+    ],
+    [
+      "﻿First\t \n next!",
+      "First next!"
+    ],
+    [
+      "  one  two ﻿ three",
+      "one two three"
+    ]
+  ]
+}

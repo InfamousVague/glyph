@@ -16,18 +16,23 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/me/me.dart' show MeError;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
 import 'package:ghost_messaging/net/hub_link_io.dart' as io;
-import 'package:ghost_messaging/net/relay_ask.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/tor_core.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/site.dart';
 
+import '../../tool/ci/journey_step.dart';
+import '../support/listed_friends.dart';
 import 'live_kit.dart';
 
 void main() {
@@ -35,6 +40,7 @@ void main() {
   setUpAll(openNetwork);
 
   test('through Tor: the core comes in, the box is signed in to through Tor and then at its onion, and a packet passes', () async {
+    print(JourneyStep.torBootstrap.marker);
     final core = TorCore.open();
     if (core == null) return markTestSkipped('no core with Tor in it: set GHOST_P2P_LIB to one');
     final dir = await Directory.systemTemp.createTemp('uplink_live_tor');
@@ -59,13 +65,19 @@ void main() {
     print('Tor in after ${DateTime.now().difference(t0).inMilliseconds} ms');
 
     // A site sees Tor.
+    print(JourneyStep.torExitCheck.marker);
     final client = HttpClient();
-    final res = await (await client.getUrl(Uri.parse('https://check.torproject.org/api/ip'))).close().timeout(const Duration(seconds: 90));
-    final seen = jsonDecode(await utf8.decodeStream(res)) as Map;
-    client.close(force: true);
-    expect(seen['IsTor'], isTrue);
+    try {
+      final res = await (await client.getUrl(Uri.parse('https://check.torproject.org/api/ip'))).close().timeout(const Duration(seconds: 90));
+      expect(res.statusCode, HttpStatus.ok);
+      final seen = jsonDecode(await utf8.decodeStream(res)) as Map;
+      expect(seen['IsTor'], isTrue);
+    } finally {
+      client.close(force: true);
+    }
 
     // The box through Tor: its hello says its onion, which the app keeps.
+    print(JourneyStep.torRelaySignIn.marker);
     expect(Tunnel.instance.onionOf(backendHost), isNull, reason: 'an onion known before any hello');
     final first = HubCarrier(url: box.hub, signer: KeysSigner(NetKeys.generate()), dial: _tunnelDial);
     addTearDown(first.stop);
@@ -79,8 +91,8 @@ void main() {
     expect(onion, isNotNull, reason: 'the box\'s hello named no onion');
     await first.stop();
 
-    // Signed in again, now at the onion, cold (nothing has gone there yet), with the app's own ten seconds a dial: what
-    // an app through Tor does next, after its first hello.
+    // Sign in again using the cold onion and the app's Tor dial allowance.
+    print(JourneyStep.torOnionSignIn.marker);
     final tor = HubCarrier(url: box.hub, signer: KeysSigner(NetKeys.generate()), dial: _tunnelDial);
     addTearDown(tor.stop);
     final got = <Arrived>[];
@@ -100,6 +112,7 @@ void main() {
     expect(dials.where((d) => d != 'up'), isEmpty, reason: 'a dial at the onion ran out of the app\'s allowance: the app said "could not be reached" and waited before trying again');
 
     // A packet to it from an install not using Tor.
+    print(JourneyStep.torPacket.marker);
     final clear = HubCarrier(url: box.hub, signer: KeysSigner(NetKeys.generate()), dial: _direct);
     addTearDown(clear.stop);
     final before = _connections.length;
@@ -114,17 +127,23 @@ void main() {
 
     // A relay asked something itself, through Tor: checked before the app moves there (Settings › Routes), and a
     // username looked up at a friend's relay. Each is given as long as a dial through Tor is (dialGiven), not its own
-    // eight or ten seconds, which a cold onion (17 to 85 s) outran (found with the live suite, 2026-12-11; Matt: "start
-    // on … anything else you found").
-    expect([dialGiven(box.hub, checkRelayWithin), dialGiven(box.hub, whoisAtWithin)], everyElement(greaterThan(const Duration(seconds: 60))));
+    // eight or ten seconds, which a cold onion (17 to 85 s) outran (found with the live suite, 2026-12-11).
+    print(JourneyStep.torRelayCheck.marker);
+    expect([for (final within in [checkRelayWithin, const Duration(seconds: 10)]) dialGiven(box.hub, within)], everyElement(greaterThan(const Duration(seconds: 60))));
     t = DateTime.now();
     final check = await checkRelay(box.hub, connect: _tunnelDial);
     print('the box checked through Tor in ${DateTime.now().difference(t).inMilliseconds} ms: ${check.problem ?? 'answered'}');
     expect(check.problem, isNull);
     expect(check.relay?.fed, isTrue);
+    print(JourneyStep.torLookup.marker);
     t = DateTime.now();
     final nobody = 'nobody${NetCrypto.hex(NetCrypto.randomBytes(5))}';
-    expect(await whoisAt(box.hub, nobody, dial: _tunnelDial), isNull, reason: 'a name nobody holds');
+    final seat = AppCore();
+    final homes = Homes(signer: KeysSigner(NetKeys.generate()), read: (_) => '', write: (_, _) {}, dial: _tunnelDial, core: seat);
+    addTearDown(homes.dispose);
+    final friends = Buddies(ListedFriends(), seat: seat);
+    await friends.start();
+    await expectLater(friends.add('$nobody@$backendHost'), throwsA(isA<MeError>().having((e) => e.message, 'message', startsWith('Nobody has the username'))));
     print('a username looked up at the box through Tor in ${DateTime.now().difference(t).inMilliseconds} ms');
     expect(_connections.where((c) => c.host == backendHost).toList().reversed.take(2).map((c) => c.onion), [onion, onion], reason: 'each asked at the onion: $_connections');
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 8)));

@@ -5,8 +5,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
+
+import '../support/chunk_seal.dart';
 
 void main() {
   test('time to the first playable bytes for an open-ended range', () async {
@@ -14,7 +16,7 @@ void main() {
     const id = '00112233445566778899aabbccddeeff';
     final data = Uint8List(size)..[0] = 17;
     final key = NetCrypto.randomBytes(32), prefix = NetCrypto.randomBytes(8);
-    final sealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: data));
+    final sealed = sealRun(key: key, prefix: prefix, fileId: id, size: size, first: 0, plain: data);
     final file = SpaceFile(
       id: id,
       name: 'clip.mkv',

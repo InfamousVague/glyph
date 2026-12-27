@@ -1,0 +1,168 @@
+Recover
+Recover
+Recover
+Recover
+Recover
+Recover
+Recover
+Recover
+Recover
+Refuse
+Refuse
+Refuse
+Refuse
+Refuse
+Refuse
+Refuse
+Refuse
+Refuse
+Link,Refuse
+Link,Refuse
+Link,Recover
+Link,Refuse
+Link,Refuse
+Link,Recover
+Link,Refuse
+Link,Refuse
+Link,Recover
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Recover
+Key,Recover
+Key,Recover
+Key,Recover
+Key,Recover
+Key,Recover
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Refuse
+Key,Link,Refuse
+Key,Link,Refuse
+Key,Link,Recover
+Key,Link,Refuse
+Key,Link,Refuse
+Key,Link,Recover
+Publish||
+Publish||old-key,old-link
+Publish||
+Publish||old-key,old-link
+Key,Publish|new-key|
+Key,Publish|new-key|old-key,old-link
+Key,Link,Publish|new-key,new-link|
+Key,Link,Publish|new-key,new-link|old-key,old-link
+false|
+false|activity
+true|marks
+true|marks,activity
+true|marks
+true|marks,activity
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+true|
+true|activity
+true|marks
+true|marks,activity
+true|marks
+true|marks,activity
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+false|
+false|activity
+true|marks
+true|marks,activity
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+snapshot
+false false
+false false
+false true
+false true
+false false
+false false
+false false
+false false
+true false
+false false
+false false
+false false
+false false
+true false
+false false
+false false
+false false
+false false
+true false
+false false
+false false
+false true
+false true
+false true
+false false
+false false
+true false
+true false
+true false
+false false
+false false
+true false
+true false
+true false
+false false
+false false
+true false
+true false
+true false
+false false
+0 0
+3 380

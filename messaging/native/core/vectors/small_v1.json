@@ -1,0 +1,32 @@
+{
+  "games": [
+    ["C:\\Steam\\steamapps\\common\\Sea Run\\bin\\play.exe", [], "Sea Run"],
+    ["C:\\Steam\\steamapps\\common\\Sea Run\\CrashHelper.exe", [], null],
+    ["/SteamApps/Common/Wallpaper_Engine/wallpaper64.exe", [], null],
+    ["/SteamApps/Common/Wallpaper_Engine/wallpaper64.exe", ["Wallpaper64"], "wallpaper64"],
+    ["/SteamApps/Common/Proton 9/java", [], null],
+    ["/Applications/RuneLite.app/Contents/MacOS/runner", [], "Old School RuneScape"],
+    ["/Applications/Race.app/Contents/PlugIns/Sub.app/Contents/MacOS/runner", ["Race.app"], "Race"],
+    ["/usr/bin/Race.app/Contents/MacOS/runner", ["Race"], null],
+    ["C:\\Games\\.minecraft\\runtime\\bin\\javaw.exe", [], "Minecraft"],
+    ["D:\\games\\outside.EXE", ["Outside.exe"], "outside"],
+    ["D:\\programs\\outside.exe", [], null],
+    ["C:\\Games\\steamapps\\common\\Game.exe", [], null]
+  ],
+  "players": [["Spotify.exe",true],["com.apple.AppleMusic",true],["Amazon Music",true],["Youtube Music",true],["chrome.exe",false],["Video",false],["",false],[null,false]],
+  "paragraphs": [
+    [[], ""],
+    [["  ","  One  ","Two\nlines",""], "One\n\nTwo\nlines"],
+    [["  📎 list\nmore\nthird","📎single\nkeep both"], "📎 list\n\n📎single\nkeep both"],
+    [["  日  ","🌙"], "日\n\n🌙"]
+  ],
+  "looks": [
+    ["GT1",[1,16,20,24,28,34,43,230,234,240,122,162,247,68,117,115,107],"Dusk",null],
+    ["GT2",[6,255,255,255,240,240,240,0,0,0,0,128,255,230,151,165],"日","mono"],
+    ["GT2",[1,16,20,24,28,34,43,230,234,240,122,162,247,65],null,null],
+    ["GT1",[7,16,20,24,28,34,43,230,234,240,122,162,247,65],null,null],
+    ["GT1",[1,16,20,24,28,34,43,16,20,24,122,162,247,65],null,null],
+    ["GT1",[1,16,20,24,28,34,43,230,234,240,122,162,247,10,65],null,null],
+    ["GT1",[1,16,20,24,28,34,43,230,234,240,122,162,247,195,40],null,null]
+  ]
+}

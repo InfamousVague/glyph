@@ -3,15 +3,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../art/app_icon.dart' show AppIcon, LucideIcon;
-import '../../art/lucide.g.dart' show Lucide;
+import '../../art/app_icon.dart' show AppIcon, Lucide, LucideIcon;
 import '../../kit/settings_type.dart';
 import '../../packs/pack_paint.dart';
 import 'bevel.dart';
 import 'retro_button.dart';
 
-/// The smaller pieces Dial-Up's layout is made of (lib/looks.dart): what the app's own widgets turn into while
-/// [isDialup] (lib/ui/common.dart's GhostPage, IconTap and Avatar, the composer, the navigation, the list).
+/// The smaller pieces Dial-Up's layout is made of (lib/appearance/looks.dart): what the app's own widgets turn into while
+/// [isDialup] (lib/ui/common/common.dart's GhostPage, IconTap and Avatar, the composer, the navigation, the list).
 
 /// What stands on a title bar's band: the page's ink, and the words and icons drawn in it, are the band's white, so a
 /// page's own header (a face, a name, a line under it) and its icon buttons read there without knowing they are on
@@ -25,7 +24,7 @@ class DialupBand extends StatelessWidget {
 }
 
 /// The silver panel along a page's foot (the composer's): the page's ground is the window's silver there, so what a
-/// conversation draws on the page's ground under its words (lib/ui/thread.dart's composer) is the panel's.
+/// conversation draws on the page's ground under its words (lib/ui/chat/thread.dart's composer) is the panel's.
 class DialupPanel extends StatelessWidget {
   const DialupPanel({super.key, required this.child});
   final Widget child;
@@ -48,7 +47,7 @@ class DialupWell extends StatelessWidget {
 }
 
 /// Round buttons that are to stand up off the panel as raised [RetroButton]s (the composer's +, stickers,
-/// microphone): an IconTap (lib/ui/common.dart) under this draws as one. Elsewhere an IconTap is a flat tool button,
+/// microphone): an IconTap (lib/ui/common/common.dart) under this draws as one. Elsewhere an IconTap is a flat tool button,
 /// as the era's toolbars and title bars had them, which shows its bevel only while it is held.
 class RetroIcons extends InheritedWidget {
   const RetroIcons({super.key, required super.child});
@@ -83,7 +82,10 @@ class DialupTool extends StatelessWidget {
         final off = onPressed == null;
         final held = state.pressed && !off;
         final ink = color ?? t.color('app-ink');
-        final mark = Opacity(opacity: off ? 0.4 : 1, child: this.mark ?? AppIcon(icon, size: size, color: ink));
+        final iconInk = off ? ink.withValues(alpha: ink.a * 0.4) : ink;
+        final mark = this.mark != null
+            ? (off ? Opacity(opacity: 0.4, child: this.mark) : this.mark!)
+            : AppIcon(icon, size: size, color: iconInk);
         return GlacierFocusRing(
           visible: state.focused,
           radius: 0,
@@ -116,8 +118,7 @@ class DialupFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final ring = Bevel.ringOf(context);
     // Where the look draws with a resource pack (lib/packs/): round, inside the pack's own orb, as the game frames
-    // what stands by its map (Matt, 2026-11-27: "find a different look for the profile pictures make them inside a
-    // circle like shown", with a picture of one). The orb's ring is 4 of its 34 pixels each side.
+    // what stands by its map. The orb's ring is 4 of its 34 pixels each side.
     final orb = packOf(context.tokens)?[_orbName];
     if (orb != null) {
       final inner = (size * 26 / 34).floorToDouble();
@@ -137,7 +138,7 @@ class DialupFace extends StatelessWidget {
 }
 
 /// A round face inside the pack's own orb where the look draws with a pack (lib/packs/), and [child] as it is
-/// otherwise: a profile's picture wherever it is shown (lib/ui/profile_card.dart's ProfileFace), as [DialupFace]
+/// otherwise: a profile's picture wherever it is shown (lib/ui/people/profile_card.dart's ProfileFace), as [DialupFace]
 /// frames a conversation's.
 class PackOrb extends StatelessWidget {
   const PackOrb({super.key, required this.size, required this.child});
@@ -159,9 +160,7 @@ class PackOrb extends StatelessWidget {
   }
 }
 
-/// The corner a face in a call is drawn with under [t], and its talking rings with it (Matt, 2026-11-27: "in voice chat
-/// I should have the square icons with the talking wobbles being square like they are in the sidebar and make the
-/// profile pictures a squircle with the same texture outline we use for the user profile pictures"): null in a look of
+/// The corner a face in a call is drawn with under [t], and its talking rings with it: null in a look of
 /// round faces; 0, a square, in Dial-Up; and where the look draws with a resource pack, a squircle's, the corner the
 /// pack's orb has when it is drawn for a face of 44.
 double? voiceCorner(Tokens t, double size) {

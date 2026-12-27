@@ -1,0 +1,502 @@
+{
+  "reports": [
+    {
+      "code": 0,
+      "out": "{\"result\":\" All done! \",\"total_cost_usd\":2.593}",
+      "err": "",
+      "stopped": true,
+      "commits": "",
+      "fix": "Stopped.\nstat\n\nAll done!\n\nWorktree: dir · $2.59",
+      "release": "Stopped the release of 1.2.3.\nAll done!\n\nIts clean copy is kept at dir.\n$2.59"
+    },
+    {
+      "code": 0,
+      "out": "{\"result\":\" All done! \",\"total_cost_usd\":2.593}",
+      "err": "",
+      "stopped": true,
+      "commits": "abc one\ndef two",
+      "fix": "Stopped.\n- abc one\n- def two\nstat\n\nAll done!\n\nWorktree: dir · $2.59",
+      "release": "Stopped the release of 1.2.3.\nAll done!\n\nIts clean copy is kept at dir.\n$2.59"
+    },
+    {
+      "code": 0,
+      "out": "{\"result\":\" All done! \",\"total_cost_usd\":2.593}",
+      "err": "",
+      "stopped": false,
+      "commits": "",
+      "fix": "Done, with nothing committed.\nstat\n\nAll done!\n\nWorktree: dir · $2.59",
+      "release": "All done!\n\n$2.59"
+    },
+    {
+      "code": 0,
+      "out": "{\"result\":\" All done! \",\"total_cost_usd\":2.593}",
+      "err": "",
+      "stopped": false,
+      "commits": "abc one\ndef two",
+      "fix": "Done, on `claude/fix-1`:\n- abc one\n- def two\nstat\n\nAll done!\n\nSay @Claude land to put it on main.\n\nWorktree: dir · $2.59",
+      "release": "All done!\n\n$2.59"
+    },
+    {
+      "code": -1,
+      "out": "broken",
+      "err": " first line\nmore",
+      "stopped": true,
+      "commits": "",
+      "fix": "Stopped.\nstat\n\nfirst line\n\nWorktree: dir",
+      "release": "Stopped the release of 1.2.3.\nfirst line\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": -1,
+      "out": "broken",
+      "err": " first line\nmore",
+      "stopped": true,
+      "commits": "abc one\ndef two",
+      "fix": "Stopped.\n- abc one\n- def two\nstat\n\nfirst line\n\nWorktree: dir",
+      "release": "Stopped the release of 1.2.3.\nfirst line\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": -1,
+      "out": "broken",
+      "err": " first line\nmore",
+      "stopped": false,
+      "commits": "",
+      "fix": "The fix didn't finish, and changed nothing.\nstat\n\nfirst line\n\nWorktree: dir",
+      "release": "The release of 1.2.3 didn't finish.\nfirst line\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": -1,
+      "out": "broken",
+      "err": " first line\nmore",
+      "stopped": false,
+      "commits": "abc one\ndef two",
+      "fix": "The fix didn't finish; what it committed is on `claude/fix-1`:\n- abc one\n- def two\nstat\n\nfirst line\n\nWorktree: dir",
+      "release": "The release of 1.2.3 didn't finish.\nfirst line\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{\"is_error\":true,\"result\":false}",
+      "err": "",
+      "stopped": true,
+      "commits": "",
+      "fix": "Stopped.\nstat\n\nWorktree: dir",
+      "release": "Stopped the release of 1.2.3.\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{\"is_error\":true,\"result\":false}",
+      "err": "",
+      "stopped": true,
+      "commits": "abc one\ndef two",
+      "fix": "Stopped.\n- abc one\n- def two\nstat\n\nWorktree: dir",
+      "release": "Stopped the release of 1.2.3.\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{\"is_error\":true,\"result\":false}",
+      "err": "",
+      "stopped": false,
+      "commits": "",
+      "fix": "The fix didn't finish, and changed nothing.\nstat\n\nWorktree: dir",
+      "release": "The release of 1.2.3 didn't finish.\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{\"is_error\":true,\"result\":false}",
+      "err": "",
+      "stopped": false,
+      "commits": "abc one\ndef two",
+      "fix": "The fix didn't finish; what it committed is on `claude/fix-1`:\n- abc one\n- def two\nstat\n\nWorktree: dir",
+      "release": "The release of 1.2.3 didn't finish.\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{}",
+      "err": "",
+      "stopped": true,
+      "commits": "",
+      "fix": "Stopped.\nstat\n\nWorktree: dir",
+      "release": "Stopped the release of 1.2.3.\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{}",
+      "err": "",
+      "stopped": true,
+      "commits": "abc one\ndef two",
+      "fix": "Stopped.\n- abc one\n- def two\nstat\n\nWorktree: dir",
+      "release": "Stopped the release of 1.2.3.\n\nIts clean copy is kept at dir."
+    },
+    {
+      "code": 0,
+      "out": "{}",
+      "err": "",
+      "stopped": false,
+      "commits": "",
+      "fix": "Done, with nothing committed.\nstat\n\nWorktree: dir",
+      "release": "Uplink 1.2.3 is out."
+    },
+    {
+      "code": 0,
+      "out": "{}",
+      "err": "",
+      "stopped": false,
+      "commits": "abc one\ndef two",
+      "fix": "Done, on `claude/fix-1`:\n- abc one\n- def two\nstat\n\nSay @Claude land to put it on main.\n\nWorktree: dir",
+      "release": "Uplink 1.2.3 is out."
+    }
+  ],
+  "places": [
+    "/home/me/Development/Apps/Uplink",
+    "/home/me/Development/Uplink",
+    "/home/me/Developer/Uplink",
+    "/home/me/Projects/Uplink",
+    "/home/me/code/Uplink",
+    "/home/me/src/Uplink",
+    "/home/me/Uplink"
+  ],
+  "landing": [
+    {
+      "n": 0,
+      "commits": "",
+      "error": null,
+      "words": "Left `other` as it is: it doesn't apply to main cleanly any more."
+    },
+    {
+      "n": 0,
+      "commits": "",
+      "error": "failed",
+      "words": "I couldn't move main: failed The fixes are still on their branches."
+    },
+    {
+      "n": 0,
+      "commits": "ab new",
+      "error": null,
+      "words": "- ab new\nLeft `other` as it is: it doesn't apply to main cleanly any more.\n\nNothing is pushed; it goes out with the next release."
+    },
+    {
+      "n": 0,
+      "commits": "ab new",
+      "error": "failed",
+      "words": "I couldn't move main: failed The fixes are still on their branches."
+    },
+    {
+      "n": 1,
+      "commits": "",
+      "error": null,
+      "words": "Main had `first` already; its branch is gone now.\nLeft `other` as it is: it doesn't apply to main cleanly any more."
+    },
+    {
+      "n": 1,
+      "commits": "",
+      "error": "failed",
+      "words": "I couldn't move main: failed The fixes are still on their branches."
+    },
+    {
+      "n": 1,
+      "commits": "ab new",
+      "error": null,
+      "words": "On main now, from `first`:\n- ab new\nLeft `other` as it is: it doesn't apply to main cleanly any more.\n\nNothing is pushed; it goes out with the next release."
+    },
+    {
+      "n": 1,
+      "commits": "ab new",
+      "error": "failed",
+      "words": "I couldn't move main: failed The fixes are still on their branches."
+    },
+    {
+      "n": 2,
+      "commits": "",
+      "error": null,
+      "words": "Main had all 2 fixes already; their branches are gone now.\nLeft `other` as it is: it doesn't apply to main cleanly any more."
+    },
+    {
+      "n": 2,
+      "commits": "",
+      "error": "failed",
+      "words": "I couldn't move main: failed The fixes are still on their branches."
+    },
+    {
+      "n": 2,
+      "commits": "ab new",
+      "error": null,
+      "words": "On main now, from 2 fixes:\n- ab new\nLeft `other` as it is: it doesn't apply to main cleanly any more.\n\nNothing is pushed; it goes out with the next release."
+    },
+    {
+      "n": 2,
+      "commits": "ab new",
+      "error": "failed",
+      "words": "I couldn't move main: failed The fixes are still on their branches."
+    }
+  ],
+  "setups": [
+    {
+      "in": null,
+      "out": {
+        "on": true,
+        "repo": "",
+        "space": "",
+        "budget": 10.0,
+        "allowed": [],
+        "asked": {}
+      }
+    },
+    {
+      "in": {
+        "on": false,
+        "allowed": [
+          1,
+          "a"
+        ],
+        "asked": {
+          "a": "b",
+          "c": false
+        },
+        "space": "s",
+        "repo": "r",
+        "budget": 17
+      },
+      "out": {
+        "on": false,
+        "repo": "r",
+        "space": "s",
+        "budget": 17.0,
+        "allowed": [
+          "a"
+        ],
+        "asked": {
+          "a": "b"
+        }
+      }
+    }
+  ],
+  "blends": [
+    {
+      "in": null,
+      "circle": null,
+      "host": null,
+      "guest": null,
+      "tag": null,
+      "member": null,
+      "roster": null
+    },
+    {
+      "in": {},
+      "circle": null,
+      "host": null,
+      "guest": null,
+      "tag": null,
+      "member": null,
+      "roster": null
+    },
+    {
+      "in": {
+        "x": "abababababababababababababababababababababababababababababababab",
+        "ho": "02abababababababababababababababababababababababababababababababab",
+        "hn": "  ",
+        "hh": "bad"
+      },
+      "circle": {
+        "x": "abababababababababababababababababababababababababababababababab",
+        "h": "indigo"
+      },
+      "host": null,
+      "guest": {
+        "x": "abababababababababababababababababababababababababababababababab",
+        "ho": "02abababababababababababababababababababababababababababababababab",
+        "hn": "Circle",
+        "hh": "indigo"
+      },
+      "tag": null,
+      "member": null,
+      "roster": null
+    },
+    {
+      "in": {
+        "x": "abababababababababababababababababababababababababababababababab",
+        "h": "bad",
+        "n": " Hi ",
+        "o": "02abababababababababababababababababababababababababababababababab",
+        "j": 3,
+        "m": [
+          "hi",
+          1
+        ],
+        "t": 2,
+        "to": " Anyone "
+      },
+      "circle": {
+        "x": "abababababababababababababababababababababababababababababababab",
+        "n": "Hi",
+        "h": "indigo",
+        "o": "02abababababababababababababababababababababababababababababababab",
+        "j": 3,
+        "m": [
+          "hi"
+        ],
+        "t": 2,
+        "to": "Anyone"
+      },
+      "host": null,
+      "guest": null,
+      "tag": null,
+      "member": null,
+      "roster": null
+    },
+    {
+      "in": {
+        "i": "h",
+        "n": " Name ",
+        "m": [
+          "mod",
+          null
+        ],
+        "j": 1
+      },
+      "circle": null,
+      "host": null,
+      "guest": null,
+      "tag": {
+        "i": "h",
+        "n": "Name",
+        "h": "indigo"
+      },
+      "member": {
+        "i": "h",
+        "n": "Name",
+        "h": "indigo",
+        "m": [
+          "mod"
+        ],
+        "j": 1
+      },
+      "roster": null
+    },
+    {
+      "in": {
+        "b": "{\"s\":\"abababababababababababababababababababababababababababababababab\",\"e\":1,\"at\":2,\"x\":{\"a\":\"box\",\"b\":null},\"c\":[{\"i\":\"h\",\"n\":\" Name \",\"m\":[\"mod\",null],\"j\":1}],\"v\":1}"
+      },
+      "circle": null,
+      "host": null,
+      "guest": null,
+      "tag": null,
+      "member": null,
+      "roster": {
+        "b": "{\"s\":\"abababababababababababababababababababababababababababababababab\",\"e\":1,\"at\":2,\"x\":{\"a\":\"box\",\"b\":null},\"c\":[{\"i\":\"h\",\"n\":\" Name \",\"m\":[\"mod\",null],\"j\":1}],\"v\":1}",
+        "by": null,
+        "k": null,
+        "s": null
+      }
+    },
+    {
+      "in": {
+        "e": 1,
+        "k": "abababababababababababababababababababababababababababababababab",
+        "c": [
+          {
+            "x": "abababababababababababababababababababababababababababababababab",
+            "h": "bad",
+            "n": " Hi ",
+            "o": "02abababababababababababababababababababababababababababababababab",
+            "j": 3,
+            "m": [
+              "hi",
+              1
+            ],
+            "t": 2,
+            "to": " Anyone "
+          },
+          {
+            "x": "abababababababababababababababababababababababababababababababab",
+            "h": "bad",
+            "n": " Hi ",
+            "o": "02abababababababababababababababababababababababababababababababab",
+            "j": 3,
+            "m": [
+              "hi",
+              1
+            ],
+            "t": 2,
+            "to": " Anyone "
+          },
+          {
+            "x": "abababababababababababababababababababababababababababababababab",
+            "ho": "02abababababababababababababababababababababababababababababababab",
+            "hn": "  ",
+            "hh": "bad"
+          }
+        ]
+      },
+      "circle": null,
+      "host": {
+        "e": 1,
+        "k": "abababababababababababababababababababababababababababababababab",
+        "c": [
+          {
+            "x": "abababababababababababababababababababababababababababababababab",
+            "n": "Hi",
+            "h": "indigo",
+            "o": "02abababababababababababababababababababababababababababababababab",
+            "j": 3,
+            "m": [
+              "hi"
+            ],
+            "t": 2,
+            "to": "Anyone"
+          }
+        ]
+      },
+      "guest": null,
+      "tag": null,
+      "member": null,
+      "roster": null
+    },
+    {
+      "in": {
+        "x": "no",
+        "i": "longlonglonglonglonglong",
+        "n": "n"
+      },
+      "circle": null,
+      "host": null,
+      "guest": null,
+      "tag": null,
+      "member": null,
+      "roster": null
+    }
+  ],
+  "steps": [
+    false,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "kept": {
+    "abababababababababababababababababababababababababababababababab": {
+      "2": "0202020202020202020202020202020202020202020202020202020202020202",
+      "3": "0303030303030303030303030303030303030303030303030303030303030303",
+      "4": "0404040404040404040404040404040404040404040404040404040404040404",
+      "5": "0505050505050505050505050505050505050505050505050505050505050505",
+      "6": "0606060606060606060606060606060606060606060606060606060606060606",
+      "7": "0808080808080808080808080808080808080808080808080808080808080808"
+    },
+    "settled": [
+      "abababababababababababababababababababababababababababababababab"
+    ]
+  },
+  "stale": false,
+  "older": true,
+  "settled": [
+    true,
+    false
+  ],
+  "grants": [
+    "{\"access\":\"access\",\"refresh\":null,\"expires\":null}",
+    "{\"access\":\"a\",\"refresh\":\"r\",\"expires\":10}"
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "source": "v0.16.6 lib/ui/inbox/inbox_ui.dart _send, extracted dispatch and file tracking in standalone Dart. Fake network, AccountHelper and workspace helper methods return names. Files and thread uploads enabled. Unsupported file replies excluded from the admitted cases.",
+  "cases": [
+    {
+      "route": "direct",
+      "target": "chat",
+      "files": false,
+      "step": "Direct",
+      "track": false
+    },
+    {
+      "route": "direct",
+      "target": "chat",
+      "files": true,
+      "step": "Files",
+      "track": false
+    },
+    {
+      "route": "direct",
+      "target": "reply",
+      "files": false,
+      "step": "Reply",
+      "track": true
+    },
+    {
+      "route": "direct",
+      "target": "thread",
+      "files": false,
+      "step": "ThreadReply",
+      "track": true
+    },
+    {
+      "route": "direct",
+      "target": "thread",
+      "files": true,
+      "step": "ThreadFiles",
+      "track": true
+    },
+    {
+      "route": "helper",
+      "target": "chat",
+      "files": false,
+      "step": "Direct",
+      "track": true
+    },
+    {
+      "route": "helper",
+      "target": "chat",
+      "files": true,
+      "step": "AccountFiles",
+      "track": true
+    },
+    {
+      "route": "helper",
+      "target": "reply",
+      "files": false,
+      "step": "Reply",
+      "track": true
+    },
+    {
+      "route": "helper",
+      "target": "thread",
+      "files": false,
+      "step": "ThreadReply",
+      "track": true
+    },
+    {
+      "route": "helper",
+      "target": "thread",
+      "files": true,
+      "step": "AccountFiles",
+      "track": true
+    },
+    {
+      "route": "workspace",
+      "target": "chat",
+      "files": false,
+      "step": "Compose",
+      "track": true
+    },
+    {
+      "route": "workspace",
+      "target": "chat",
+      "files": true,
+      "step": "AccountFiles",
+      "track": true
+    },
+    {
+      "route": "workspace",
+      "target": "reply",
+      "files": false,
+      "step": "Compose",
+      "track": true
+    },
+    {
+      "route": "workspace",
+      "target": "reply",
+      "files": true,
+      "step": "AccountFiles",
+      "track": true
+    },
+    {
+      "route": "workspace",
+      "target": "thread",
+      "files": false,
+      "step": "Compose",
+      "track": true
+    },
+    {
+      "route": "workspace",
+      "target": "thread",
+      "files": true,
+      "step": "AccountFiles",
+      "track": true
+    }
+  ]
+}

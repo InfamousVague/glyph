@@ -3,12 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
-/// The Marketplace on the relay that is really there (relay/lib/market.dart, behind satellite.im/market; Matt, 2026-11-20:
-/// "I would like users to be able to develop and submit their own plugins to our plugin marketplace and I'd like to be
-/// able to verify them for the store through a review process"), checked by hand after tool/deploy-relay.mjs and
-/// tool/deploy-site.mjs --caddy put it there, never in CI:
+/// The Marketplace on the relay that is really there (services/relay/lib/market.dart, behind satellite.im/market), checked by
+/// hand after tool/release/deploy-relay.mjs and
+/// tool/release/deploy-site.mjs --caddy put it there, never in CI:
 ///
 ///     flutter test tool/net/live_market_test.dart --dart-define=MARKET=https://satellite.im/market
 ///
@@ -26,7 +25,7 @@ void main() {
   });
   tearDown(() => http.close(force: true));
 
-  /// [method] [path] on the market's server, signed by [as] as the app signs (relay/lib/market.dart's signedWords, the
+  /// [method] [path] on the market's server, signed by [as] as the app signs (services/relay/lib/market.dart's signedWords, the
   /// body's hash and length said up front): its status and its JSON.
   Future<(int, Map<String, dynamic>)> ask(String method, String path, {NetKeys? as, Object? json}) async {
     final url = Uri.parse(market).replace(path: path);

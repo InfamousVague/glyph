@@ -1,0 +1,148 @@
+{
+  "sizes": [
+    {
+      "width": 192,
+      "height": 192,
+      "want": {
+        "w": null,
+        "h": null
+      }
+    },
+    {
+      "width": 2048,
+      "height": 800,
+      "want": {
+        "w": 512,
+        "h": null
+      }
+    },
+    {
+      "width": 1080,
+      "height": 1240,
+      "want": {
+        "w": null,
+        "h": 512
+      }
+    },
+    {
+      "width": 8193,
+      "height": 10,
+      "want": null
+    },
+    {
+      "width": 6000,
+      "height": 4001,
+      "want": null
+    },
+    {
+      "width": 6000,
+      "height": 4000,
+      "want": {
+        "w": 512,
+        "h": null
+      }
+    }
+  ],
+  "frames": [
+    {
+      "in": {
+        "id": 3,
+        "method": "foo"
+      },
+      "reply": {
+        "id": 3,
+        "error": {
+          "code": -32601,
+          "message": "Unsupported request"
+        }
+      },
+      "login": null,
+      "answer": null
+    },
+    {
+      "in": {
+        "method": "mcpServer/oauthLogin/completed",
+        "params": {
+          "name": "uplink_mock",
+          "success": true
+        }
+      },
+      "reply": null,
+      "login": {
+        "name": "uplink_mock",
+        "success": true
+      },
+      "answer": null
+    },
+    {
+      "in": {
+        "method": "mcpServer/oauthLogin/completed",
+        "params": {
+          "name": "other",
+          "success": true
+        }
+      },
+      "reply": null,
+      "login": null,
+      "answer": null
+    },
+    {
+      "in": {
+        "id": 2,
+        "result": {
+          "ok": true
+        }
+      },
+      "reply": null,
+      "login": null,
+      "answer": {
+        "ok": true
+      }
+    }
+  ],
+  "statuses": [
+    {
+      "in": {
+        "data": [
+          {
+            "name": "uplink_mock",
+            "httpUrl": "https://example.invalid",
+            "tools": {
+              "paint": {},
+              "status": {},
+              "other": {}
+            }
+          }
+        ]
+      },
+      "want": {
+        "paint": {},
+        "status": {}
+      }
+    },
+    {
+      "in": {
+        "data": [
+          {
+            "name": "uplink_mock",
+            "httpUrl": "https://example.invalid",
+            "authStatus": "notLoggedIn"
+          }
+        ]
+      },
+      "want": "auth"
+    },
+    {
+      "in": {
+        "data": [
+          {
+            "name": "uplink_mock",
+            "httpUrl": "https://other.invalid",
+            "tools": {}
+          }
+        ]
+      },
+      "want": "codex"
+    }
+  ]
+}

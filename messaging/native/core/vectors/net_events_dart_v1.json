@@ -1,0 +1,94 @@
+{
+  "events": [
+    "test",
+    "radio",
+    null,
+    null
+  ],
+  "name": [
+    "abc",
+    "abcdef",
+    "home",
+    " me "
+  ],
+  "test": [
+    [
+      "ping",
+      false,
+      null
+    ],
+    [
+      "ping",
+      true,
+      [
+        "sms"
+      ]
+    ],
+    [
+      "ping",
+      false,
+      [
+        "hub"
+      ]
+    ],
+    [
+      "ping",
+      false,
+      [
+        "lan"
+      ]
+    ],
+    [
+      "ping",
+      false,
+      [
+        "lora"
+      ]
+    ],
+    [
+      "ping",
+      false,
+      [
+        "SMS"
+      ]
+    ]
+  ],
+  "said": [
+    "failed",
+    "sent",
+    "failed",
+    "reached",
+    "failed",
+    "held",
+    "failed",
+    "reached"
+  ],
+  "room": [
+    "close",
+    "close",
+    "close",
+    "close",
+    "close",
+    "close",
+    "close",
+    "open",
+    "close",
+    "close",
+    "close",
+    "close",
+    "close",
+    "close",
+    "close",
+    "keep"
+  ],
+  "mine": [
+    "absent",
+    "read",
+    "absent",
+    "absent",
+    "absent",
+    "cached",
+    "absent",
+    "absent"
+  ]
+}

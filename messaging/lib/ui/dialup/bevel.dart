@@ -1,3 +1,4 @@
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -5,7 +6,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../packs/pack_paint.dart';
 
-/// The look Dial-Up's pieces (lib/looks.dart; Matt, 2026-11-16: "base one of them heavily on the old AOL chatrooms"):
+/// The look Dial-Up's pieces (lib/appearance/looks.dart):
 /// silver windows with bevelled edges, white wells, square buttons and navy title bars, all drawn from its tokens in
 /// assets/css/app.css. Square corners and no shadows: the era's depth was two rings of light and dark, never a blur.
 
@@ -83,13 +84,7 @@ class DialupColors {
   /// The colour [address] keeps in a room of many: one of [names], picked by the address alone, so a person is the
   /// same colour in every room and on every phone.
   Color nameFor(String address) {
-    final key = address.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
-    final tail = key.length > 10 ? key.substring(key.length - 10) : key;
-    var h = 0;
-    for (final c in tail.codeUnits) {
-      h = (h * 31 + c) & 0x7fffffff;
-    }
-    return names[h % names.length];
+    return names[core.faceShade(address, names.length)];
   }
 }
 
@@ -106,9 +101,13 @@ enum BevelKind { panel, button }
 /// Each ring is at most one logical pixel, and two device pixels on a sharp phone screen (Matt's Fold is about 2.6),
 /// because one logical pixel there is three device pixels and two rings of it read heavy on every field and button
 /// (the design's critique, 2026-11-16). Square, no shadow. The child sits inside the rings, then [padding].
-class Bevel extends StatelessWidget {
+class Bevel extends StatelessWidget with HoverShaped {
   const Bevel({super.key, this.style = BevelStyle.raised, this.color, this.rings = 2, this.padding = EdgeInsets.zero, this.child, this.kind = BevelKind.panel, this.small = false, this.ground = false, this.hovered = false});
   final bool hovered;
+
+  /// A bevelled piece answers the pointer as its era did, or not at all: never with the shared ground.
+  @override
+  double? get hoverRadius => null;
 
   final BevelStyle style;
 

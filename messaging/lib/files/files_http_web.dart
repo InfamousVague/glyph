@@ -10,7 +10,7 @@ import 'files_http_fetch.dart';
 /// The relay's files routes from a page in a browser (lib/files/files_http.dart): the page's own `fetch`, as
 /// lib/web/http_web.dart sends a report or feedback: never with the page's cookies or its address as the referrer, no
 /// redirect followed, nothing kept in the browser's cache. Across addresses (app.satellite.im to satellite.im) only where the
-/// relay lets this page read the answer (GHOST_APP_ORIGIN, relay/lib/relay.dart) and the page's policy names it.
+/// relay lets this page read the answer (GHOST_APP_ORIGIN, services/relay/lib/relay.dart) and the page's policy names it.
 ///
 /// The answer's body is read as it comes, a piece at a time from its stream, never as one buffer: a file coming down
 /// is opened and handed on chunk by chunk (FilesStore), as the app does from its socket. Stopping a read cancels the
@@ -38,8 +38,9 @@ Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> header
         abort.abort();
         throw TimeoutException('Waiting for files response');
       });
+  final wait = res.headers.get('retry-after');
   final stream = res.body;
-  if (stream == null) return (status: res.status, body: const Stream<List<int>>.empty());
+  if (stream == null) return (status: res.status, body: FilesWait.withHeader(const Stream<List<int>>.empty(), wait));
   final reader = stream.getReader() as web.ReadableStreamDefaultReader;
   late final StreamController<List<int>> out;
   var reading = false, stopped = false;
@@ -79,7 +80,7 @@ Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> header
       } catch (_) {}
     },
   );
-  return (status: res.status, body: out.stream);
+  return (status: res.status, body: FilesWait.withHeader(out.stream, wait));
 }
 
 /// The way to the relay in a page: its fetch.

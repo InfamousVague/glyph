@@ -1,8 +1,9 @@
+// The map in Share Location, and the one reading of where this device is. Only lib/drop/screen.dart shows it.
+// Its tiles come from OpenStreetMap and are kept for seven days. No marker or account is ever in what it asks for.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -11,24 +12,22 @@ import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import 'wire.dart';
 
 Future<Pin?> locateOnce(Permit current) async {
   if (!current() || !await Geolocator.isLocationServiceEnabled()) return null;
   var p = await Geolocator.checkPermission();
-  if (p == LocationPermission.denied && current()) {
+  var action = core.dropFix(current: current(), permission: p.name, prompted: false);
+  if (action == core.DropFix.ask) {
     p = await Geolocator.requestPermission();
+    action = core.dropFix(current: current(), permission: p.name, prompted: true);
   }
-  if (!current() ||
-      !(p == LocationPermission.whileInUse || p == LocationPermission.always)) {
-    return null;
-  }
+  if (action != core.DropFix.read) return null;
   final fix = await Geolocator.getCurrentPosition(
-    locationSettings: const LocationSettings(
+    locationSettings: LocationSettings(
       accuracy: LocationAccuracy.high,
-      timeLimit: Duration(seconds: 18),
+      timeLimit: Duration(milliseconds: core.dropOptions().fixMs),
     ),
   );
   final pin = Pin(fix.latitude, fix.longitude);
@@ -42,15 +41,19 @@ class StreetClient extends http.BaseClient {
   final Permit allowed;
   final _client = http.Client();
   bool _closed = false;
-  static const retention = Duration(days: 7);
+  static final retention = Duration(milliseconds: core.dropOptions().tileAge);
   static DateTime? _lastSweep;
+  static core.StreetTile _due(DateTime now, [DateTime? modified]) => core.dropTileDue(
+    now: now.millisecondsSinceEpoch,
+    modified: modified?.millisecondsSinceEpoch,
+    lastSweep: _lastSweep?.millisecondsSinceEpoch,
+  );
   static Future<Directory> _cache() async {
     final dir = await Directory(
       '${(await getApplicationCacheDirectory()).path}/street-tiles',
     ).create(recursive: true);
     final now = DateTime.now();
-    if (_lastSweep == null ||
-        now.difference(_lastSweep!) > const Duration(hours: 12)) {
+    if (_due(now).sweep) {
       _lastSweep = now;
       unawaited(_sweep(dir, now));
     }
@@ -60,8 +63,15 @@ class StreetClient extends http.BaseClient {
   static Future<void> _sweep(Directory dir, DateTime now) async {
     try {
       await for (final f in dir.list(followLinks: false)) {
-        if (f is File && now.difference(await f.lastModified()) > retention) {
-          await f.delete();
+        if (f is! File) continue;
+        try {
+          if (_due(now, await f.lastModified()).remove) {
+            await f.delete();
+          }
+        } on FileSystemException {
+          // The OS can evict a listed file while we are scanning. Other
+          // expired tiles in the folder still need to be removed.
+          continue;
         }
       }
     } on FileSystemException {
@@ -71,50 +81,57 @@ class StreetClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    if (_closed ||
-        !allowed() ||
-        request.method != 'GET' ||
-        !RegExp(
-          r'^https://tile\.openstreetmap\.org/[0-9]{1,2}/[0-9]+/[0-9]+\.png$',
-        ).hasMatch(request.url.toString())) {
+    final key = core.dropTile(
+      url: request.url.toString(),
+      method: request.method,
+      allowed: !_closed && allowed(),
+    );
+    if (key == null) {
       throw http.ClientException('Map closed');
     }
-    http.StreamedResponse png(List<int> data) => http.StreamedResponse(
-      Stream.value(data),
-      200,
-      headers: {'content-type': 'image/png'},
-    );
-    final dir = await _cache();
-    final file = File(
-      '${dir.path}/${sha256.convert(utf8.encode(request.url.toString()))}',
-    );
+    http.StreamedResponse png(List<int> data) {
+      // Both disk and network reads may finish after the map was closed.
+      if (_closed || !allowed()) throw http.ClientException('Map closed');
+      return http.StreamedResponse(
+        Stream.value(data),
+        200,
+        headers: {'content-type': 'image/png'},
+      );
+    }
+
+    File? file;
     try {
+      final dir = await _cache();
+      file = File(
+        '${dir.path}/$key',
+      );
       if (await file.exists() &&
-          DateTime.now().difference(await file.lastModified()) < retention) {
+          _due(DateTime.now(), await file.lastModified()).read) {
         final data = await file.readAsBytes();
         if (data.isNotEmpty) return png(data);
       }
     } on FileSystemException {
-      /* Fetch a missing tile. */
+      // Cache creation and reads are optional, as are the writes below.
+    } on MissingPlatformDirectoryException {
+      // The platform has no cache directory. Display the tile from memory.
     }
     if (_closed || !allowed()) throw http.ClientException('Map closed');
     request.followRedirects = false;
-    request.headers['User-Agent'] =
-        'UplinkMessenger/0.14.7 (+https://uplinkmessenger.com)';
-    final response = await _client
-        .send(request)
-        .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200 ||
-        response.headers['content-type']?.startsWith('image/png') != true) {
+    final options = core.dropOptions();
+    request.headers['User-Agent'] = options.agent;
+    final wait = Duration(milliseconds: options.tileMs);
+    final response = await _client.send(request).timeout(wait);
+    final cache = core.dropTileResponse(
+      status: response.statusCode,
+      mime: response.headers['content-type'],
+      cache: response.headers['cache-control'],
+    );
+    if (cache == null) {
       await response.stream.drain<void>();
       throw http.ClientException('Map unavailable');
     }
-    final data = await response.stream.toBytes().timeout(
-      const Duration(seconds: 12),
-    );
-    if (!_closed &&
-        allowed() &&
-        !(response.headers['cache-control'] ?? '').contains('no-store')) {
+    final data = await response.stream.toBytes().timeout(wait);
+    if (cache && file != null && !_closed && allowed()) {
       try {
         await file.writeAsBytes(data, flush: true);
       } on FileSystemException {
@@ -151,35 +168,24 @@ class _StreetMapState extends State<StreetMap> {
   late final provider = NetworkTileProvider(
     httpClient: StreetClient(() => mounted && widget.current()),
   );
-  LatLng? get center => widget.pin == null
+  core.DropPoint? _point(Pin? pin) => pin == null
       ? null
-      : LatLng(widget.pin!.lat.clamp(-85, 85).toDouble(), widget.pin!.lon);
-  double get zoom => widget.pin == null
-      ? 2
-      : widget.pin!.area
-      ? 13
-      : 16;
+      : (lat: pin.lat, lon: pin.lon, area: pin.area);
 
   @override
   void didUpdateWidget(StreetMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (center != null && oldWidget.pin?.label != widget.pin?.label) {
+    if (widget.pin != null && oldWidget.pin?.label != widget.pin?.label) {
       final was = oldWidget.pin;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            center == null ||
-            widget.pin!.lat.abs() > 85 ||
-            !widget.current()) {
-          return;
-        }
+        if (!mounted) return;
+        final pin = widget.pin;
+        if (pin == null || !widget.current()) return;
+        final view = core.dropStreetView(_point(pin), _point(was));
+        if (!view.allowed) return;
         map.move(
-          center!,
-          was == null ||
-                  was.area != widget.pin?.area ||
-                  (was.lat - widget.pin!.lat).abs() > .2 ||
-                  (was.lon - widget.pin!.lon).abs() > .2
-              ? zoom
-              : map.camera.zoom,
+          LatLng(pin.lat, pin.lon),
+          view.refocus ? view.zoom : map.camera.zoom,
         );
       });
     }
@@ -193,10 +199,12 @@ class _StreetMapState extends State<StreetMap> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.pin != null && widget.pin!.lat.abs() > 85) {
+    final pin = widget.pin;
+    final view = core.dropStreetView(_point(pin), null);
+    if (!view.allowed) {
       return const Center(child: Text('Street maps stop at 85° latitude.'));
     }
-    final point = center;
+    final point = pin == null ? null : LatLng(pin.lat, pin.lon);
     const ink = Color(0xff14283b);
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
@@ -207,7 +215,7 @@ class _StreetMapState extends State<StreetMap> {
             mapController: map,
             options: MapOptions(
               initialCenter: point ?? const LatLng(20, 0),
-              initialZoom: zoom,
+              initialZoom: view.zoom,
               minZoom: 2,
               maxZoom: 19,
               interactionOptions: const InteractionOptions(
@@ -216,7 +224,7 @@ class _StreetMapState extends State<StreetMap> {
               onTap: (_, where) {
                 if (widget.current()) {
                   widget.onPick?.call(
-                    Pin(where.latitude, ((where.longitude + 180) % 360) - 180),
+                    Pin(where.latitude, core.dropLongitude(where.longitude)),
                   );
                 }
               },

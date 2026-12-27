@@ -1,0 +1,12 @@
+{"source":"Standalone Dart using v0.16.6 ComposerHandoff, inbox_ui.dart draft selection and snooze.dart snooze, snoozeMessage, unsnooze and unsnoozeMessage with an in-memory store. Rows are key, offer, explicit draft, focused on thread, selected text. Undo is chat and message emptiness after immediately taking both off.","undo":[true,true],"transitions":[["net:telegram:x","before",null,false,null],
+["net:telegram:y","other",null,false,null],
+["net:telegram:x","latest",null,false,null],
+["net:telegram:y",null,null,true,null],
+["net:telegram:x",null,"explicit",false,"explicit"],
+["net:telegram:missing",null,null,false,null],
+["net:telegram:x",null,null,false,"latest"],
+["net:telegram:x",null,null,false,null],
+["net:telegram:y",null,null,false,"other"],
+["net:telegram:with:colon","",null,false,null],
+["net:telegram:with:colon",null,null,false,""],
+["net:telegram:with:colon",null,null,false,null]]}

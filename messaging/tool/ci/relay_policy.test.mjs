@@ -1,3 +1,5 @@
+// The check that stops a deploy from turning off a relay's sign-in protections (tool/lib/relay_policy.py), on made-up
+// settings. Also reads the script tool/release/deploy-relay.mjs would send, for its order and for leaked secrets.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -50,14 +52,15 @@ test('role changes preserve both installed and live controls unless the exact wa
 test('deployment checks run before install and after restart without printing secrets', t => {
   const dir = fixture(t);
   mkdirSync(join(dir,'tool/lib'), { recursive:true });
-  mkdirSync(join(dir,'relay'));
+  mkdirSync(join(dir, 'services/relay'), {recursive: true});
+  mkdirSync(join(dir, 'tool/release'));
   copyFileSync(guard, join(dir,'tool/lib/relay_policy.py'));
-  copyFileSync(new URL('../deploy-relay.mjs', import.meta.url), join(dir,'tool/deploy-relay.mjs'));
+  copyFileSync(new URL('../release/deploy-relay.mjs', import.meta.url), join(dir,'tool/release/deploy-relay.mjs'));
   writeFileSync(join(dir,'dart'), '#!/bin/sh\n[ "$1" = --version ] || touch "$9"\n', {mode:0o700});
   const qa = 'a'.repeat(32) + ',2099-01-01T00:00:00Z';
   const run = value => {
     writeFileSync(join(dir,'config'), account + 'GHOST_FEEDBACK_QA=' + value + '\n');
-    return spawnSync(process.execPath, ['tool/deploy-relay.mjs','--print','--env','config','--clients-ready'], {
+    return spawnSync(process.execPath, ['tool/release/deploy-relay.mjs','--print','--env','config','--clients-ready'], {
       cwd:dir, encoding:'utf8', env:{...process.env,DART:join(dir,'dart')},
     });
   };

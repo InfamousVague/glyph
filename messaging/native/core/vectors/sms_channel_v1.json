@@ -1,0 +1,39 @@
+{
+  "local": true,
+  "receipts": [
+    [42, "int", "42", "ok"],
+    [42, "double", "42.0", "ok"],
+    [42, "double", "42.3", "group"],
+    [42, "Null", "null", "group"],
+    [42, "String", "42", "group"],
+    [42, "double", "NaN", "group"],
+    [42, "double", "Infinity", "group"],
+    [42, "_Map<int, int>", "{1: 42}", "group"],
+    [42, "bool", "false", "group"],
+    [9007199254740993, "double", "9007199254740992.0", "ok"],
+    [-9223372036854775808, "double", "-1e+50", "group"],
+    [-9223372036854775808, "double", "-9223372036854776000.0", "ok"],
+    [9223372036854775807, "double", "9223372036854776000.0", "ok"]
+  ],
+  "group": ["sendGmGroup", {"thread": 42, "conv": " group ", "body": "🌗", "attachments": ["a", "b"]}],
+  "calls": [
+    ["resendMms", {"id": 17, "body": null}],
+    ["resendMms", {"id": 17, "body": ""}],
+    ["setOpenThread", {"thread": -1}],
+    ["setOpenThread", {"thread": 0}],
+    ["translateModel", {"tag": "fr", "action": "fetch", "wifiOnly": true}],
+    ["translateModel", {"tag": "de", "action": "delete", "wifiOnly": false}]
+  ],
+  "suggestions": ["a", "", "a"],
+  "addresses": ["a", "2", "null", "true", "1.8", "", "a"],
+  "peek": "phone",
+  "unnamed": "A computer",
+  "scans": [
+    [{}, null, false],
+    [{"text": "desk", "denied": true}, "desk", true],
+    [{"text": null, "denied": 1}, null, false]
+  ],
+  "file": ["f", "/local", 4],
+  "voice": [3, "/local"],
+  "restart": [["1","2","3"],["1","2","3","restartApp"],true]
+}

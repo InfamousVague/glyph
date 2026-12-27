@@ -1,0 +1,840 @@
+{
+  "sky": {
+    "requests": [
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.identity.resolveHandle?handle=matt.bsky.social",
+        "body": null,
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "did": "did:plc:matt"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/did:plc:matt",
+        "body": null,
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "id": "did:plc:matt",
+          "service": [
+            {
+              "id": "#atproto_pds",
+              "type": "AtprotoPersonalDataServer",
+              "serviceEndpoint": "http://127.0.0.1:43829"
+            }
+          ]
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.server.createSession",
+        "body": {
+          "identifier": "matt.bsky.social",
+          "password": "abcd-efgh-ijkl-mnop"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "accessJwt": "access-1",
+          "refreshJwt": "refresh-1",
+          "did": "did:plc:matt",
+          "handle": "matt.bsky.social"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.listConvos?limit=1",
+        "body": null,
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "convos": [
+            {
+              "id": "c1",
+              "members": [
+                {
+                  "did": "did:plc:matt",
+                  "handle": "matt.bsky.social"
+                },
+                {
+                  "did": "did:plc:jo",
+                  "handle": "jo.bsky.social",
+                  "displayName": "Jo"
+                }
+              ],
+              "lastMessage": {
+                "id": "m2",
+                "text": "see you there",
+                "sender": {
+                  "did": "did:plc:jo"
+                },
+                "sentAt": "2026-11-15T10:05:00Z"
+              },
+              "unreadCount": 1
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.listConvos?limit=50",
+        "body": null,
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "convos": [
+            {
+              "id": "c1",
+              "members": [
+                {
+                  "did": "did:plc:matt",
+                  "handle": "matt.bsky.social"
+                },
+                {
+                  "did": "did:plc:jo",
+                  "handle": "jo.bsky.social",
+                  "displayName": "Jo"
+                }
+              ],
+              "lastMessage": {
+                "id": "m2",
+                "text": "see you there",
+                "sender": {
+                  "did": "did:plc:jo"
+                },
+                "sentAt": "2026-11-15T10:05:00Z"
+              },
+              "unreadCount": 1
+            }
+          ]
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.getMessages?convoId=c1&limit=50",
+        "body": null,
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "messages": [
+            {
+              "id": "m2",
+              "text": "see you there",
+              "sender": {
+                "did": "did:plc:jo"
+              },
+              "sentAt": "2026-11-15T10:05:00Z"
+            },
+            {
+              "id": "m1",
+              "text": "coming tonight?",
+              "sender": {
+                "did": "did:plc:matt"
+              },
+              "sentAt": "2026-11-15T10:00:00Z"
+            }
+          ]
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.sendMessage",
+        "body": {
+          "convoId": "c1",
+          "message": {
+            "text": "on my way"
+          }
+        },
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "id": "m3",
+          "text": "on my way",
+          "sender": {
+            "did": "did:plc:matt"
+          },
+          "sentAt": "2026-11-15T10:06:00Z"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.updateRead",
+        "body": {
+          "convoId": "c1"
+        },
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "convo": {}
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.deleteMessageForSelf",
+        "body": {
+          "convoId": "c1",
+          "messageId": "m3"
+        },
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "id": "m3"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.leaveConvo",
+        "body": {
+          "convoId": "c1"
+        },
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "convoId": "c1",
+          "rev": "1"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.listConvos?limit=50",
+        "body": null,
+        "token": "access-1",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 400,
+        "answer": {
+          "error": "ExpiredToken",
+          "message": "Token has expired"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.server.refreshSession",
+        "body": null,
+        "token": "refresh-1",
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "accessJwt": "access-2",
+          "refreshJwt": "refresh-2",
+          "did": "did:plc:matt",
+          "handle": "matt.bsky.social"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.listConvos?limit=50",
+        "body": null,
+        "token": "access-2",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 200,
+        "answer": {
+          "convos": [
+            {
+              "id": "c1",
+              "members": [
+                {
+                  "did": "did:plc:matt",
+                  "handle": "matt.bsky.social"
+                },
+                {
+                  "did": "did:plc:jo",
+                  "handle": "jo.bsky.social",
+                  "displayName": "Jo"
+                }
+              ],
+              "lastMessage": {
+                "id": "m2",
+                "text": "see you there",
+                "sender": {
+                  "did": "did:plc:jo"
+                },
+                "sentAt": "2026-11-15T10:05:00Z"
+              },
+              "unreadCount": 1
+            }
+          ]
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.server.deleteSession",
+        "body": null,
+        "token": "refresh-2",
+        "proxy": null,
+        "status": 404,
+        "answer": {
+          "error": "NotFound"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.identity.resolveHandle?handle=matt.bsky.social",
+        "body": null,
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "did": "did:plc:matt"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/did:plc:matt",
+        "body": null,
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "id": "did:plc:matt",
+          "service": [
+            {
+              "id": "#atproto_pds",
+              "type": "AtprotoPersonalDataServer",
+              "serviceEndpoint": "http://127.0.0.1:43829"
+            }
+          ]
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.server.createSession",
+        "body": {
+          "identifier": "matt.bsky.social",
+          "password": "wrong"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 401,
+        "answer": {
+          "error": "AuthenticationRequired",
+          "message": "Invalid identifier or password"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.identity.resolveHandle?handle=matt.bsky.social",
+        "body": null,
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "did": "did:plc:matt"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/did:plc:matt",
+        "body": null,
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "id": "did:plc:matt",
+          "service": [
+            {
+              "id": "#atproto_pds",
+              "type": "AtprotoPersonalDataServer",
+              "serviceEndpoint": "http://127.0.0.1:43829"
+            }
+          ]
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.server.createSession",
+        "body": {
+          "identifier": "matt.bsky.social",
+          "password": "abcd-efgh-ijkl-mnop"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "accessJwt": "access-2",
+          "refreshJwt": "refresh-1",
+          "did": "did:plc:matt",
+          "handle": "matt.bsky.social"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.listConvos?limit=1",
+        "body": null,
+        "token": "access-2",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 401,
+        "answer": {
+          "error": "InvalidToken",
+          "message": "Bad token scope"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/xrpc/com.atproto.server.refreshSession",
+        "body": null,
+        "token": "refresh-1",
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "accessJwt": "access-2",
+          "refreshJwt": "refresh-2",
+          "did": "did:plc:matt",
+          "handle": "matt.bsky.social"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/xrpc/chat.bsky.convo.listConvos?limit=1",
+        "body": null,
+        "token": "access-2",
+        "proxy": "did:web:api.bsky.chat#bsky_chat",
+        "status": 401,
+        "answer": {
+          "error": "InvalidToken",
+          "message": "Bad token scope"
+        }
+      }
+    ],
+    "account": "matt.bsky.social",
+    "saved": {
+      "pds": "http://127.0.0.1:43829",
+      "did": "did:plc:matt",
+      "handle": "matt.bsky.social",
+      "refresh": "refresh-1"
+    },
+    "chats": [
+      {
+        "id": "c1",
+        "title": "Jo",
+        "avatar": null,
+        "date": 1794737100000000,
+        "snippet": "see you there",
+        "unread": 1,
+        "group": false,
+        "mine": false,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      }
+    ],
+    "lines": [
+      {
+        "id": "m1",
+        "text": "coming tonight?",
+        "date": 1794736800000000,
+        "mine": true,
+        "sender": "did:plc:matt",
+        "senderId": "",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      },
+      {
+        "id": "m2",
+        "text": "see you there",
+        "date": 1794737100000000,
+        "mine": false,
+        "sender": "did:plc:jo",
+        "senderId": "",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      }
+    ],
+    "sent": {
+      "id": "m3",
+      "text": "on my way",
+      "date": 1794737160000000,
+      "mine": true,
+      "sender": "did:plc:matt",
+      "senderId": "",
+      "state": "sent",
+      "replyTo": null,
+      "replyText": null,
+      "replySender": null,
+      "thread": null,
+      "event": false,
+      "edited": false,
+      "versions": [],
+      "media": [],
+      "reactions": []
+    },
+    "renewed": {
+      "pds": "http://127.0.0.1:43829",
+      "did": "did:plc:matt",
+      "handle": "matt.bsky.social",
+      "refresh": "refresh-2"
+    },
+    "error": "That handle and app password don't match.",
+    "scope": "This app password can't read direct messages. Make a new one with \"Allow access to your direct messages\" ticked."
+  },
+  "mastodon": {
+    "requests": [
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/api/v1/apps",
+        "body": {
+          "client_name": "Uplink",
+          "redirect_uris": "urn:ietf:wg:oauth:2.0:oob",
+          "scopes": "read write",
+          "website": "https://uplinkmessenger.com"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "client_id": "cid",
+          "client_secret": "secret"
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/oauth/token",
+        "body": {
+          "grant_type": "authorization_code",
+          "code": "wrong",
+          "client_id": "cid",
+          "client_secret": "secret",
+          "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+          "scope": "read write"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 400,
+        "answer": {
+          "error": "The provided authorization grant is invalid."
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/oauth/token",
+        "body": {
+          "grant_type": "authorization_code",
+          "code": "good-code",
+          "client_id": "cid",
+          "client_secret": "secret",
+          "redirect_uri": "urn:ietf:wg:oauth:2.0:oob",
+          "scope": "read write"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "access_token": "tok"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/api/v1/accounts/verify_credentials",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "id": "1",
+          "acct": "matt",
+          "display_name": "Matt",
+          "avatar_static": "https://files.example/1.png"
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/api/v1/conversations?limit=40",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": [
+          {
+            "id": "77",
+            "unread": true,
+            "accounts": [
+              {
+                "id": "2",
+                "acct": "jo@social.example",
+                "display_name": "Jo Park",
+                "avatar_static": "https://files.example/2.png"
+              }
+            ],
+            "last_status": {
+              "id": "103",
+              "content": "<p><span class=\"h-card\"><a href=\"#\">@<span>matt</span></a></span> see you at 7 &amp; bring snacks</p>",
+              "created_at": "2026-11-15T20:00:00Z",
+              "visibility": "direct",
+              "in_reply_to_id": null,
+              "media_attachments": [],
+              "account": {
+                "id": "2",
+                "acct": "jo@social.example",
+                "display_name": "Jo Park",
+                "avatar_static": "https://files.example/2.png"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/api/v1/statuses/103/context",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "ancestors": [
+            {
+              "id": "101",
+              "content": "<p>@jo are you coming tonight?</p>",
+              "created_at": "2026-11-15T19:00:00Z",
+              "visibility": "direct",
+              "in_reply_to_id": null,
+              "media_attachments": [],
+              "account": {
+                "id": "1",
+                "acct": "matt",
+                "display_name": "Matt",
+                "avatar_static": "https://files.example/1.png"
+              }
+            },
+            {
+              "id": "102",
+              "content": "<p>public reply</p>",
+              "created_at": "2026-11-15T19:30:00Z",
+              "visibility": "public",
+              "in_reply_to_id": null,
+              "media_attachments": [],
+              "account": {
+                "id": "2",
+                "acct": "jo@social.example",
+                "display_name": "Jo Park",
+                "avatar_static": "https://files.example/2.png"
+              }
+            }
+          ],
+          "descendants": []
+        }
+      },
+      {
+        "method": "GET",
+        "url": "http://127.0.0.1:43829/api/v1/statuses/103",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "id": "103",
+          "content": "<p>@matt see you at 7 &amp; bring snacks</p>",
+          "created_at": "2026-11-15T20:00:00Z",
+          "visibility": "direct",
+          "in_reply_to_id": null,
+          "media_attachments": [],
+          "account": {
+            "id": "2",
+            "acct": "jo@social.example",
+            "display_name": "Jo Park",
+            "avatar_static": "https://files.example/2.png"
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/api/v1/statuses",
+        "body": {
+          "status": "@jo@social.example on my way",
+          "visibility": "direct",
+          "in_reply_to_id": "103"
+        },
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {
+          "id": "104",
+          "content": "<p>@jo@social.example on my way</p>",
+          "created_at": "2026-11-15T20:05:00Z",
+          "visibility": "direct",
+          "in_reply_to_id": null,
+          "media_attachments": [],
+          "account": {
+            "id": "1",
+            "acct": "matt",
+            "display_name": "Matt",
+            "avatar_static": "https://files.example/1.png"
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/api/v1/conversations/77/read",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {}
+      },
+      {
+        "method": "DELETE",
+        "url": "http://127.0.0.1:43829/api/v1/statuses/104",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {}
+      },
+      {
+        "method": "DELETE",
+        "url": "http://127.0.0.1:43829/api/v1/conversations/77",
+        "body": null,
+        "token": "tok",
+        "proxy": null,
+        "status": 200,
+        "answer": {}
+      },
+      {
+        "method": "POST",
+        "url": "http://127.0.0.1:43829/oauth/revoke",
+        "body": {
+          "client_id": "cid",
+          "client_secret": "secret",
+          "token": "tok"
+        },
+        "token": null,
+        "proxy": null,
+        "status": 404,
+        "answer": {
+          "error": "Record not found"
+        }
+      }
+    ],
+    "server": [
+      [
+        " @matt@mastodon.social ",
+        "https://mastodon.social"
+      ],
+      [
+        "mastodon.social/",
+        "https://mastodon.social"
+      ],
+      [
+        "https://example.test///",
+        "https://example.test"
+      ],
+      [
+        "http://127.0.0.1:43829",
+        "http://127.0.0.1:43829"
+      ]
+    ],
+    "url": "http://127.0.0.1:43829/oauth/authorize?client_id=cid&redirect_uri=urn%3Aietf%3Awg%3Aoauth%3A2.0%3Aoob&response_type=code&scope=read+write",
+    "error": "The provided authorization grant is invalid.",
+    "account": "@matt@127.0.0.1",
+    "saved": {
+      "server": "http://127.0.0.1:43829",
+      "token": "tok",
+      "me": "1",
+      "handle": "@matt@127.0.0.1"
+    },
+    "chats": [
+      {
+        "id": "77",
+        "title": "Jo Park",
+        "avatar": "https://files.example/2.png",
+        "date": 1794772800000000,
+        "snippet": "see you at 7 & bring snacks",
+        "unread": 1,
+        "group": false,
+        "mine": false,
+        "muted": false,
+        "service": false,
+        "stranger": false,
+        "cold": false,
+        "flag": null,
+        "pinned": false
+      }
+    ],
+    "lines": [
+      {
+        "id": "101",
+        "text": "are you coming tonight?",
+        "date": 1794769200000000,
+        "mine": true,
+        "sender": "Matt",
+        "senderId": "",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      },
+      {
+        "id": "103",
+        "text": "see you at 7 & bring snacks",
+        "date": 1794772800000000,
+        "mine": false,
+        "sender": "Jo Park",
+        "senderId": "",
+        "state": "sent",
+        "replyTo": null,
+        "replyText": null,
+        "replySender": null,
+        "thread": null,
+        "event": false,
+        "edited": false,
+        "versions": [],
+        "media": [],
+        "reactions": []
+      }
+    ],
+    "sent": {
+      "id": "104",
+      "text": "on my way",
+      "date": 1794773100000000,
+      "mine": true,
+      "sender": "Matt",
+      "senderId": "",
+      "state": "sent",
+      "replyTo": null,
+      "replyText": null,
+      "replySender": null,
+      "thread": null,
+      "event": false,
+      "edited": false,
+      "versions": [],
+      "media": [],
+      "reactions": []
+    }
+  }
+}

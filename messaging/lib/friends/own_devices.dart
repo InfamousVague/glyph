@@ -1,16 +1,16 @@
 import 'dart:async';
 
-/// Which devices are this account's own, for what its devices hand each other alone: a history ([Friends.historyAsk])
-/// and a catching up ([Friends.sinceAsk]).
+import 'package:uplink_core/uplink_core.dart' as core;
+
+/// Which devices are this account's own, for what its devices hand each other alone: a history and a catching up
+/// (native/core/src/friends).
 ///
 /// A device signed in to the account is on the account's list, and the relay vouches for it there by its number and its
 /// name on the hub together (Account.vouchesFor, GMFB-53). A computer paired with a phone is not: it took on the phone's
 /// identity and was handed the key the account's devices seal copies with (lib/friends/handover.dart), so it sends and
 /// opens copies as any device of the account does, and signs in to nothing. It had no number to ask under and nobody to
 /// vouch for it, so it never asked for what it had missed and was never answered, and neither was its phone by it:
-/// every copy that failed to reach it once was missing there for good (Matt, 2026-12-07: "often times when i chat on
-/// mobile and then switch to desktop a bunch of the messages are missing and the sidebar of chats don't match up 1 to
-/// 1").
+/// every copy that failed to reach it once was missing there for good.
 ///
 /// So such a computer is a device of the account wherever it holds that key: it asks under the number every install
 /// has ([device]), its phone answers it by the name on the hub it said over the pairing's own link ([linked],
@@ -51,20 +51,24 @@ class OwnDevices {
   final Future<String?> Function(String address, String device, String hub) listed;
 
   /// This device among its account's: its number and its name. Null where it is in no account and holds no key of one.
-  ({String device, String name})? get here => address() != null || holdsKey() ? (device: device(), name: name()) : null;
+  ({String device, String name})? get here {
+    final signedIn = address() != null;
+    return core.ownDevicePresent(signedIn, !signedIn && holdsKey()) ? (device: device(), name: name()) : null;
+  }
 
   /// The name of the device numbered [device], where it is one of this account's and is [hub] on the hub (the name the
   /// hub says sent what is being answered): its name on the account's list, or '' for a computer paired with this
   /// phone, which is on no list. Null where it is neither.
   Future<String?> vouch(String device, String hub) async {
-    if (hub.isEmpty || device.isEmpty) return null;
-    final account = address() ?? phoneAddress();
-    if (account != null && account.isNotEmpty) {
+    if (!core.ownDeviceQuery(device, hub)) return null;
+    final signedIn = address();
+    final account = core.ownDeviceAccount(device: device, hub: hub, signedIn: signedIn, paired: signedIn == null ? phoneAddress() : null);
+    String? name;
+    if (account != null) {
       try {
-        final name = await listed(account, device, hub);
-        if (name != null) return name;
+        name = await listed(account, device, hub);
       } catch (_) {}
     }
-    return linked().contains(hub) ? '' : null;
+    return core.ownDeviceVouched(device: device, hub: hub, listed: name, linked: name == null ? linked().toList() : const []);
   }
 }

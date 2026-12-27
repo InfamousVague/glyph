@@ -1,0 +1,111 @@
+{
+  "path": [
+    2147483692,
+    2147483708,
+    2147483648,
+    0,
+    1
+  ],
+  "links": [
+    [
+      "MetaMask",
+      "https://metamask.app.link"
+    ],
+    [
+      "Trust Wallet",
+      "https://link.trustwallet.com"
+    ],
+    [
+      "Rainbow",
+      "https://rnbwapp.com"
+    ]
+  ],
+  "works": [
+    "Coinbase Wallet",
+    "MetaMask",
+    "Phantom",
+    "Trust Wallet",
+    "Binance Wallet",
+    "Kraken Wallet",
+    "OKX Wallet",
+    "Rainbow",
+    "Ledger Live"
+  ],
+  "chains": [
+    143
+  ],
+  "connected": [
+    "143",
+    "143:usdc"
+  ],
+  "builtIn": [
+    "10143",
+    "10143:sdust"
+  ],
+  "networks": [
+    [
+      143,
+      "143",
+      "MON",
+      "Monadscan",
+      "https://monadscan.com/tx/value",
+      "https://monadscan.com/address/to"
+    ],
+    [
+      10143,
+      "10143",
+      "MON",
+      "Monadscan",
+      "https://testnet.monadscan.com/tx/value",
+      "https://testnet.monadscan.com/address/to"
+    ]
+  ],
+  "cards": [
+    [
+      [
+        143
+      ],
+      "Monad",
+      "MON and USDC on Monad",
+      [
+        "a",
+        null
+      ]
+    ],
+    [
+      [
+        10143
+      ],
+      "Monad testnet",
+      "MON and SDUST on Monad testnet",
+      [
+        null,
+        "a"
+      ]
+    ],
+    [
+      [
+        10143,
+        143
+      ],
+      "Monad testnet and Monad",
+      "MON and SDUST on Monad testnet · MON and USDC on Monad",
+      [
+        "a",
+        "a"
+      ]
+    ],
+    [
+      [
+        143,
+        10143
+      ],
+      "Monad and Monad testnet",
+      "MON and USDC on Monad · MON and SDUST on Monad testnet",
+      [
+        "a",
+        "a"
+      ]
+    ]
+  ]
+}

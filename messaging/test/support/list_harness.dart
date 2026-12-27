@@ -6,13 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
 /// Tests that inspect SectionTabs need the light layout. Orbit uses SplitInboxSelector.
 AppState classicListState() => AppState()..set('theme', 'light');
 
-/// A phone made up for a test of the list of conversations with plugins (test/plugins_list_test.dart and the
+/// A phone made up for a test of the list of conversations with plugins (test/plugins/plugins_list_test.dart and the
 /// plugins' own tests): the channel answered from [conversations], what the screens asked of it kept in [asked],
 /// what they put on the clipboard in [copied], and the person's choices as they would be kept.
 class ListPhone {
@@ -37,6 +37,9 @@ class ListPhone {
 
   /// Each conversation's messages, as `messages` gives them (newest first); none where it is not here.
   final messages = <int, List<Map<String, Object?>>>{};
+
+  /// Bytes of an MMS attachment, when a test supplies them.
+  Uint8List? Function(int id)? readPart;
 
   /// What isn't answered until [release]: these calls wait, as a slow phone's do.
   final held = <String>{};
@@ -98,6 +101,8 @@ class ListPhone {
           return conversations.where((c) => c['id'] == id).firstOrNull;
         case 'messages':
           return messages[(args['thread'] as num).toInt()] ?? const [];
+        case 'part':
+          return readPart?.call((args['id'] as num).toInt());
         case 'archivedCount':
           archiveCounts++;
           return conversations.where((c) => c['archived'] == true).length;

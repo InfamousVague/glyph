@@ -1,6 +1,5 @@
 /// WireGuard in the Rust core (native/p2p, src/vpn.rs), through `dart:ffi`: the VPN for Uplink's own connections
-/// alone (Matt, 2026-12-08: "is it possible to have the VPN only tunnel traffic in the app so that we don't use up
-/// bandwith super fast?"). No tunnel of the system's, no prompt and no administrator: the core speaks WireGuard to the
+/// alone. No tunnel of the system's, no prompt and no administrator: the core speaks WireGuard to the
 /// node over UDP itself, with its own TCP/IP inside, and offers a SOCKS5 proxy on loopback that only this app may use
 /// (the username it is started with). lib/net/tunnel/tunnel.dart sends every connection the app makes through it
 /// while it is up, as it does Tor's.
@@ -14,6 +13,7 @@ import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../net/p2p/node_ffi.dart' show coreLibraries;
 
@@ -55,11 +55,11 @@ class CoreVpn {
     final c = config.toNativeUtf8(), u = user.toNativeUtf8();
     try {
       final port = _start(c, u);
-      if (port <= 0 || port > 65535) {
-        throw StateError(switch (port) {
-          -2 => 'The VPN\'s proxy couldn\'t open on this device.',
-          -4 => 'The VPN server\'s address couldn\'t be found.',
-          _ => problem.isEmpty ? 'The VPN couldn\'t be set up.' : problem,
+      if (rust.vpnPortError(port) case final failure?) {
+        throw StateError(switch (failure) {
+          rust.VpnPortError.proxy => 'The VPN\'s proxy couldn\'t open on this device.',
+          rust.VpnPortError.address => 'The VPN server\'s address couldn\'t be found.',
+          rust.VpnPortError.other => problem.isEmpty ? 'The VPN couldn\'t be set up.' : problem,
         });
       }
       return port;

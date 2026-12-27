@@ -1,0 +1,10 @@
+{
+  "source": "Hand transcription of c40abf412 lib/voice adapter behavior, with clocks fixed",
+  "watch": {"slack_us":1500000, "heartbeat_ms":5000, "seek_at_us":1500001, "packet":{"f":{"id":"film"},"s":"sam-id","p":1800000,"g":true}},
+  "floor": {"beat_ms":3000,"tick_ms":16,"said_us":100000,"place":{"t":"os","x":1270,"y":800,"d":0,"w":1},"deleted":{"t":"osg","g":[{"i":"c","n":"Chess","x":1240,"y":800,"h":"purple","at":11,"gone":1}]}},
+  "roles": {"id":"mod","name":"Mod","rank":20,"perms":["chat","future"]},
+  "room": {"heard":300,"locked":200,"send_ms":10000,"photo_ms":6000,"song_limit":120},
+  "rooms": ["hold","hold","retire","release","release","close"],
+  "keys": ["page","inside","space"],
+  "rights": {"named":["a","b"],"aliases":[["c","a"],["d","c"]],"candidates":["a","b","c"]}
+}

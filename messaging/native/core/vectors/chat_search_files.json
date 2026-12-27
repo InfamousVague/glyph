@@ -1,0 +1,11 @@
+{"source":"v0.16.6 command_results.dart _message fallback expression with File translation set to English and plain captions. Stored files from command_tasks.dart _files at 0e9b35bf with synthetic id/timestamp/name/folder/type metadata. Recorded in standalone Dart.","files":[["file:site:08","Plan.PNG",42,"M","Maya",["Today text/plain"],true,false,false,true],
+["file:site:03","Notice.pdf",4,"A","Ana",[" application/pdf"],false,false,false,true],
+["file:site:05","No ending",8,"","",[" image/png"],true,false,false,true]],"labels":[["",["1.pdf"],"1.pdf"],
+["",["1.pdf","2.pdf"],"1.pdf 2.pdf"],
+["",[""],"File"],
+["   ",["1.pdf"],"1.pdf"],
+["   ",["1.pdf","2.pdf"],"1.pdf 2.pdf"],
+["   ",[""],"File"],
+["Caption",["1.pdf"],"Caption"],
+["Caption",["1.pdf","2.pdf"],"Caption"],
+["Caption",[""],"Caption"]]}

@@ -1,0 +1,56 @@
+{
+  "bases": [
+    [false, "https://deepspaceshipping.co/rewards"],
+    [true, "https://satellite.im/rewards"]
+  ],
+  "claims": [
+    ["", "/claim"],
+    ["/rewards", "/rewards/claim"],
+    ["/proxy/v1/rewards", "/proxy/v1/rewards/claim"],
+    ["/a%2Fb/rewards/", "/a%2Fb/rewards//claim"]
+  ],
+  "headers": {"content-type": "application/json", "x-ghost-key": "Bwv/ew==", "x-ghost-time": "449", "x-ghost-sig": "+P8MBQ=="},
+  "limits": [262144, 20000, 15000],
+  "defaults": [20, 1, 10485760, 200, 0.9, 10, false, null],
+  "traits": [133, 6, true, false, true, 4000, false],
+  "packets": [
+    [false, null, 0, false, "no number is known for them"],
+    [false, null, 133, false, "no number is known for them"],
+    [false, null, 134, false, "no number is known for them"],
+    [false, "@maya", 0, false, "no number is known for them"],
+    [false, "@maya", 133, false, "no number is known for them"],
+    [false, "@maya", 134, false, "no number is known for them"],
+    [false, "+15550002222", 0, false, "passed"],
+    [false, "+15550002222", 133, false, "passed"],
+    [false, "+15550002222", 134, false, "too long for a text"],
+    [true, null, 0, false, "no number is known for them"],
+    [true, null, 133, false, "no number is known for them"],
+    [true, null, 134, false, "no number is known for them"],
+    [true, "@maya", 0, false, "no number is known for them"],
+    [true, "@maya", 133, false, "no number is known for them"],
+    [true, "@maya", 134, false, "no number is known for them"],
+    [true, "+15550002222", 0, true, "passed"],
+    [true, "+15550002222", 133, true, "passed"],
+    [true, "+15550002222", 134, true, "too long for a text"]
+  ],
+  "direct": [
+    [false, false, false, false],
+    [false, false, true, false],
+    [false, false, null, false],
+    [false, true, false, false],
+    [false, true, true, false],
+    [false, true, null, false],
+    [true, false, false, false],
+    [true, false, true, true],
+    [true, false, null, false],
+    [true, true, false, false],
+    [true, true, true, false],
+    [true, true, null, false]
+  ],
+  "hops": [
+    ["same", null, false],
+    ["same", "same", true],
+    ["other", null, false],
+    ["other", "same", false]
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "refused": [
+    "system",
+    "absent",
+    "closed"
+  ],
+  "asks": [
+    [
+      0,
+      12
+    ],
+    [
+      9999,
+      0
+    ],
+    [
+      10000,
+      12
+    ],
+    [
+      10001,
+      0
+    ]
+  ],
+  "offers": [
+    [
+      0,
+      0,
+      null,
+      [
+        "offer sam by the relay"
+      ]
+    ],
+    [
+      1999,
+      1,
+      null,
+      []
+    ],
+    [
+      2000,
+      1,
+      null,
+      [
+        "offer sam"
+      ]
+    ],
+    [
+      4000,
+      0,
+      1,
+      [
+        "offer sam with a channel"
+      ]
+    ],
+    [
+      6000,
+      1,
+      1,
+      [
+        "offer sam by the relay"
+      ]
+    ],
+    [
+      8000,
+      0,
+      0,
+      [
+        "offer sam by the relay"
+      ]
+    ],
+    [
+      10000,
+      1,
+      0,
+      [
+        "offer sam with a channel"
+      ]
+    ]
+  ],
+  "volume": [
+    [
+      -1,
+      0
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      22,
+      22
+    ],
+    [
+      100,
+      100
+    ],
+    [
+      501,
+      100
+    ]
+  ],
+  "silence": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "silent",
+    "silent",
+    ""
+  ]
+}

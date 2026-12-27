@@ -1,0 +1,8 @@
+{
+  "source": "v0.16.6 lib/desktop/link/link.dart isolated beginPairing, expired and cancelPairing. Synthetic public data and fake transport, clock at 599999 / 600000 / 600001 ms.",
+  "offers": [["",16,"Desk","local","",[false,false,true]],
+    ["  wss://local.test  ",16,"Desk","both","wss://local.test",[false,false,true]],
+    ["﻿  ",16,"Desk","local","",[false,false,true]]],
+  "cancel": [["showing",true,["close","notify","look"]],
+    ["code",true,["cancel","close","notify","look"]]]
+}

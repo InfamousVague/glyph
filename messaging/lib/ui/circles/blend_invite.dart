@@ -1,5 +1,4 @@
-/// Getting another circle into a blend, and taking an invite up (Matt, 2026-11-29: "find ways to make it more intuitive
-/// to use and ways to send blend invites cleanly"; lib/circles/blends.dart).
+/// Getting another circle into a blend, and taking an invite up (lib/circles/blends.dart).
 ///
 /// - [showInviteCircle] is the host's drawer, built as the Invite people drawer is: another circle of one's own brought
 ///   in at a press (no code), a friend in the app sent an invite of their own, and for anyone else a link, its QR code
@@ -10,6 +9,7 @@
 /// - [BlendLinkCard] is an invite's link in a chat: a card with that button, in place of a long line of letters.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -17,22 +17,19 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../desktop/ui/qr.dart';
 import '../../friends/buddies.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart' show VoiceChannel;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
-import '../drawer_head.dart';
-import '../ripple_avatar.dart';
-import '../shell.dart';
+import '../shell/drawer_head.dart';
+import '../look/ripple_avatar.dart';
+import '../shell/shell.dart';
 import 'blend_ui.dart';
 import 'circle_face.dart';
 import 'circle_invite_card.dart' show circleLinkElsewhere;
@@ -41,8 +38,8 @@ import 'members_drawer.dart' show showMembersDrawer;
 
 /// When an invite was made, as its row says: "Today", "Yesterday", "3 days ago".
 String blendInviteAge(BlendCircle g, {int? now}) {
-  if (g.made <= 0) return '';
-  final days = ((now ?? DateTime.now().millisecondsSinceEpoch) - g.made) ~/ Duration.millisecondsPerDay;
+  final days = core.blendInviteAge(made:g.made, joined:g.joined, now:now??DateTime.now().millisecondsSinceEpoch).days;
+  if (days == null) return '';
   return days <= 0 ? 'Today'.t : (days == 1 ? 'Yesterday'.t : '{n} days ago'.tf({'n': days}));
 }
 
@@ -64,7 +61,7 @@ Future<void> showInviteCircle(BuildContext context, Circle circle, String seed, 
       title: 'Invite a circle',
       subtitle: circle.space(seed)?.name,
       face: const BlendBadge(size: 40),
-      list: (_) => InviteCircleList(circle: circle.seed, seed: seed, buddies: buddies, circles: circles),
+      list: (_) => InviteCircleList(circle: circle.seed, seed: seed, buddies: buddies, circles: circles, from: context),
     );
 
 /// One invite's link to hand over again: copied, shared, or shown as a QR code for a camera across the table.
@@ -95,7 +92,7 @@ void showBlendInviteLink(BuildContext context, BlendInvite inv) {
 
 /// The drawer's list: this device's other circles, friends in the app, the link, and the invites still waiting.
 class InviteCircleList extends StatefulWidget {
-  const InviteCircleList({super.key, required this.circle, required this.seed, this.buddies, this.circles});
+  const InviteCircleList({super.key, required this.circle, required this.seed, this.buddies, this.circles, this.from});
 
   /// The host circle's seed, and the space's.
   final String circle;
@@ -105,6 +102,10 @@ class InviteCircleList extends StatefulWidget {
   final Buddies? buddies;
   final Circles? circles;
 
+  /// Where the drawer was raised from: a waiting invite's menu opens from there, once the drawer has gone. Null where the
+  /// list stands on a page of its own.
+  final BuildContext? from;
+
   @override
   State<InviteCircleList> createState() => _InviteCircleListState();
 }
@@ -113,13 +114,13 @@ class _InviteCircleListState extends State<InviteCircleList> {
   /// What is being done now, by its row: the row waits, and a second press does nothing.
   final Set<String> _busy = {};
 
-  /// The friends sent an invite while the drawer has been open.
-  final Set<String> _sent = {};
+  /// Each friend and the ID of the invitation they received while the drawer was open.
+  final _sent = <String, String>{};
 
   /// The invite the link, the QR code and the share sheet hand out: made the first time one of them is asked for, and
   /// the same for all three while nobody has taken it up.
   BlendInvite? _link;
-  bool _qr = false;
+  String? _qr;
 
   Circles get _circles => widget.circles ?? Circles.instance;
   Buddies get _buddies => widget.buddies ?? Buddies.instance;
@@ -134,9 +135,15 @@ class _InviteCircleListState extends State<InviteCircleList> {
     }
   }
 
+  core.BlendDrawerOptions _options(BlendHost host, bool edit) => core.blendDrawerOptions(
+    edit: edit, room: host.room, held: [for (final g in host.circles) g.id],
+    pending: [for (final g in host.waiting) g.id], link: _link?.id,
+    lapsed: _link?.lapsed(DateTime.now().millisecondsSinceEpoch) ?? false, sent: _sent.values.toList(),
+  );
+
   Future<BlendInvite?> _linkInvite(Circle host) async {
-    final had = _link;
-    if (had != null && (_circles.blends.hostOf(widget.seed)?.host.byId(had.id)?.pending ?? false)) return had;
+    final h = _circles.blends.hostOf(widget.seed);
+    if (h != null && _options(h.host, _circles.can(h.circle, CirclePerm.spaces)).reuse) return _link;
     final inv = await _circles.blends.invite(_circles.bySeed(host.seed) ?? host, widget.seed);
     if (!mounted) return inv;
     if (inv == null) toast(context, 'Couldn\'t make an invite'.t, tone: GlacierToastTone.danger);
@@ -159,12 +166,16 @@ class _InviteCircleListState extends State<InviteCircleList> {
         }
         final host = h.circle;
         final edit = _circles.can(host, CirclePerm.spaces);
-        final full = h.host.room <= 0;
-        final off = full || !edit;
+        final options = _options(h.host, edit);
+        final full = options.full, off = options.off;
         final others = [for (final c in _circles.all) if (c.seed != host.seed) c];
         final friends = _buddies.roomFriends;
         final waiting = h.host.waiting;
-        final link = _link;
+        final link = options.reuse ? _link : null;
+        final showQr = link != null && _qr == link.id;
+        // A pending invite already occupies a place, even when the blend is full.
+        final linkDisabled = options.linkDisabled;
+        bool sent(String friend) => options.sent.contains(_sent[friend]);
         final gap = SizedBox(height: t.space(5));
         return ListView(
           shrinkWrap: true,
@@ -200,16 +211,16 @@ class _InviteCircleListState extends State<InviteCircleList> {
                     key: ValueKey('invite-circle-friend-${f.id}'),
                     icon: RippleAvatar(name: f.shown, level: 0, size: 30),
                     label: f.shown,
-                    hint: _sent.contains(f.id) ? const Tr('Invite sent') : null,
+                    hint: sent(f.id) ? const Tr('Invite sent') : null,
                     value: _busy.contains('f:${f.id}') ? const Tr('Sending…') : null,
                     disabled: off,
-                    onPress: off || _sent.contains(f.id)
+                    onPress: off || sent(f.id)
                         ? null
                         : () => _do('f:${f.id}', () async {
-                              final missed = await blends.sendInvites(_circles.bySeed(host.seed) ?? host, widget.seed, [f]);
+                              final invite = await blends.sendInvite(host, widget.seed, f);
                               if (!context.mounted) return;
-                              if (missed.isEmpty) {
-                                setState(() => _sent.add(f.id));
+                              if (invite != null) {
+                                setState(() => _sent[f.id] = invite.id);
                                 toast(context, 'Invite sent'.t);
                               } else {
                                 toast(context, 'Couldn\'t reach {name}. Try again in a moment, or send a link.'.tf({'name': f.shown}), tone: GlacierToastTone.danger);
@@ -227,8 +238,8 @@ class _InviteCircleListState extends State<InviteCircleList> {
                   key: const ValueKey('invite-circle-copy'),
                   icon: AppIcon(Lucide.copy, size: 18),
                   label: 'Copy an invite link',
-                  disabled: off,
-                  onPress: off
+                  disabled: linkDisabled,
+                  onPress: linkDisabled
                       ? null
                       : () => _do('copy', () async {
                             final inv = await _linkInvite(host);
@@ -240,14 +251,14 @@ class _InviteCircleListState extends State<InviteCircleList> {
                 SettingRow(
                   key: const ValueKey('invite-circle-qr'),
                   icon: AppIcon(LucideMore.qrCode, size: 18),
-                  label: _qr ? 'Hide the QR code'.t : 'Show a QR code'.t,
-                  disabled: off && !_qr,
-                  onPress: off && !_qr
+                  label: showQr ? 'Hide the QR code'.t : 'Show a QR code'.t,
+                  disabled: linkDisabled,
+                  onPress: linkDisabled
                       ? null
                       : () => _do('qr', () async {
-                            if (_qr) return setState(() => _qr = false);
+                            if (showQr) return setState(() => _qr = null);
                             final inv = await _linkInvite(host);
-                            if (inv != null && mounted) setState(() => _qr = true);
+                            if (inv != null && mounted) setState(() => _qr = inv.id);
                           }),
                 ),
                 if (!Sms.browser)
@@ -255,15 +266,15 @@ class _InviteCircleListState extends State<InviteCircleList> {
                     key: const ValueKey('invite-circle-share'),
                     icon: AppIcon(Lucide.share2, size: 18),
                     label: 'Share…',
-                    disabled: off,
-                    onPress: off
+                    disabled: linkDisabled,
+                    onPress: linkDisabled
                         ? null
                         : () => _do('share', () async {
                               final inv = await _linkInvite(host);
                               if (inv != null) await Sms.instance.shareText(inv.name, inv.words).catchError((_) {});
                             }),
                   ),
-                if (_qr && link != null)
+                if (showQr)
                   SettingRowBox(
                     child: Center(
                       child: Semantics(
@@ -286,15 +297,7 @@ class _InviteCircleListState extends State<InviteCircleList> {
                       label: blendInviteFor(g),
                       hint: Text(blendInviteLine(g)),
                       pressIsMenu: true,
-                      onPress: !edit
-                          ? null
-                          : () => showChoices(context, title: 'An invite into {blend}'.tf({'blend': h.space.name}), choices: [
-                                if (blends.inviteOf(widget.seed, g.id) case final inv?) Choice('Show the link', Lucide.link, () => showBlendInviteLink(context, inv)),
-                                Choice('Call it back', Lucide.x, () async {
-                                  final ok = await blends.removeCircle(_circles.bySeed(host.seed) ?? host, widget.seed, g.id);
-                                  if (!ok && context.mounted) toast(context, 'Couldn\'t change the blend'.t, tone: GlacierToastTone.danger);
-                                }, danger: true, hint: 'Nobody can use it after'),
-                              ]),
+                      onPress: !edit ? null : () => _waitingMenu(host, h.space.name, g),
                     ),
                 ],
               ),
@@ -313,12 +316,27 @@ class _InviteCircleListState extends State<InviteCircleList> {
     );
   }
 
+  /// What may be done with an invite that waits, in the drawer's place.
+  void _waitingMenu(Circle host, String blend, BlendCircle g) {
+    final cs = _circles, seed = widget.seed;
+    final at = widget.from ?? context;
+    if (widget.from != null) Navigator.of(context).pop();
+    if (!at.mounted) return;
+    showChoices(at, title: 'An invite into {blend}'.tf({'blend': blend}), choices: [
+      if (cs.blends.inviteOf(seed, g.id) case final inv?) Choice('Show the link', Lucide.link, () => showBlendInviteLink(at, inv)),
+      Choice('Call it back', Lucide.x, () async {
+        final ok = await cs.blends.removeCircle(cs.bySeed(host.seed) ?? host, seed, g.id);
+        if (!ok && at.mounted) toast(at, 'Couldn\'t change the blend'.t, tone: GlacierToastTone.danger);
+      }, danger: true, hint: 'Nobody can use it after'),
+    ]);
+  }
+
   /// Another circle of this device's: brought in at a press where its spaces may be managed from here.
   Widget _ownRow(BuildContext context, {required Circle host, required Circle guest, required String blend, required bool off}) {
     final inIt = guest.space(widget.seed) != null;
     final can = _circles.can(guest, CirclePerm.spaces);
     final key = 'c:${guest.seed}';
-    final may = !inIt && can && !off;
+    final may = core.blendMayAdd(present: inIt, can: can, off: off);
     return SettingRow(
       key: ValueKey('invite-circle-own-${guest.seed}'),
       icon: CircleFace.of(guest, size: 30),
@@ -350,17 +368,22 @@ bool openBlendInvite(BuildContext context, String text, {String from = '', Circl
   if (inv == null) return false;
   final cs = circles ?? Circles.instance;
   final blends = cs.blends;
-  final mine = blends.guestsOf(inv.seed).where((g) => g.guest.id == inv.id).firstOrNull;
+  final guests = blends.guestsOf(inv.seed);
+  final index = core.screenPersonIndex([for (final g in guests) g.guest.id], inv.id);
+  final mine = index == null ? null : guests[index];
   if (mine != null) {
     _openBlend(context, mine.circle.channelOf(mine.space));
     return true;
   }
-  final o = blends.offer(text, from: from);
-  if (o == null) return false;
-  // Shown now: no banner for it as well.
-  blends.seenOffer(o.id);
-  unawaited(showBlendOffer(context, blends.offerOf(o.id) ?? o, circles: cs));
+  unawaited(_offerHere(context, text, from, cs));
   return true;
+}
+
+Future<void> _offerHere(BuildContext context, String text, String from, Circles circles) async {
+  final offer = await circles.blends.offer(text, from: from);
+  if (!context.mounted || offer == null) return;
+  circles.blends.seenOffer(offer.id);
+  await showBlendOffer(context, offer, circles: circles);
 }
 
 void _openBlend(BuildContext context, VoiceChannel channel) {
@@ -429,7 +452,8 @@ class _BlendOfferListState extends State<BlendOfferList> {
         final away = circleLinkElsewhere(o.link, space: true);
         final lapsed = inv.lapsed(DateTime.now().millisecondsSinceEpoch);
         final circles = _circles.all;
-        final any = circles.any((c) => blends.whyNot(c, inv) == null);
+        final reasons = {for (final c in circles) c.seed: blends.whyNot(c, inv)};
+        final passOn = core.blendPassOn(away: away != null, lapsed: lapsed, available: [for (final r in reasons.values) r == null]);
         return ListView(
           shrinkWrap: true,
           padding: pad,
@@ -460,7 +484,7 @@ class _BlendOfferListState extends State<BlendOfferList> {
                 children: [
                   for (final c in circles)
                     () {
-                      final why = blends.whyNot(c, inv);
+                      final why = reasons[c.seed];
                       return SettingRow(
                         key: ValueKey('blend-offer-circle-${c.seed}'),
                         icon: CircleFace.of(c, size: 30),
@@ -474,7 +498,7 @@ class _BlendOfferListState extends State<BlendOfferList> {
                 ],
               ),
             // Nobody here may bring a circle in: the invite is passed on to someone who may.
-            if (away == null && !lapsed && circles.isNotEmpty && !any) ...[
+            if (passOn) ...[
               SizedBox(height: t.space(3)),
               PaneSection(children: [
                 SettingRow(
@@ -538,7 +562,7 @@ class BlendOfferButton extends StatelessWidget {
             child: Text(label, style: pageText(t, t.fontSize('sm'), weight: primary ? 'bold' : 'regular', color: DialupColors.of(t).onChrome)),
           );
         }
-        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : (state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'));
+        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : (state.pressed ? t.controlRule : t.color('app-paper-3'));
         return Container(
           padding: pad,
           decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(t.radius('full'))),
@@ -558,9 +582,6 @@ String? blendLinkLabel(String address) {
   final inv = link == null ? null : BlendInvite.parse(link);
   return inv == null ? null : 'Invite into {blend}'.tf({'blend': inv.name});
 }
-
-/// The blend's invite link in [address], where it is one (BlendInvite.linkIn).
-String? blendLinkIn(String address) => BlendInvite.linkIn(address);
 
 /// A blend's invite in a message, under its words: the blend's mark, its name and who hosts it, and a button that raises
 /// the sheet to bring a circle in ([openBlendInvite]), in place of the link's long line of letters.

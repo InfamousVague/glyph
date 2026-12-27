@@ -1,0 +1,18 @@
+{
+  "messages": [
+    {"id":"z","ts":30,"author":{"id":"2","name":"Jo","bot":true},"text":"late","edited":41,"reply_to":"a","reply":{"from":"1","name":"A","text":"hi"},"attachments":[{"name":"photo.png","size":7,"mime":"image/png","width":3,"height":4}],"reactions":[{"emoji":"👍","count":2},{"count":3}],"pinned":true},
+    {"id":"a","ts":10,"author":{"id":"1","handle":"Ana"},"text":"hi"},
+    {"id":"b","ts":20,"author":{"id":"1","name":"Other"},"thread":"Map","text":"a\nb"},
+    {"id":"empty","ts":12},
+    {"id":"broken"},
+    {"ts":9}
+  ],
+  "chunk":{"v":1,"m":[
+    {"i":"a","t":10,"u":"1","x":"hi"},
+    {"i":"empty","t":12,"u":""},
+    {"i":"b","t":20,"u":"1","x":"a\nb","th":"Map"},
+    {"i":"z","t":30,"u":"2","x":"late","e":41,"r":{"i":"a","u":"1","n":"A","x":"hi"},"f":[{"n":"photo.png","z":7,"m":"image/png","w":3,"h":4}],"re":[["👍",2]],"p":1}
+  ]},
+  "people":{"2":{"n":"Jo","b":1},"1":{"n":"Ana","h":"Ana"}},
+  "emptyIndex":{"v":1,"g":"Example","fr":0,"to":100,"at":99,"sp":{"a":{"ch":"general","n":0,"c":[],"tp":"News"}},"pp":{"2":{"n":"Jo","b":1},"1":{"n":"Ana","h":"Ana"}}}
+}

@@ -3,6 +3,7 @@
 /// Installable plugins never need an entry here.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../circles/claude.dart' show ClaudePlugin, CodexPlugin;
@@ -13,6 +14,7 @@ import 'codes.dart';
 import 'discord_cloner.dart';
 import 'embeds.dart';
 import 'game_activity.dart';
+import 'github.dart';
 import 'human_check.dart';
 import 'kinds.dart';
 import 'live_captions.dart';
@@ -33,7 +35,7 @@ import 'voice_changer.dart';
 import 'wallet.dart';
 import 'watch_together.dart';
 
-const List<UplinkPlugin> shippedPlugins = [
+const _faces = <UplinkPlugin>[
   CodesPlugin(),
   KindsPlugin(),
   SpamPlugin(),
@@ -55,6 +57,7 @@ const List<UplinkPlugin> shippedPlugins = [
   GameActivityPlugin(),
   MusicActivityPlugin(),
   PerformancePlugin(),
+  GitHubPlugin(),
   NotionPlugin(),
   ClaudePlugin(),
   CodexPlugin(),
@@ -63,3 +66,12 @@ const List<UplinkPlugin> shippedPlugins = [
   DiscordClonerPlugin(),
   ...networkPlugins,
 ];
+
+final _byId = {for (final plugin in _faces) plugin.id: plugin};
+
+/// Dispatch order and which plugins ship in a store build come from the core.
+List<UplinkPlugin> shippedFor(bool store) => List.unmodifiable([
+  for (final item in core.pluginCatalog(store)) _byId[item.id]!,
+]);
+
+final List<UplinkPlugin> shippedPlugins = shippedFor(false);

@@ -1,0 +1,14 @@
+{
+  "from": "adb5009 lib/me/me.dart Me._heard",
+  "hello": [
+    "portable",
+    "shared",
+    "shop",
+    "links",
+    "lists",
+    "curl",
+    "plugins",
+    "telegram"
+  ],
+  "plugins": "An approval read follows a successful plugin read. A failing read leaves the other reads running."
+}

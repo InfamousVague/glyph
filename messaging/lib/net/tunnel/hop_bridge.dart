@@ -1,8 +1,7 @@
-/// The app's end of a hop (relay/lib/hop.dart): a SOCKS5 proxy on this device's loopback that carries each connection
+/// The app's end of a hop (services/relay/lib/hop.dart): a SOCKS5 proxy on this device's loopback that carries each connection
 /// the app makes to its relay on through another relay, the hop, as a WebSocket to the hop's `/hop?to=<relay>`. The
 /// app's TLS to its relay goes inside, so the hop sees only that this device reached that relay, and the relay sees
-/// the hop's address in place of this device's (Matt, 2026-12-04: "also enable both the relay hop AND an option for
-/// Tor").
+/// the hop's address in place of this device's.
 ///
 /// A SOCKS5 proxy, though nothing but this app speaks to it, so that a hop and Tor are one way out for the app
 /// (tunnel.dart, socks.dart): HttpClient wants a socket it can speak TLS on, and a WebSocket isn't one.
@@ -11,28 +10,35 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:uplink_core/uplink_core.dart' as rust;
+
+import '../socket_within.dart';
 import 'socks.dart';
 
 /// Opens the WebSocket to the hop for a connection to [to]: dart:io's, never through the tunnel itself.
 typedef HopDial = Future<WebSocket> Function(Uri hop);
 
 class HopBridge {
-  HopBridge._(this.hop, this._server, this._dial);
+  HopBridge._(this.hop, this._server, this._dial, this._dialTimeout);
 
   /// The hop's own address: `relay.example`, or `relay.example:8443`; and `ws` in place of `wss` for one on this
   /// machine under a test ([plain]).
   final String hop;
+  static final _timing = rust.tunnelTiming();
   final ServerSocket _server;
   final HopDial _dial;
+  final Duration _dialTimeout;
   final Set<Socket> _open = {};
+  final Completer<void> _closing = Completer<void>();
+  bool _closed = false;
 
   /// Whether the hop is reached without TLS: only a test's, on this machine.
   bool plain = false;
 
-  /// Two hops (docs/CIRCLE_RELAYS.md, section 8): the hop carries the connection on through a relay someone shares
+  /// Two hops (docs/network/circle-relays.md, section 8): the hop carries the connection on through a relay someone shares
   /// with everyone on Uplink, and that one on to the relay, so the hop knows this device's address and the relay it is
   /// going to only as far as the next relay; neither the shared relay nor the relay sees this device's address. The hop
-  /// refuses where it has no second to give (`hops=2`, relay/lib/hop.dart), never quietly making it one.
+  /// refuses where it has no second to give (`hops=2`, services/relay/lib/hop.dart), never quietly making it one.
   bool twoHops = false;
 
   /// The SOCKS5 proxy's port on loopback.
@@ -55,37 +61,53 @@ class HopBridge {
   int get carrying => _open.length;
 
   /// Opens the proxy for [hop]. [dial] opens a WebSocket (a test's own, or [directDial]).
-  static Future<HopBridge> open(String hop, {required HopDial dial, bool plain = false}) async {
+  static Future<HopBridge> open(String hop, {required HopDial dial, bool plain = false, Duration? dialTimeout}) async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    final bridge = HopBridge._(hop, server, dial)..plain = plain;
+    final bridge = HopBridge._(hop, server, dial, dialTimeout ?? Duration(milliseconds: _timing.direct))..plain = plain;
     server.listen(bridge._took, onError: (_) {});
     return bridge;
   }
 
   /// Where the WebSocket for a connection to [host] goes.
-  Uri hopFor(String host) => Uri.parse('${plain ? 'ws' : 'wss'}://$hop/hop').replace(queryParameters: {'to': host, if (twoHops) 'hops': '2'});
+  Uri hopFor(String host) => Uri.parse(rust.hopSocket(hop: hop, plain: plain, two: twoHops, host: host));
 
   Future<void> _took(Socket app) async {
-    if (_open.length >= 64) return app.destroy();
+    if (!rust.hopAccept(_closed, _open.length)) return app.destroy();
     _open.add(app);
     final bytes = SocketBytes(app);
     WebSocket? ws;
     try {
-      final ask = await readSocksAsk(app, bytes.take).timeout(const Duration(seconds: 10));
-      // A hop goes to a relay's port 443 alone (relay/lib/hop.dart).
-      if (ask.port != 443) {
-        socksAnswer(app, 2);
+      final ask = await readSocksAsk(app, bytes.take).timeout(Duration(milliseconds: _timing.handshake));
+      final reply = rust.hopPortReply(ask.port);
+      if (reply != 0) {
+        socksAnswer(app, reply);
         return await _end(app, null);
       }
+      var appGone = false;
+      bytes.subscription
+        ..onError((Object _) => appGone = true)
+        ..onDone(() => appGone = true);
       try {
-        ws = await _dial(hopFor(ask.host)).timeout(const Duration(seconds: 15));
+        ws = await socketWithin(_dial(hopFor(ask.host)), _dialTimeout, givenUp: _closing.future, late: 'hop dial timed out');
       } catch (e) {
-        problem = _words(e);
-        socksAnswer(app, e is WebSocketException && e.httpStatusCode == 403 ? 2 : 4);
+        if (_closed || appGone) return await _end(app, null);
+        final no = rust.hopRefusal(
+          websocket: e is WebSocketException,
+          status: e is WebSocketException ? e.httpStatusCode : null,
+          timeout: e is TimeoutException,
+        );
+        problem = switch (no.failure) {
+          rust.HopFailure.forbidden => "That relay doesn't carry hops to yours.",
+          rust.HopFailure.refused => "That relay didn't take the hop.",
+          rust.HopFailure.timedOut => "That relay didn't answer in time.",
+          rust.HopFailure.unreached => "That relay couldn't be reached.",
+        };
+        socksAnswer(app, no.code);
         return await _end(app, null);
       }
+      if (ws == null || _closed || appGone) return await _end(app, ws);
       problem = null;
-      socksAnswer(app, 0);
+      socksAnswer(app, reply);
     } catch (_) {
       return _end(app, ws);
     }
@@ -120,7 +142,7 @@ class HopBridge {
       cancelOnError: true,
     );
     await done.future;
-    await sending.timeout(const Duration(seconds: 5), onTimeout: () {});
+    await sending.timeout(Duration(milliseconds: _timing.drain), onTimeout: () {});
     await _end(app, ws);
   }
 
@@ -130,14 +152,10 @@ class HopBridge {
     await ws?.close().catchError((_) {});
   }
 
-  static String _words(Object e) => e is WebSocketException
-      ? (e.httpStatusCode == 403 ? 'That relay doesn\'t carry hops to yours.' : 'That relay didn\'t take the hop.')
-      : e is TimeoutException
-      ? 'That relay didn\'t answer in time.'
-      : 'That relay couldn\'t be reached.';
-
   /// Stops the proxy and every connection through it.
   Future<void> close() async {
+    _closed = true;
+    if (!_closing.isCompleted) _closing.complete();
     await _server.close();
     for (final s in _open.toList()) {
       s.destroy();

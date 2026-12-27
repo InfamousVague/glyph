@@ -1,0 +1,37 @@
+{
+  "path": [
+    "invalid",
+    "invalid",
+    "invalid",
+    "direct",
+    "direct",
+    "circle",
+    "local",
+    "local",
+    "circle"
+  ],
+  "read": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false
+  ],
+  "pass": [
+    null,
+    "given",
+    "here",
+    "here"
+  ],
+  "radio": [
+    false,
+    true,
+    false,
+    true,
+    false,
+    false
+  ]
+}

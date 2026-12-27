@@ -22,7 +22,7 @@
  *               no lock file shows is asked of OSV here: the app's Android libraries, and the libraries that come
  *               already built (tool/ci/security/native.json).
  *   licences    the licence of each package, against that of the folder it is used in: nothing copyleft under MIT.
- *               uplink-bridges is AGPL and may use what it is built on (its README).
+ *               bridges is AGPL and may use what it is built on (its README).
  *   workflows   zizmor: actions not held to a commit, permissions wider than needed, text from outside run as a script.
  *   old         packages given up by their makers, withdrawn, or a year and more behind. Told, never failed for.
  *
@@ -298,7 +298,7 @@ function scoreOf(vector) {
 async function packages(tree, files, findings, whose) {
   const osv = await tool('osv-scanner');
   const out = join(OUT, 'raw/packages.json');
-  // Ends with 1 where it found anything. goolm: the tag the Matrix helper is built with (tool/build-matrixsidecar.sh),
+  // Ends with 1 where it found anything. goolm: the tag the Matrix helper is built with (tool/build/build-matrixsidecar.sh),
   // without which its code can't be read.
   run(osv, ['scan', 'source', '-r', '--no-ignore', '--all-packages', '--licenses', '--x-flag-deprecated-packages', '--format', 'json', '--output-file', out, '.'],
     { cwd: tree, fine: [0, 1], env: { ...process.env, GOFLAGS: '-tags=goolm' } });

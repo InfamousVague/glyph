@@ -1,0 +1,2 @@
+# Lines end the same way on Windows: the core has some of these files in it as they are, and tests hold others to the byte.
+* text=auto eol=lf

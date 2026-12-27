@@ -1,0 +1,8 @@
+{
+  "source":"Hand transcription of the voice list cursor and gathering age limit, times relative to a fixed clock",
+  "newest":[9,8,8,5,4,2],
+  "marks":[[9,0],[8,1],[7,3],[5,3],[1,6]],
+  "gatherings":[42,30,20],
+  "age_ms":14400000,
+  "old_copy":{"last":100,"interval":50,"before":149,"due":150,"retry_after_failure":true,"refresh_after_removal":true}
+}

@@ -1,13 +1,16 @@
+// Slash commands for roles in a circle's composer, such as /promote, with the list that completes them as you type.
+// Used by lib/ui/calls/hangout_screen.dart. Every change still opens the review in lib/ui/circles/access_menu.dart.
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/settings_type.dart';
-import '../common.dart';
+import '../common/common.dart';
 import 'new_circle.dart';
+import '../motion/motion.dart';
 
 const _verbs = {
   'promote': 'Replace the highest role with a higher one',
@@ -32,95 +35,48 @@ List<CommandItem> accessCommands(
   VoidCallback clear,
 ) {
   if (c == null || !circles.can(c, CirclePerm.roles)) return [];
-  final words = input.toLowerCase().split(RegExp(r'\s+'));
-  final choices = <CommandItem>[];
-  String slug(String name) => name.trim().toLowerCase().replaceAll(RegExp(r'[\s~]+'), '-');
-  T? resolve<T extends Object>(
-    int at,
-    List<T> list,
-    String Function(T) token,
-    String Function(T) detail, {
-    String Function(T)? suffix,
-    Iterable<T>? domain,
-  }) {
-    final q = at < words.length ? words[at] : '';
-    final counts = <String, int>{};
-    for (final item in domain ?? list) {
-      final k = token(item);
-      counts[k] = (counts[k] ?? 0) + 1;
-    }
-    final tokens = <String, T>{};
-    for (final item in list) {
-      final k = token(item);
-      final unique = counts[k] == 1 ? k : '$k~${suffix?.call(item) ?? ((domain ?? list).toList().indexOf(item) + 1)}';
-      tokens[unique] = item;
-    }
-    final exact = tokens[q];
-    if (exact != null && (at != 0 || words.length > 1)) return exact;
-    if (words.length > at + 1 && words.skip(at + 1).any((w) => w.isNotEmpty)) return null;
-    for (final e in tokens.entries) {
-      if (!e.key.contains(q)) continue;
-      final next = [...words.take(at), e.key, ''].join(' ');
-      choices.add((label: e.key, detail: detail(e.value), choose: () => fill(next)));
-    }
-    return null;
-  }
-
-  final verb = resolve(0, _verbs.keys.toList(), (v) => '/$v', (v) => _verbs[v]!);
-  if (verb == null) return choices;
-  final action = RoleAction.values.where((a) => a.name == verb).firstOrNull;
   final people = identical(circles, Circles.instance)
       ? circlePeople(c)
       : [for (final e in circles.seenIn(c).entries) CirclePerson(id: e.key, name: e.value)];
-  final target = resolve(
-    1,
-    people.where((p) => !p.guest && (verb == 'check' || circles.canQuickEdit(c, p.id))).toList(),
-    (p) => '@${slug(p.name)}',
-    memberLabel,
-    suffix: (p) => p.id,
-    domain: people,
+  final options = core.circleCompletions(
+    record: c.manifest.said, me: circles.signer?.id ?? '', input: input,
+    people: [for (final p in people) (id: p.id, name: p.name, guest: p.guest, quick: circles.canQuickEdit(c, p.id))],
   );
-  if (target == null) return choices;
-  void ready(String detail, VoidCallback choose) {
-    if (words.skip(action == null ? 4 : 3).any((w) => w.isNotEmpty)) return;
-    choices.add((label: verb == 'check' ? 'Check access' : 'Review /$verb', detail: detail, choose: choose));
-  }
-
-  if (action != null) {
-    final roles = destinations(c, action).where((r) => circles.roleResult(c, target.id, action, r.id) != null).toList();
-    final role = resolve(
-      2,
-      roles,
-      (r) => slug(r.name),
-      (r) => '${r.name} · ${r.perms.length} permissions',
-      suffix: (r) => r.id,
-      domain: destinations(c, action),
-    );
-    if (role != null) {
-      ready('${memberLabel(target)} → ${role.name}', () => reviewRoles(context, circles, c, [target], action, role, done: clear));
+  final choices = <CommandItem>[];
+  for (final option in options) {
+    final verb = option.verb;
+    CirclePerson person() => people[option.person!];
+    CircleRole role() => commandRole(c, option.role!);
+    CircleSpace space() => c.spaces[option.space!];
+    CirclePerm permission() => CirclePerm.values[option.right!.index];
+    if (option.kind == core.CircleSuggestion.review) {
+      final target = person();
+      if (option.step case final action?) {
+        choices.add((
+          label: 'Review /$verb', detail: '${memberLabel(target)} → ${role().name}',
+          choose: () => reviewRoles(context, circles, c, [target], action, role(), done: clear),
+        ));
+      } else {
+        choices.add((
+          label: verb == 'check' ? 'Check access' : 'Review /$verb',
+          detail: '${memberLabel(target)} · ${permission().node} · #${space().name}',
+          choose: () {
+            reviewNode(context, circles, c, target, space(), permission(), verb, done: clear);
+            if (verb == 'check') clear();
+          },
+        ));
+      }
+      continue;
     }
-  } else {
-    bool eligible(CircleSpace s, CirclePerm n) =>
-        !s.isBlend &&
-        CirclePerm.inSpace(s.kind).contains(n) &&
-        (verb == 'check' || circles.canChangeNode(c, target.id, s.seed, n, give: verb == 'grant'));
-    final node = resolve(
-      2,
-      [
-        for (final n in CirclePerm.values)
-          if (!n.signs && c.spaces.any((s) => eligible(s, n))) n,
-      ],
-      (n) => n.node,
-      (n) => n.label,
-    );
-    if (node == null) return choices;
-    final space = resolve(3, c.spaces.where((s) => eligible(s, node)).toList(), (s) => '#${slug(s.name)}', (s) => s.name, domain: c.spaces);
-    if (space != null) {
-      ready('${memberLabel(target)} · ${node.node} · #${space.name}', () {
-        reviewNode(context, circles, c, target, space, node, verb, done: clear);
-        if (verb == 'check') clear();
-      });
-    }
+    final detail = switch (option.kind) {
+      core.CircleSuggestion.verb => _verbs[verb]!,
+      core.CircleSuggestion.person => memberLabel(person()),
+      core.CircleSuggestion.role => '${role().name} · ${role().perms.length} permissions',
+      core.CircleSuggestion.right => permission().label,
+      core.CircleSuggestion.space => space().name,
+      core.CircleSuggestion.review => throw StateError('Already reviewed'),
+    };
+    choices.add((label: option.token, detail: detail, choose: () => fill(option.fill)));
   }
   return choices;
 }
@@ -175,7 +131,7 @@ class AccessSuggestions extends StatelessWidget {
               else
                 SizedBox(
                   height: math.min(height, extent * items.length),
-                  child: ListView.builder(
+                  child: TravelScope(ms: Pace.small, child: ListView.builder(
                     controller: controller,
                     itemCount: items.length,
                     itemExtent: extent,
@@ -184,12 +140,12 @@ class AccessSuggestions extends StatelessWidget {
                       return GlacierPressable(
                         semanticLabel: '${item.label}, ${item.detail}',
                         onPressed: item.choose,
-                        builder: (_, s) => Container(
+                        builder: (_, s) => TravelMark(on: i == index, color: t.color('app-accent').withValues(alpha: .13), radius: 8, child: Container(
                           alignment: AlignmentDirectional.centerStart,
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(8),
-                            color: i == index || s.hovered || s.focused ? t.color('app-accent').withValues(alpha: .13) : null,
+                            color: i != index && (s.focused) ? t.color('app-accent').withValues(alpha: .13) : null,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,10 +155,10 @@ class AccessSuggestions extends StatelessWidget {
                               Text(item.detail, style: quiet, maxLines: 1, overflow: TextOverflow.ellipsis),
                             ],
                           ),
-                        ),
+                        )),
                       );
                     },
-                  ),
+                  )),
                 ),
             ],
           ),

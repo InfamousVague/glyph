@@ -1,0 +1,1527 @@
+{
+  "lists": [
+    {
+      "local": {},
+      "remote": null,
+      "base": {},
+      "held": {},
+      "write": true,
+      "only": false,
+      "hold": false,
+      "phone": {},
+      "conflicts": 0,
+      "writes": 1,
+      "sent": {
+        "v": 1,
+        "inbox": {},
+        "removed": {}
+      },
+      "here": {},
+      "saved": "{}",
+      "holding": "{}",
+      "changed": null,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "gold\u001fblue",
+        "inbox_z_deleted": "one",
+        "inbox_net_x": "keep",
+        "inbox_links": "22\u001em:network:one\u001e"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {
+        "inbox_net_pinned": "red\u001fgold"
+      },
+      "held": {},
+      "write": true,
+      "only": false,
+      "hold": false,
+      "phone": {
+        "phone": "mine",
+        "threads": {
+          "11": 16,
+          "13": 14
+        },
+        "msgs": [
+          "b",
+          "c"
+        ]
+      },
+      "conflicts": 0,
+      "writes": 1,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "gold\u001fblue",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one",
+          "inbox_net_pinned": "red"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 16,
+              "14": 5,
+              "13": 14
+            },
+            "msgs": [
+              "a",
+              "b",
+              32,
+              "c"
+            ]
+          }
+        }
+      },
+      "here": {
+        "inbox_net_pinned": "gold\u001fblue",
+        "inbox_z_deleted": "two",
+        "inbox_net_x": "keep",
+        "inbox_links": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+      },
+      "saved": "{\"inbox_net_pinned\":\"gold\\u001fblue\",\"inbox_z_deleted\":\"two\",\"inbox_links\":\"11\\u001em:second:two\\u001ep1\\u001f22\\u001em:network:one\\u001e\"}",
+      "holding": "{}",
+      "changed": null,
+      "restore": {
+        "threads": {
+          "11": 12,
+          "14": 5
+        },
+        "msgs": [
+          "a",
+          "b",
+          "32"
+        ]
+      }
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "blue",
+        "inbox_links": "22\u001em:network:one\u001e"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {},
+      "held": {},
+      "write": true,
+      "only": true,
+      "hold": false,
+      "phone": {},
+      "conflicts": 0,
+      "writes": 1,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "here": {
+        "inbox_net_pinned": "blue",
+        "inbox_links": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+      },
+      "saved": "{\"inbox_links\":\"11\\u001em:second:two\\u001ep1\\u001f22\\u001em:network:one\\u001e\"}",
+      "holding": "{}",
+      "changed": null,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "red\u001fblue",
+        "inbox_z_deleted": "",
+        "inbox_net_x": "skip",
+        "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {
+        "inbox_net_pinned": "blue"
+      },
+      "held": {},
+      "write": true,
+      "only": false,
+      "hold": true,
+      "phone": {},
+      "conflicts": 0,
+      "writes": 1,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "here": {
+        "inbox_net_pinned": "red\u001fgold\u001fblue",
+        "inbox_z_deleted": "two",
+        "inbox_net_x": "skip",
+        "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      },
+      "saved": "{\"inbox_net_pinned\":\"red\\u001fgold\",\"inbox_z_deleted\":\"two\",\"inbox_links\":\"10\\u001em:network:one\\u001ep1\\u001f11\\u001em:second:two\\u001ep1\"}",
+      "holding": "{\"inbox_net_pinned\":\"blue\"}",
+      "changed": null,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "red\u001fblue\u001fwhite",
+        "inbox_z_deleted": "two"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {
+        "inbox_net_pinned": "red"
+      },
+      "held": {
+        "inbox_net_pinned": "red\u001fblue"
+      },
+      "write": true,
+      "only": false,
+      "hold": false,
+      "phone": {
+        "phone": "third"
+      },
+      "conflicts": 0,
+      "writes": 1,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold\u001fwhite",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          },
+          "third": {
+            "threads": {},
+            "msgs": []
+          }
+        }
+      },
+      "here": {
+        "inbox_net_pinned": "red\u001fgold\u001fwhite\u001fblue",
+        "inbox_z_deleted": "two",
+        "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      },
+      "saved": "{\"inbox_net_pinned\":\"red\\u001fgold\\u001fwhite\",\"inbox_z_deleted\":\"two\",\"inbox_links\":\"10\\u001em:network:one\\u001ep1\\u001f11\\u001em:second:two\\u001ep1\"}",
+      "holding": "{\"inbox_net_pinned\":\"blue\"}",
+      "changed": null,
+      "restore": null
+    },
+    {
+      "local": {},
+      "remote": null,
+      "base": {},
+      "held": {},
+      "write": false,
+      "only": false,
+      "hold": false,
+      "phone": {},
+      "conflicts": 0,
+      "writes": 0,
+      "sent": null,
+      "here": {},
+      "saved": "{}",
+      "holding": "{}",
+      "changed": false,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "gold\u001fblue",
+        "inbox_z_deleted": "one",
+        "inbox_net_x": "keep",
+        "inbox_links": "22\u001em:network:one\u001e"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {
+        "inbox_net_pinned": "red\u001fgold"
+      },
+      "held": {},
+      "write": false,
+      "only": false,
+      "hold": false,
+      "phone": {
+        "phone": "mine",
+        "threads": {
+          "11": 16,
+          "13": 14
+        },
+        "msgs": [
+          "b",
+          "c"
+        ]
+      },
+      "conflicts": 0,
+      "writes": 0,
+      "sent": null,
+      "here": {
+        "inbox_net_pinned": "gold\u001fblue",
+        "inbox_z_deleted": "two",
+        "inbox_net_x": "keep",
+        "inbox_links": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+      },
+      "saved": "{\"inbox_net_pinned\":\"red\\u001fgold\",\"inbox_z_deleted\":\"two\",\"inbox_links\":\"10\\u001em:network:one\\u001ep1\\u001f11\\u001em:second:two\\u001ep1\"}",
+      "holding": "{}",
+      "changed": true,
+      "restore": {
+        "threads": {
+          "11": 12,
+          "14": 5
+        },
+        "msgs": [
+          "a",
+          "b",
+          "32"
+        ]
+      }
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "blue",
+        "inbox_links": "22\u001em:network:one\u001e"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {},
+      "held": {},
+      "write": false,
+      "only": true,
+      "hold": false,
+      "phone": {},
+      "conflicts": 0,
+      "writes": 0,
+      "sent": null,
+      "here": {
+        "inbox_net_pinned": "blue",
+        "inbox_links": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+      },
+      "saved": "{\"inbox_links\":\"10\\u001em:network:one\\u001ep1\\u001f11\\u001em:second:two\\u001ep1\"}",
+      "holding": "{}",
+      "changed": true,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "red\u001fblue",
+        "inbox_z_deleted": "",
+        "inbox_net_x": "skip",
+        "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {
+        "inbox_net_pinned": "blue"
+      },
+      "held": {},
+      "write": false,
+      "only": false,
+      "hold": true,
+      "phone": {},
+      "conflicts": 0,
+      "writes": 0,
+      "sent": null,
+      "here": {
+        "inbox_net_pinned": "red\u001fgold\u001fblue",
+        "inbox_z_deleted": "two",
+        "inbox_net_x": "skip",
+        "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      },
+      "saved": "{\"inbox_net_pinned\":\"red\\u001fgold\",\"inbox_z_deleted\":\"two\",\"inbox_links\":\"10\\u001em:network:one\\u001ep1\\u001f11\\u001em:second:two\\u001ep1\"}",
+      "holding": "{\"inbox_net_pinned\":\"blue\"}",
+      "changed": true,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "red\u001fblue\u001fwhite",
+        "inbox_z_deleted": "two"
+      },
+      "remote": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "base": {
+        "inbox_net_pinned": "red"
+      },
+      "held": {
+        "inbox_net_pinned": "red\u001fblue"
+      },
+      "write": false,
+      "only": false,
+      "hold": false,
+      "phone": {
+        "phone": "third"
+      },
+      "conflicts": 0,
+      "writes": 0,
+      "sent": null,
+      "here": {
+        "inbox_net_pinned": "red\u001fgold\u001fwhite\u001fblue",
+        "inbox_z_deleted": "two",
+        "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      },
+      "saved": "{\"inbox_net_pinned\":\"red\\u001fgold\",\"inbox_z_deleted\":\"two\",\"inbox_links\":\"10\\u001em:network:one\\u001ep1\\u001f11\\u001em:second:two\\u001ep1\"}",
+      "holding": "{\"inbox_net_pinned\":\"blue\"}",
+      "changed": true,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "red"
+      },
+      "remote": null,
+      "base": {},
+      "held": {},
+      "write": true,
+      "only": false,
+      "hold": false,
+      "phone": {},
+      "conflicts": 2,
+      "writes": 3,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red"
+        },
+        "removed": {}
+      },
+      "here": {
+        "inbox_net_pinned": "red"
+      },
+      "saved": "{\"inbox_net_pinned\":\"red\"}",
+      "holding": "{}",
+      "changed": null,
+      "restore": null
+    },
+    {
+      "local": {
+        "inbox_net_pinned": "red"
+      },
+      "remote": null,
+      "base": {},
+      "held": {},
+      "write": true,
+      "only": false,
+      "hold": false,
+      "phone": {},
+      "conflicts": 3,
+      "writes": 3,
+      "sent": null,
+      "here": {
+        "inbox_net_pinned": "red"
+      },
+      "saved": "{}",
+      "holding": "{}",
+      "changed": null,
+      "restore": null
+    }
+  ],
+  "recover": [
+    {
+      "home": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "edge": {
+        "v": 1,
+        "inbox": {
+          "inbox_z_deleted": "three\u001fone",
+          "inbox_net_x": "skip",
+          "inbox_links": "22\u001em:network:one\u001e"
+        },
+        "removed": {
+          "inbox_z_deleted": "four",
+          "inbox_net_pinned": "red"
+        }
+      },
+      "only": false,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two\u001fthree",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one\u001ffour",
+          "inbox_links": ""
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      }
+    },
+    {
+      "home": null,
+      "edge": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "a",
+          "inbox_z_deleted": "b",
+          "inbox_net_x": "skip"
+        }
+      },
+      "only": false,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "a",
+          "inbox_z_deleted": "b"
+        },
+        "removed": {
+          "inbox_net_pinned": "",
+          "inbox_z_deleted": ""
+        }
+      }
+    },
+    {
+      "home": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "edge": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "only": false,
+      "sent": null
+    },
+    {
+      "home": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "edge": {
+        "v": 1,
+        "inbox": {
+          "inbox_z_deleted": "three\u001fone",
+          "inbox_net_x": "skip",
+          "inbox_links": "22\u001em:network:one\u001e"
+        },
+        "removed": {
+          "inbox_z_deleted": "four",
+          "inbox_net_pinned": "red"
+        }
+      },
+      "only": true,
+      "sent": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one",
+          "inbox_links": ""
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      }
+    },
+    {
+      "home": null,
+      "edge": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "a",
+          "inbox_z_deleted": "b",
+          "inbox_net_x": "skip"
+        }
+      },
+      "only": true,
+      "sent": null
+    },
+    {
+      "home": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "edge": {
+        "v": 1,
+        "inbox": {
+          "inbox_net_pinned": "red\u001fgold",
+          "inbox_z_deleted": "two",
+          "inbox_net_x": "secret",
+          "inbox_links": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+        },
+        "future": {
+          "nested": [
+            5,
+            6
+          ]
+        },
+        "removed": {
+          "inbox_z_deleted": "one"
+        },
+        "threads": {
+          "7": 8
+        },
+        "phones": {
+          "other": {
+            "msgs": [
+              "b"
+            ]
+          },
+          "mine": {
+            "threads": {
+              "11": 12,
+              "14": 5
+            },
+            "msgs": [
+              "a",
+              "b",
+              32
+            ]
+          }
+        }
+      },
+      "only": true,
+      "sent": null
+    }
+  ],
+  "links": [
+    {
+      "local": "",
+      "remote": null,
+      "here": "",
+      "sent": null
+    },
+    {
+      "local": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "remote": null,
+      "here": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "sent": {
+        "v": 1,
+        "entries": {},
+        "chatLinks": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1"
+      }
+    },
+    {
+      "local": "22\u001em:network:one\u001e",
+      "remote": null,
+      "here": "22\u001em:network:one\u001e",
+      "sent": {
+        "v": 1,
+        "entries": {},
+        "chatLinks": "22\u001em:network:one\u001e"
+      }
+    },
+    {
+      "local": "",
+      "remote": {
+        "v": 2
+      },
+      "here": "",
+      "sent": null
+    },
+    {
+      "local": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "remote": {
+        "v": 2
+      },
+      "here": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "sent": null
+    },
+    {
+      "local": "22\u001em:network:one\u001e",
+      "remote": {
+        "v": 2
+      },
+      "here": "22\u001em:network:one\u001e",
+      "sent": null
+    },
+    {
+      "local": "",
+      "remote": {
+        "v": 1,
+        "chatLinks": false
+      },
+      "here": "",
+      "sent": null
+    },
+    {
+      "local": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "remote": {
+        "v": 1,
+        "chatLinks": false
+      },
+      "here": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "sent": null
+    },
+    {
+      "local": "22\u001em:network:one\u001e",
+      "remote": {
+        "v": 1,
+        "chatLinks": false
+      },
+      "here": "22\u001em:network:one\u001e",
+      "sent": null
+    },
+    {
+      "local": "",
+      "remote": {
+        "v": 1,
+        "chatLinks": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+        "entries": {
+          "other": 42
+        },
+        "future": {
+          "obj": true
+        }
+      },
+      "here": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "sent": null
+    },
+    {
+      "local": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "remote": {
+        "v": 1,
+        "chatLinks": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+        "entries": {
+          "other": 42
+        },
+        "future": {
+          "obj": true
+        }
+      },
+      "here": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+      "sent": null
+    },
+    {
+      "local": "22\u001em:network:one\u001e",
+      "remote": {
+        "v": 1,
+        "chatLinks": "10\u001em:network:one\u001ep1\u001f11\u001em:second:two\u001ep1",
+        "entries": {
+          "other": 42
+        },
+        "future": {
+          "obj": true
+        }
+      },
+      "here": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e",
+      "sent": {
+        "v": 1,
+        "entries": {
+          "other": 42
+        },
+        "chatLinks": "11\u001em:second:two\u001ep1\u001f22\u001em:network:one\u001e",
+        "future": {
+          "obj": true
+        }
+      }
+    }
+  ],
+  "choices": [
+    {
+      "hour": 16,
+      "weekday": 1,
+      "since": 61140000000,
+      "choices": [
+        [
+          "For an hour",
+          64740000000
+        ],
+        [
+          "For 3 hours",
+          71940000000
+        ],
+        [
+          "Until this evening (6 PM)",
+          64800000000
+        ],
+        [
+          "Until tomorrow (9 AM)",
+          118800000000
+        ],
+        [
+          "Until next week (Monday, 9 AM)",
+          637200000000
+        ]
+      ]
+    },
+    {
+      "hour": 17,
+      "weekday": 7,
+      "since": 61200000000,
+      "choices": [
+        [
+          "For an hour",
+          64800000000
+        ],
+        [
+          "For 3 hours",
+          72000000000
+        ],
+        [
+          "Until tomorrow (9 AM)",
+          118800000000
+        ],
+        [
+          "Until next week (Monday, 9 AM)",
+          118800000000
+        ]
+      ]
+    },
+    {
+      "hour": 23,
+      "weekday": 3,
+      "since": 86082137123,
+      "choices": [
+        [
+          "For an hour",
+          89682137123
+        ],
+        [
+          "For 3 hours",
+          96882137123
+        ],
+        [
+          "Until tomorrow (9 AM)",
+          118800000000
+        ],
+        [
+          "Until next week (Monday, 9 AM)",
+          464400000000
+        ]
+      ]
+    }
+  ],
+  "names": {
+    "assets/legacy/ghost/01.webp": "ghost-01",
+    "assets/stickers/love/03.png": "love-03",
+    "folder/one.webp.two.png.webp": "folder-one.two",
+    "nested/uplink/hello.png": "uplink-hello",
+    "assets/stickers/uplink/1.xyz": "uplink-1.xyz"
+  },
+  "here": [
+    true,
+    false,
+    true,
+    false
+  ],
+  "typing": [
+    {
+      "time": 0,
+      "chat": "x",
+      "id": "a",
+      "on": true,
+      "x": [
+        "a"
+      ],
+      "y": [],
+      "notices": 1
+    },
+    {
+      "time": 100,
+      "chat": "x",
+      "id": "a",
+      "on": true,
+      "x": [
+        "a"
+      ],
+      "y": [],
+      "notices": 1
+    },
+    {
+      "time": 500,
+      "chat": "y",
+      "id": "b",
+      "on": true,
+      "x": [
+        "a"
+      ],
+      "y": [
+        "b"
+      ],
+      "notices": 2
+    },
+    {
+      "time": 600,
+      "chat": "x",
+      "id": "c",
+      "on": false,
+      "x": [
+        "a"
+      ],
+      "y": [
+        "b"
+      ],
+      "notices": 3
+    },
+    {
+      "time": 1000,
+      "chat": "x",
+      "id": "d",
+      "on": true,
+      "x": [
+        "a",
+        "d"
+      ],
+      "y": [
+        "b"
+      ],
+      "notices": 4
+    },
+    {
+      "time": 6100,
+      "chat": "x",
+      "id": "b",
+      "on": true,
+      "x": [
+        "d",
+        "b"
+      ],
+      "y": [
+        "b"
+      ],
+      "notices": 5
+    },
+    {
+      "time": 7000,
+      "chat": "y",
+      "id": "b",
+      "on": false,
+      "x": [
+        "b"
+      ],
+      "y": [],
+      "notices": 6
+    }
+  ]
+}

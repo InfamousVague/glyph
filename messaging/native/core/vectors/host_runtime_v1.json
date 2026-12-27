@@ -1,0 +1,84 @@
+{
+  "source": "Manual cases from relay_host_io.dart, handover.dart and direct_link.dart at b022c9b03. Times in milliseconds except lock rows, which use microseconds.",
+  "timings": [15000, 60000, 2000, 30000, 5000, 10000, 5000, 5000, 30000],
+  "limits": [7787, 200, 25165824, 8388608, 16777216, 4194304, 2000, 200, 1000, 1000, 64, 8, 3, 8388608, 4, 16, 4],
+  "moved": ["relay_host_lan", "relay_host_port", "relay_host_via", "relay_host_helpers", "relay_host_id"],
+  "locks": [
+    [15000000, 0, null, 250000],
+    [15000000, 14999999, null, 250000],
+    [15000000, 15000000, null, null],
+    [15000000, 15000001, null, null],
+    [10, 9, 7, 7],
+    [10, 9, 0, 0]
+  ],
+  "inspection": [
+    [0, false, true, true, null],
+    [0, true, false, true, [1, false, false, true]],
+    [13, true, true, false, [14, false, true, false]],
+    [14, true, true, true, [15, true, true, true]],
+    [15, true, true, true, [16, false, true, true]],
+    [29, true, false, false, [30, true, false, false]]
+  ],
+  "door": [
+    [false, false, true, true, "/files/a", "files", "busy", 429, null, null],
+    [false, true, true, true, "/hub", "hub", "busySocket", 4429, "full", "{\"ok\":false,\"err\":\"too many\",\"door\":\"full\"}"],
+    [true, true, true, true, "/x/hub", "x", "hub", null, null, null],
+    [true, false, true, true, "/files/a", "files", "files", null, null, null],
+    [true, true, false, true, "/hub", "hub", "missing", 404, null, "Ghost Messaging relay, hosted from an app\n"],
+    [true, true, true, true, "/files/a", "files", "missing", 404, null, "Ghost Messaging relay, hosted from an app\n"],
+    [true, false, true, false, "/files/a", "files", "welcome", 200, null, "Ghost Messaging relay, hosted from an app\n"],
+    [true, false, false, false, "/", null, "welcome", 200, null, "Ghost Messaging relay, hosted from an app\n"]
+  ],
+  "channel": [
+    [false, false, false, false, "idle"],
+    [false, true, true, true, "close"],
+    [true, false, false, false, "open"],
+    [true, false, true, false, "open"],
+    [true, true, false, false, "idle"],
+    [true, true, true, true, "idle"],
+    [true, true, true, false, "checkNode"]
+  ],
+  "forward": [
+    [true, true, true, false, true, true],
+    [false, true, true, false, true, false],
+    [true, false, true, false, true, false],
+    [true, true, false, false, true, false],
+    [true, true, true, true, true, false],
+    [true, true, true, false, false, false]
+  ],
+  "handover": [
+    [true, false, false, "start"],
+    [false, false, false, "wait"],
+    [true, true, false, "wait"],
+    [true, true, true, "checkSettings"],
+    [false, true, true, "checkSettings"]
+  ],
+  "restart": [
+    [true, true, 2000],
+    [true, false, null],
+    [false, true, null],
+    [false, false, null]
+  ],
+  "ports": [[48, true], [98, true], [10048, true], [13, false], [null, false]],
+  "peer": [
+    ["a", null, null, null],
+    ["a", "a", null, null],
+    ["a", "b", null, "b"],
+    ["a", "b", "b", "b"],
+    ["a", "c", "b", null],
+    ["a", null, "b", null]
+  ],
+  "via": [
+    [0, 0, 0, null, null],
+    [8388607, 1, 8388608, null, null],
+    [8388607, 2, null, 1008, "backlog"],
+    [0, 8388609, null, 1008, "backlog"]
+  ],
+  "boot": [
+    [null, "/data", false, false, null, 25165824, 8388608, null],
+    [null, "/data", true, false, null, 25165824, 8388608, null],
+    ["", "/data", false, false, "/data", 100000000, 200000000, 700000000],
+    ["", null, true, true, null, 100000000, 200000000, 700000000],
+    ["/disk", "/data", false, false, "/disk", 100000000, 200000000, 700000000]
+  ]
+}

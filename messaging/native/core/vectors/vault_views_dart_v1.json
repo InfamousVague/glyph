@@ -1,0 +1,151 @@
+{
+  "name": "vault1-0123456789abcdef0123456789abcdef",
+  "lock": "vault1-0123456789abcdef0123456789abcdef.lock",
+  "files": [
+    "vault1-0123456789abcdef0123456789abcdef.0",
+    "vault1-0123456789abcdef0123456789abcdef.1"
+  ],
+  "fresh": [
+    true,
+    false,
+    false,
+    false
+  ],
+  "timings": [
+    [
+      0,
+      "Until revoked"
+    ],
+    [
+      99999,
+      "Expired"
+    ],
+    [
+      100000,
+      "Expired"
+    ],
+    [
+      100999,
+      "Expired"
+    ],
+    [
+      101000,
+      "1s left"
+    ],
+    [
+      159999,
+      "59s left"
+    ],
+    [
+      160000,
+      "1 min left"
+    ],
+    [
+      160999,
+      "1 min left"
+    ],
+    [
+      161000,
+      "2 min left"
+    ],
+    [
+      3699000,
+      "60 min left"
+    ],
+    [
+      3700000,
+      "1 h left"
+    ],
+    [
+      3701000,
+      "2 h left"
+    ]
+  ],
+  "counts": [
+    2,
+    0
+  ],
+  "readers": [
+    0,
+    2
+  ],
+  "active": 3,
+  "friends": [
+    0,
+    3
+  ],
+  "peers": [
+    "a",
+    "c"
+  ],
+  "focus": [
+    "resume",
+    "wait",
+    "seal",
+    "resume",
+    "seal",
+    "seal"
+  ],
+  "guard": [
+    "seal",
+    "keep",
+    "seal",
+    "seal",
+    "seal",
+    "keep",
+    "seal",
+    "keep",
+    "seal",
+    "refresh",
+    "seal",
+    "seal",
+    "seal",
+    "refresh",
+    "seal",
+    "refresh",
+    "seal",
+    "refresh",
+    "seal",
+    "seal",
+    "seal",
+    "refresh",
+    "seal",
+    "refresh",
+    "seal",
+    "refresh",
+    "seal",
+    "seal",
+    "seal",
+    "refresh",
+    "seal",
+    "refresh"
+  ],
+  "pin": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false
+  ],
+  "chat": [
+    true,
+    true,
+    true,
+    false,
+    true,
+    false,
+    true,
+    false
+  ]
+}

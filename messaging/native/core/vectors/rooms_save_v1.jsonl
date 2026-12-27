@@ -1,0 +1,8 @@
+[false,false,false,["b"],false]
+[false,false,true,["b"],false]
+[false,true,false,["b","d"],false]
+[false,true,true,["b","d"],true]
+[true,false,false,["b"],true]
+[true,false,true,["b"],true]
+[true,true,false,["b","d"],false]
+[true,true,true,["b","d"],true]

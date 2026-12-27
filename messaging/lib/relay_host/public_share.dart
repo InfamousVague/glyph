@@ -1,15 +1,16 @@
-/// Sharing a hosted relay with everyone on Uplink (docs/CIRCLE_RELAYS.md, section 8; Matt, 2026-12-06: "Would it be
-/// possible for relays to join the public network so they can share their connection with all users on the uplink
-/// network optionally, without seeing IPs or data by proxying through an official relay first", then "yes").
+/// Sharing a hosted relay with everyone on Uplink (docs/network/circle-relays.md, section 8).
 ///
 /// A switch in Settings › Host Relay, off by default, kept as `"public": bool` in the relay's `limits.json`. Shared,
-/// the relay asks the official relays it links to for public standing (relay/lib/public_relays.dart); they watch its
+/// the relay asks the official relays it links to for public standing (services/relay/lib/public_relays.dart); they watch its
 /// link for a day before they give it any work, and every bit of work comes through them, sealed: nobody's app ever
 /// connects to it, and it never sees anyone's address, name or what they say. The dashboard shows the share as one
 /// more line, like a circle's.
 ///
 /// Pure: no relay here (only relay_host_io.dart may name it, test/source_guards_test.dart).
 library;
+
+import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 /// How the relay's share with everyone stands, for the dashboard's line: as the official relays answered (`public`
 /// admitted; `waiting`, watched for [wait] more; `full`, no room for it just now; `off`, not shared or not linked), and
@@ -46,25 +47,7 @@ abstract class PublicSharing {
 /// The bytes the public share may keep, out of [limits] (`limits.json`): the `"shares"` weight of `"public"` out of all
 /// the weights (section 9; one each where not said), else half of the Files part (70%) of `disk`. 1 GB where there is
 /// no `disk`.
-int publicDiskOf(Map<String, Object?> limits) {
-  final disk = limits['disk'];
-  final total = disk is int && disk > 0 ? disk : 1 << 30;
-  final shares = limits['shares'];
-  if (shares is Map && shares.isNotEmpty) {
-    num weight(Object? w) => w is num && w >= 0 ? w : 1;
-    final all = shares.values.fold<num>(0, (a, w) => a + weight(w));
-    final mine = shares.containsKey('public') ? weight(shares['public']) : 1;
-    final sum = shares.containsKey('public') ? all : all + 1;
-    if (sum <= 0) return 0;
-    return (total * mine / sum).floor();
-  }
-  return total * 70 ~/ 100 ~/ 2;
-}
+int publicDiskOf(Map<String, Object?> limits) => core.hostingPublicDisk(jsonEncode(limits));
 
-/// [limits] with sharing turned [on]; where there were none, the least `limits.json` the relay reads (1 GB, no caps).
-Map<String, Object?> limitsWithPublic(Map<String, Object?>? limits, bool on) => {
-      ...?(limits?.isNotEmpty ?? false
-          ? limits
-          : const {'v': 1, 'disk': 1 << 30, 'up': 0, 'down': 0, 'month': 0, 'resetDay': 1, 'wifiOnly': false, 'drive': ''}),
-      'public': on,
-    };
+Map<String, Object?> limitsWithPublic(Map<String, Object?>? limits, bool on) =>
+    jsonDecode(core.hostingShare(jsonEncode(limits), on)) as Map<String, Object?>;

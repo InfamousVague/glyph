@@ -1,0 +1,5 @@
+# What cargo builds here when it is run by hand. An app's own build goes elsewhere (dart/hook/build.dart).
+/target/
+# What Dart fetches and builds for its tests.
+/dart/.dart_tool/
+/dart/pubspec.lock

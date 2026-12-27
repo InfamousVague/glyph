@@ -1,5 +1,4 @@
-/// Windows' title bar, as the app's title strip has it there (lib/desktop/ui/desk_title_bar.dart; Matt, 2026-12-06:
-/// "ideally just shift windows buttons down over the titlebar and adjust the content accordingly"): Windows draws no
+/// Windows' title bar, as the app's title strip has it there (lib/desktop/ui/desk_title_bar.dart): Windows draws no
 /// title bar of its own under the strip (windows/runner/title_strip.cpp), so the strip draws minimise, maximise (or
 /// restore) and close at its right as Windows does, in Windows' own icon font, the full height of the strip, close
 /// turning red under the pointer; and a thin edge along its top that resizes the window, as the title bar's did.
@@ -9,7 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/words.dart';
-import '../../ui/window_chrome.dart';
+import '../../ui/shell/window_chrome.dart';
 
 /// Minimise, maximise or restore, and close, side by side, each [WindowsCaptionButton.width] wide and [height] tall.
 class WindowsCaptionButtons extends StatelessWidget {

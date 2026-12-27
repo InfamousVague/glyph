@@ -1,10 +1,14 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../standalone/store.dart';
 import 'browser.dart';
 
 /// [StandaloneStore] for the app in a web page: the browser's own store for this page (IndexedDB, browser_web.dart).
 ///
 /// What is kept here, and what that is worth (said the same way in Settings › About in a browser, lib/web/settings.dart,
-/// web/index.html and docs/OPEN_NETWORK.md, part 6):
+/// web/index.html and docs/network/open-network.md, part 6):
 ///
 /// - **Every record is sealed**, including conversations, choices and friends (`state`), the circles' and spaces'
 ///   keys, the password-sealed copy of the account's backup, the key that is who this device is, and every secret
@@ -26,13 +30,19 @@ import 'browser.dart';
 ///   the browser after; but the browser may keep its bytes among the profile's files for a while (Chrome did, the key
 ///   among them, until the clearing above took them away). On a shared computer, a private window, or clearing the
 ///   browser's data for the app, is safer.
-class WebStandaloneStore implements StandaloneStore, SplitHistory {
+class WebStandaloneStore implements StandaloneStore {
   WebStandaloneStore(this.store);
   final BrowserStore store;
 
-  /// The records' names in the browser's store: the JSON, the identity's key, and each secret by its name.
+  /// The records' names in the browser's store: the JSON, the conversations as the version before had them, the
+  /// identity's key, and each secret by its name.
   static const stateName = 'state', historyName = 'history', identityName = 'identity';
-  static String secretName(String name) => 'secret:$name';
+  static String secretName(String name) => core.pageSecret(name);
+
+  /// What the names of the core's blocks of conversations begin with.
+  static String get _block => core.pageBlock('');
+
+  /// The one that is kept as [historyName].
 
   /// The JSON was there as the page started: a store in use, which has an identity too.
   bool _hadState = false;
@@ -51,26 +61,47 @@ class WebStandaloneStore implements StandaloneStore, SplitHistory {
 
   @override
   Future<String?> readState() async {
-    // Kept plain by a build from before every record was sealed: sealed now, in the same place.
-    final plain = await store.readPlain(stateName);
-    if (plain != null) {
-      await store.writeSealed(stateName, plain);
-      _hadState = true;
-      return plain;
+    final ({String text, bool plain})? kept;
+    try {
+      kept = await store.read(stateName);
+    } on BrowserStoreLost {
+      throw StoreLost(stateName);
     }
-    final text = await _sealed(stateName);
-    _hadState = text != null;
-    return text;
+    // Kept plain by a build from before every record was sealed: sealed now, in the same place.
+    if (core.pageReseal(kept?.plain)) await store.writeSealed(stateName, kept!.text);
+    _hadState = kept != null;
+    return kept?.text;
   }
 
   @override
   Future<void> writeState(String text) => store.writeSealed(stateName, text);
 
   @override
-  Future<String?> readHistory() => store.readSealed(historyName);
+  String? get stateFile => null;
 
   @override
-  Future<void> removeHistory() => store.delete(historyName);
+  String? get chatsFile => null;
+
+  @override
+  String? get oldChatsFile => null;
+
+  @override
+  Future<Map<String, Uint8List>> readBlocks({required bool old}) async {
+    try {
+      final records = await store.readAll(_block);
+      final blocks = core.pageBlocks(records.keys.toList(), old);
+      final before = blocks.history ? await store.readSealed(historyName) : null;
+      return {...Map<String, Uint8List>.fromIterables(blocks.names, records.values), if (before != null) blocks.old: utf8.encode(before)};
+    } on BrowserStoreLost {
+      throw StoreLost(_block);
+    }
+  }
+
+  @override
+  Future<void> writeBlock(String name, Uint8List? bytes) {
+    final at = core.pageBlock(name);
+    return bytes == null ? store.delete(at) : store.writeBytes(at, bytes);
+  }
 
   /// Opened and makes no sense: what else this store holds can't be trusted either.
   @override
@@ -81,7 +112,7 @@ class WebStandaloneStore implements StandaloneStore, SplitHistory {
     final hex = await _sealed(identityName);
     // The identity is written as the page first starts, before anything else is: a store with the rest and not that
     // has lost it, and must not quietly become someone new while its choices still say whose account it is.
-    if (hex == null && _hadState) throw StoreLost(identityName);
+    if (core.pageIdentityLost(_hadState, hex != null)) throw StoreLost(identityName);
     return hex;
   }
 

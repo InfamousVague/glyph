@@ -1,0 +1,51 @@
+[
+  {
+    "layout": {},
+    "order": [],
+    "chosen": [],
+    "threads": [],
+    "other": []
+  },
+  {
+    "layout": {
+      "channels": [
+        {"id":"late","type":"category","position":2},
+        {"id":"first","type":"category","position":1},
+        {"id":"talk","type":"voice","position":-4,"parent":"first"},
+        {"id":"news","type":"announce","position":"1","parent":"first"},
+        {"id":"photo","type":"media","position":2,"parent":"first","private":true},
+        {"id":"forum","type":"forum","parent":"late","visible":false},
+        {"id":"stage","type":"stage","parent":"missing"},
+        {"id":"roof","type":"text","position":50},
+        {"id":"t2","type":"thread","parent":"news","position":7},
+        {"id":"t1","type":"thread","parent":"news","position":7,"archived":true},
+        {"id":"t0","type":"thread","parent":"photo","position":1},
+        {"id":"old","type":"thread","parent":"missing"},
+        {"id":"shop","name":"Store","type":"directory"}
+      ]
+    },
+    "order": ["roof","stage","news","photo","talk","forum"],
+    "chosen": ["roof","stage","news","talk"],
+    "threads": [["news","t1",true],["news","t2",false],["photo","t0",false]],
+    "other": ["Store"]
+  },
+  {
+    "layout": {
+      "channels": [
+        null, false, {}, {"id": 2, "type":"text"},
+        {"id":"odd","name":"No type"},
+        {"id":"123","type":"text","position":"2"},
+        {"id":"45","type":"text","position":2.9},
+        {"id":"1","type":"text","position":2},
+        {"id":"0005","type":"text","position":2,"visible":0},
+        {"id":"z","type":"text","position":2,"private":"true"},
+        {"id":"🌱","type":"text","position":2},
+        {"id":"a","type":"text","position":"unknown"}
+      ]
+    },
+    "order": ["a","1","z","45","🌱","123","0005"],
+    "chosen": ["a","1","z","45","🌱","123","0005"],
+    "threads": [],
+    "other": ["No type"]
+  }
+]

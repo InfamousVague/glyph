@@ -1,0 +1,245 @@
+{
+  "info": [
+    {
+      "input": {},
+      "stored": "{\"seq\":0,\"used\":0,\"quota\":0,\"maxFile\":0,\"files\":0}"
+    },
+    {
+      "input": {
+        "seq": 7,
+        "used": 2.5,
+        "files": 1,
+        "cas": 1,
+        "rv": 5,
+        "owner": "ab",
+        "parts": [
+          null,
+          {
+            "id": "x",
+            "by": "a",
+            "z": 3.5
+          },
+          {
+            "id": "y",
+            "by": "b",
+            "z": 4,
+            "h": 3,
+            "at": 123
+          }
+        ]
+      },
+      "stored": "{\"seq\":7,\"used\":2,\"quota\":0,\"maxFile\":0,\"files\":1,\"owner\":\"ab\",\"rv\":5,\"cas\":1,\"parts\":[{\"id\":\"x\",\"by\":\"a\",\"z\":3,\"h\":0,\"at\":0},{\"id\":\"y\",\"by\":\"b\",\"z\":4,\"h\":3,\"at\":123}]}"
+    },
+    {
+      "input": {
+        "cas": true,
+        "owner": "",
+        "rv": 0,
+        "parts": "?"
+      },
+      "stored": "{\"seq\":0,\"used\":0,\"quota\":0,\"maxFile\":0,\"files\":0}"
+    }
+  ],
+  "response": [
+    {
+      "status": 200,
+      "body": "",
+      "ok": {}
+    },
+    {
+      "status": 200,
+      "body": "[]",
+      "ok": {}
+    },
+    {
+      "status": 200,
+      "body": "{\"err\":\"Oops.\", \"seq\":3.2,\"have\":4}",
+      "ok": {
+        "err": "Oops.",
+        "seq": 3.2,
+        "have": 4
+      }
+    },
+    {
+      "status": 200,
+      "body": "{\"err\":3,\"seq\":\"3\"}",
+      "ok": {
+        "err": 3,
+        "seq": "3"
+      }
+    },
+    {
+      "status": 409,
+      "body": "",
+      "error": "The files server said 409.",
+      "seq": null,
+      "have": null
+    },
+    {
+      "status": 409,
+      "body": "[]",
+      "error": "The files server said 409.",
+      "seq": null,
+      "have": null
+    },
+    {
+      "status": 409,
+      "body": "{\"err\":\"Oops.\", \"seq\":3.2,\"have\":4}",
+      "error": "Oops.",
+      "seq": 3,
+      "have": 4
+    },
+    {
+      "status": 409,
+      "body": "{\"err\":3,\"seq\":\"3\"}",
+      "error": "The files server said 409.",
+      "seq": null,
+      "have": null
+    },
+    {
+      "status": 507,
+      "body": "",
+      "error": "The files server said 507.",
+      "seq": null,
+      "have": null
+    },
+    {
+      "status": 507,
+      "body": "[]",
+      "error": "The files server said 507.",
+      "seq": null,
+      "have": null
+    },
+    {
+      "status": 507,
+      "body": "{\"err\":\"Oops.\", \"seq\":3.2,\"have\":4}",
+      "error": "Oops.",
+      "seq": 3,
+      "have": 4
+    },
+    {
+      "status": 507,
+      "body": "{\"err\":3,\"seq\":\"3\"}",
+      "error": "The files server said 507.",
+      "seq": null,
+      "have": null
+    }
+  ],
+  "wait": [
+    {
+      "input": null,
+      "value": null
+    },
+    {
+      "input": "+4",
+      "value": 4
+    },
+    {
+      "input": " 5 ",
+      "value": 5
+    },
+    {
+      "input": "-1",
+      "value": null
+    },
+    {
+      "input": "-0",
+      "value": 0
+    },
+    {
+      "input": "0x20",
+      "value": 32
+    },
+    {
+      "input": "1.1",
+      "value": null
+    },
+    {
+      "input": "later",
+      "value": null
+    },
+    {
+      "input": "Fri, 25 Dec 2026 10:12:31 GMT",
+      "value": null
+    }
+  ],
+  "refresh": [
+    {
+      "waiting": false,
+      "status": 0,
+      "elapsed": 9999999,
+      "read": false
+    },
+    {
+      "waiting": false,
+      "status": 0,
+      "elapsed": 10000000,
+      "read": false
+    },
+    {
+      "waiting": false,
+      "status": 0,
+      "elapsed": 10000001,
+      "read": true
+    },
+    {
+      "waiting": false,
+      "status": 400,
+      "elapsed": 9999999,
+      "read": false
+    },
+    {
+      "waiting": false,
+      "status": 400,
+      "elapsed": 10000000,
+      "read": false
+    },
+    {
+      "waiting": false,
+      "status": 400,
+      "elapsed": 10000001,
+      "read": false
+    },
+    {
+      "waiting": true,
+      "status": 0,
+      "elapsed": 9999999,
+      "read": true
+    },
+    {
+      "waiting": true,
+      "status": 0,
+      "elapsed": 10000000,
+      "read": true
+    },
+    {
+      "waiting": true,
+      "status": 0,
+      "elapsed": 10000001,
+      "read": true
+    },
+    {
+      "waiting": true,
+      "status": 400,
+      "elapsed": 9999999,
+      "read": true
+    },
+    {
+      "waiting": true,
+      "status": 400,
+      "elapsed": 10000000,
+      "read": true
+    },
+    {
+      "waiting": true,
+      "status": 400,
+      "elapsed": 10000001,
+      "read": true
+    }
+  ],
+  "ping": [
+    "{\"t\":\"files\",\"seq\":1}",
+    "{\"t\":\"files\",\"seq\":8}",
+    "{\"t\":\"files\",\"seq\":999999}"
+  ]
+}

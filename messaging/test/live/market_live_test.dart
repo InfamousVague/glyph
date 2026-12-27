@@ -1,5 +1,5 @@
 // ignore_for_file: avoid_print
-/// The plugin Marketplace on Uplink's real relays (relay/lib/market.dart), read as the app reads it (lib/market/): its
+/// The plugin Marketplace on Uplink's real relays (services/relay/lib/market.dart), read as the app reads it (lib/market/): its
 /// MarketApi on the relay the app asks (the box, whichever of Uplink's relays the device is on), and its MarketState,
 /// which checks each listed package's SHA-256, approval and contents. Legacy approvals need a pinned review key.
 /// Wallet approvals need a signer on the independently read team roster.
@@ -21,11 +21,11 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_models.dart';
 import 'package:ghost_messaging/market/market_state.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
-import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
+import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
 
 import 'live_kit.dart';
 
@@ -69,7 +69,7 @@ void main() {
     expect(info.shelves, packShelves);
     expect(info.hues, packHues);
     // The permissions field belongs to the advertised v1 format (see
-    // relay/lib/market_pack.dart). Portable modules use scoped capabilities.
+    // services/relay/lib/market_pack.dart). Portable modules use scoped capabilities.
     expect(info.formats, containsAll([packFormat, 'ghost-plugin/2', sdkFormat]));
     expect(info.permissions, [for (final p in PackPermission.values) if (!p.wire.contains('.')) p.wire]);
   }, skip: unlessLive);
