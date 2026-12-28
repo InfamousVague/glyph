@@ -1,3 +1,5 @@
+import '../../chat/hidden_chats.dart';
+import 'hidden_chats.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -262,7 +264,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// The conversations and how the reading of them stands (lib/chat/conversation_feed.dart): read there, drawn here.
   late final ConversationFeed _feed = ConversationFeed(running: _running, archived: widget.archived, onRead: (lot) => _plugins.take(lot), stale: () => _besides != _drawnBesides)..addListener(_fed);
-  List<Conversation>? get _all => _feed.items;
+  List<Conversation>? get _all {
+    final hidden = HiddenChats.instance;
+    return hidden.isEmpty ? _feed.items : _feed.items?.where((c) => !hidden.hidesText(c.id)).toList();
+  }
+
+  void _privacyChanged() {
+    _prepared = null;
+    _selected.removeWhere(HiddenChats.instance.hidesText);
+    _changeList(() {});
+    unawaited(_load());
+  }
 
   /// What the list is drawn by that comes with a reading and is in none of the conversations read: how the plugins have
   /// sorted them, of which nobody is told where it is done as a lot is handed over (TagStore.take: a plugin just switched
@@ -435,7 +447,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// The reading moved on (lib/chat/conversation_feed.dart): drawn, and what a whole reading says is acted on once.
   void _fed() {
     if (!mounted) return;
-    final items = _feed.items ?? const <Conversation>[];
+    final items = _all ?? const <Conversation>[];
     if (!widget.archived) {
       ChatMapWarmup.instance.textRows(items);
       ConversationsScreen.searchChanges.value++;
@@ -481,6 +493,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   @override
   void initState() {
     super.initState();
+    HiddenChats.instance.addListener(_privacyChanged);
     if (!widget.archived) ConversationsScreen.live = this;
     // What was open in the pane has closed, or given way to something else: read again, as on coming back to the
     // list from a page.
@@ -758,6 +771,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   @override
   void dispose() {
+    HiddenChats.instance.removeListener(_privacyChanged);
     if (identical(ConversationsScreen.live, this)) ConversationsScreen.live = null;
     _blocks.dispose();
     _midnight?.cancel();
@@ -1162,12 +1176,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             count: unread,
             onPress: unread > 0 ? () => _markAllRead(_section) : null,
           ),
-          // My files: the account's own drive (GMFB-37, @matt: "A private file drive for each account, not tied to any
-          // space"). Here, under the search, where a phone's list and a computer's sidebar both have it. Only with an
-          // account here or on the phone this computer is paired with (the drive is made from its key; myFilesHere), and
-          // not in a browser whose build has no Files. Not beside the rail, which has it as a folder under Contacts (Matt,
-          // 2026-12-10: "Move the \"your files\" to a file folder under the friends icon in the navigation rail instead of
-          // in the sidebar"; lib/ui/shell/shell.dart).
+          // Legacy docks keep My files near search. Rail layouts use the Messages footer.
           if (!widget.archived && Sms.filesHere && !AppShell.railOf(context))
             ListenableBuilder(
               listenable: Account.instance,
@@ -1229,8 +1238,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   bool _hasNetworkTab(InboxNetwork n) => core.listServiceTab(n.soon, n.enabled);
 
-  /// The row under the search field: the sections' toggle and the plugins' kinds; null where there is neither.
-  Widget? _tabsRow(Tokens t) {
+  /// Keep the filter menu available even with no plugin sections.
+  Widget _tabsRow(Tokens t) {
     // Workspaces have their own rail entries, but the service also owns DMs.
     // Keep the tab in place through startup and reconnects.
     final services = [
@@ -1251,9 +1260,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       )),
     ]);
     final kinds = _plugins.kinds;
-    // The chats the Human check holds, a line in the filter's menu (lib/plugins/human_check.dart): the button is there
-    // for them even where no plugin has a kind.
-    if (tabs == null && kinds.isEmpty && heldCount(Inbox.instance) == 0) return null;
     final only = core.listOnlySection(section: _section, hidden: ListPlugins.hiddenView, kinds: [for (final k in kinds) k.id]);
     return Padding(
       // From the search field's edge, which is the cards' edge too.
@@ -1261,9 +1267,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _heldWatched((context) {
           final held = heldCount(Inbox.instance);
-          final filter = kinds.isEmpty && held == 0
-              ? null
-              : FilterButton(hidden: _plugins.hiddenCount + held, only: only, rows: (context) => _filterRows(kinds));
+          final filter = FilterButton(hidden: _plugins.hiddenCount + held, only: only, rows: (context) => _filterRows(kinds));
           final theme = context.dependOnInheritedWidgetOfExactType<InboxBarTheme>();
           if (t.graphite && tabs != null && theme == null) {
             return SplitInboxSelector(tabs: tabs, filter: filter);
@@ -1273,10 +1277,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             height: MarkAllRead.size(t),
             child: Row(children: [
               Expanded(child: tabs ?? const SizedBox.shrink()),
-              if (filter != null) ...[
-                if (tabs != null && !t.graphite) SizedBox(width: t.space(2)),
-                filter,
-              ],
+              if (tabs != null && !t.graphite) SizedBox(width: t.space(2)),
+              filter,
             ]),
           );
           return tabs == null || theme == null ? standard : theme.builder(tabs, filter, standard);
@@ -1311,8 +1313,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// The filter's menu: All at the top, and under it each kind of text with its
   /// icon, how many there are, and a tick while it is shown in Messages. A press ticks or unticks it; All ticks every
-  /// kind, or, with all ticked, unticks them. Last, while the Human check holds any chats, a line for them that opens
-  /// their page, where a row over Messages said so. Where no plugin has a kind, that line alone.
+  /// kind, or, with all ticked, unticks them. Held chats follow when present.
+  /// Hidden chats always comes last, without revealing a count.
   List<Widget> _filterRows(List<PluginSection> kinds) {
     final app = AppState.of(context);
     final t = context.tokens;
@@ -1341,7 +1343,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         ),
       ],
     ];
-    if (kinds.isEmpty) return heldRows;
+    final privateRows = [
+      if (kinds.isNotEmpty || held > 0) const GlacierMenuSeparator(),
+      GlacierMenuItem(
+        key: const ValueKey('hidden-chats-filter'),
+        icon: const AppIcon(Lucide.eyeOff, size: 16),
+        shortcut: AppIcon(Lucide.lock, size: 15, color: t.color('app-ink-3')),
+        ariaLabel: 'Hidden chats'.t,
+        onSelect: () => openHiddenChats(context),
+        child: row('Hidden chats'.t, 0, true),
+      ),
+    ];
+    if (kinds.isEmpty) return [...heldRows, ...privateRows];
     return [
       GlacierMenuItem(
         icon: const AppIcon(Lucide.listFilter, size: 16),
@@ -1376,6 +1389,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           child: row(k.section.label, _plugins.countOf(k.id), on(k)),
         ),
       ...heldRows,
+      ...privateRows,
     ];
   }
 
@@ -1491,6 +1505,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   void _toggle(Conversation c) => setState(() => _selected.contains(c.id) ? _selected.remove(c.id) : _selected.add(c.id));
 
+  Future<void> _hideSelected() async {
+    await hideChats(context, (_all ?? const <Conversation>[]).where((c) => _selected.contains(c.id)));
+  }
+
   void _selectionMenu(Conversation c) {
     if (!_selecting) return _menu(c);
     final n = _count(_selected.length);
@@ -1500,6 +1518,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       else ...[
         Choice(widget.archived ? 'Unarchive $n' : 'Archive $n',
             widget.archived ? Lucide.archiveRestore : Lucide.archive, _archiveSelected),
+        Choice('Hide chats'.t, Lucide.eyeOff, _hideSelected),
         Choice('Clear selection', Lucide.x, () => setState(_selected.clear)),
         if (Sms.can('deleteThreads')) Choice('Delete $n', Lucide.trash2, _confirmDeleteSelected, danger: true),
       ],
@@ -1554,6 +1573,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       if (!widget.archived) _snoozeChoice(Snoozed.text(c.id), c.title),
       Choice(c.muted ? 'Unmute' : 'Mute notifications', c.muted ? Lucide.bell : GhostIcons.bellOff, () => _mute(c)),
       Choice(c.archived ? 'Unarchive' : 'Archive', c.archived ? Lucide.archiveRestore : Lucide.archive, () => _archive(c)),
+      Choice('Hide chat'.t, Lucide.eyeOff, () => hideChats(context, [c])),
       // A conversation with one person linked to their chats elsewhere (lib/ui/chat/merged_chat_ui.dart).
       if (core.mergedPrivate(c.people.length, c.group)) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
       // On a computer, blocking and deleting are offered when the phone it is paired with does them for one.
@@ -1783,7 +1803,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       archive: widget.archived,
       listed: [for (final c in _all ?? const <Conversation>[]) c.archived],
       fromPhone: _archived,
-      linked: [for (final net in Inbox.instance.ready) net.archivedChats.length],
+      linked: [
+        for (final net in Inbox.instance.ready)
+          net.archivedChats.where((c) => !HiddenChats.instance.hidesChat(net.id, c.id)).length,
+      ],
       channels: [for (final v in Voice.instance.channels) (hangout: v.hangout, circle: v.circle != null, archived: Voice.instance.archived(v))],
       main: _section == null,
       circles: _section == circlesTab,
@@ -1829,52 +1852,58 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         ? null
         : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _quickRows(t, unreadHere),
-            ?_tabsRow(t),
+            _tabsRow(t),
           ]);
 
     Widget body;
     // Whether the list still stands in bones: what it holds comes up through them.
     var waiting = false;
-    // The way to the archive, a row at the foot of Messages: alone (a test of this screen), and in the frame beside the
-    // rail, which has no Archive ring. Under the pills the
-    // way is their Archive ring, with its number and its menu. Under an empty list too: archiving the last conversation
-    // must not lose the way back to it.
-    final archivedTail = (!framed || railed) && !widget.archived && archivedCount > 0 && _query.isEmpty && !_selecting && _section == null;
-    Widget archivedRow() {
+    // My files belongs to the main Messages list even when nothing has been archived.
+    // The alternate docks already have their own Archive button and Files shortcut.
+    final mainList = !widget.archived && _query.isEmpty && !_selecting && _section == null;
+    final archivedTail = mainList && (!framed || railed) && archivedCount > 0;
+    final filesTail = mainList && railed && Sms.filesHere;
+    final hasTail = archivedTail || filesTail;
+    Widget destination({required bool files}) {
       final shell = _shell;
-      TextStyle said(bool pressed) => pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color(pressed ? 'app-ink-4' : 'app-ink-3'));
+      final accent = graphite && files;
+      Color ink(bool pressed) => accent ? Color.lerp(t.color('app-ink'), t.unreadBlue, .42)! : t.color(pressed ? 'app-ink-4' : 'app-ink-3');
+      TextStyle said(bool pressed) => pageText(t, t.fontSize('sm'), weight: 'medium', color: ink(pressed));
+      final label = files ? Drive.name : 'Archived';
+      void openArchive() async {
+        if (shell != null) return shell.go('archive');
+        await push<void>(context, (_) => const ConversationsScreen(archived: true));
+        if (mounted) _load();
+      }
+
       return UsageName(
-        'Archived',
+        label,
         child: GlacierPressable(
-          key: const ValueKey('archived-row'),
-          // In the frame the archive opens in the list's place, as the Archive ring opens it; alone, over the list.
-          onPressed: shell != null
-              ? () => shell.go('archive')
-              : () async {
-                  await push<void>(context, (_) => const ConversationsScreen(archived: true));
-                  _load();
-                },
+          key: ValueKey(files ? 'my-files-row' : 'archived-row'),
+          semanticLabel: files ? label.t : null,
+          onPressed: files ? () => openMyFiles(context) : openArchive,
           // The Archive ring's own menu, which the rail no longer has: everything in the archive read, or chosen.
-          onLongPress: shell == null
+          onLongPress: files || shell == null
               ? null
               : () => showChoices(context, title: 'Archived', choices: [
                     Choice('Mark all as read', Lucide.checkCheck, () => unawaited(shell.markArchiveRead())),
                     Choice('Select all', Lucide.listChecks, () => shell.go('archive', selectAll: true)),
                   ]),
           builder: (context, state) => insetRow(t, state, vertical: graphite ? 12 : t.space(4),
+            fill: accent ? t.unreadBlue.withValues(alpha: state.hovered ? .20 : .11) : null,
             child: Row(mainAxisAlignment: graphite ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
-              AppIcon(Lucide.archive, size: 16, color: t.color(state.pressed ? 'app-ink-4' : 'app-ink-3')),
+              AppIcon(files ? Lucide.folder : Lucide.archive, size: 16, color: ink(state.pressed)),
               SizedBox(width: t.space(2)),
               // The word cut short where a language's is long, never how many, nor the red count after it (review,
               // 2026-12-04).
               Flexible(
-                child: Text('Archived'.t, key: const ValueKey('archived-row-label'), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: said(state.pressed)),
+                child: Text(label.t, key: ValueKey(files ? 'my-files-row-label' : 'archived-row-label'), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: said(state.pressed)),
               ),
-              Text(' ($archivedCount)', key: const ValueKey('archived-row-count'), maxLines: 1, softWrap: false, style: said(state.pressed)),
+              if (!files) Text(' ($archivedCount)', key: const ValueKey('archived-row-count'), maxLines: 1, softWrap: false, style: said(state.pressed)),
               // How many of them are unread, in the red count the Archive ring wore (GMFB-14, GMFB-17): beside the
               // rail this row is the one place it is seen, so the Mac's dock does not count them there
               // (AppShellState.dockCount).
-              if (shell != null)
+              if (!files && shell != null)
                 ValueListenableBuilder<int>(
                   valueListenable: shell.archivedUnread,
                   builder: (context, _, _) {
@@ -1899,6 +1928,24 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       );
     }
 
+    Widget destinations() {
+      Widget rows(bool files) {
+        if (!files && !archivedTail) return const SizedBox.shrink();
+        final content = Column(mainAxisSize: MainAxisSize.min, children: [
+          if (files) destination(files: true),
+          if (archivedTail) destination(files: false),
+        ]);
+        if (!graphite) return content;
+        return SafeArea(top: false, child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
+          child: content,
+        ));
+      }
+      if (!filesTail) return rows(false);
+      return ListenableBuilder(listenable: Account.instance, builder: (_, _) => rows(myFilesHere()));
+    }
+
     // Keep the notices we already know about above the first row during the phone read.
     void secure(WidgetBuilder page) {
       secureReminderLater(app);
@@ -1918,7 +1965,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ];
 
     // The Circles and network tabs don't depend on the phone's SMS read.
-    if (rows.isEmpty && _section == circlesTab && Circles.instance.loadingList) {
+    if (HiddenChats.instance.unavailable && _section != circlesTab) {
+      body = _withLead(lead, EdgeInsets.fromLTRB(gutter, t.space(10), gutter, 0), [
+        SettingsEmpty(
+          icon: AppIcon(Lucide.lock, size: 28, color: t.color('app-ink-3')),
+          title: 'Could not open hidden chats'.t,
+          body: Text('Chats are locked until Uplink can read your hidden chat settings.'.t),
+          action: SettingsEmptyAction('Try again', HiddenChats.instance.load),
+        ),
+      ]);
+    } else if (rows.isEmpty && _section == circlesTab && Circles.instance.loadingList) {
       waiting = true;
       body = _withLead(lead, EdgeInsets.zero, [const SkeletonCards(label: 'Loading circles…', most: 8, shrink: true)]);
     } else if (texts && _error == null && (_all == null || (rows.isEmpty && _section == null && netsComing))) {
@@ -1998,11 +2054,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   ? SettingsEmptyAction('Turn on texts', () => _settings('texts'))
                   : null,
         ),
-        if (archivedTail && !graphite) Padding(padding: EdgeInsets.only(top: t.space(4)), child: archivedRow()),
+        if (hasTail && !graphite) Padding(padding: EdgeInsets.only(top: t.space(4)), child: destinations()),
       ]);
     } else {
       final extras = headers.length;
-      final tail = archivedTail && !graphite;
+      final tail = hasTail && !graphite;
       // What the filter hides, said at the list's foot with the way to see it: nothing is lost quietly.
       final hiddenNow = !widget.archived && _query.isEmpty && !_selecting && _section == null ? _plugins.hiddenCount : 0;
       final foot = hiddenNow > 0;
@@ -2073,6 +2129,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                           }),
                         Choice(pinned ? 'Unpin' : 'Pin', pinned ? Lucide.pinOff : Lucide.pin, () => _pinChat(network, chat)),
                         Choice(widget.archived ? 'Unarchive' : 'Archive', widget.archived ? Lucide.archiveRestore : Lucide.archive, () => _archiveChat(network, chat)),
+                        Choice('Hide chat'.t, Lucide.eyeOff, () => hideChats(context, [chat])),
                         if (chat.group) Choice('Group details', Lucide.users, () => showGroupDrawer(context, network, chat.id)),
                         // One person's chats as one (lib/ui/chat/merged_chat_ui.dart): linked from here, or let go.
                         if (network is MergedChats) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, chat.id, title: chat.title)),
@@ -2159,7 +2216,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               ),
             );
           }
-          if (tail && at == rows.length + (foot ? 1 : 0)) return archivedRow();
+          if (tail && at == rows.length + (foot ? 1 : 0)) return destinations();
           if (coming && at == rows.length + (foot ? 1 : 0) + (tail ? 1 : 0)) {
             // The next few in bones while they are read (lib/ui/chat/skeleton.dart).
             return SkeletonCards(label: more ? 'Loading older conversations…' : 'Loading chats…', most: 3, shrink: true);
@@ -2221,6 +2278,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           for (final (i, tool) in [
             if (dialup) IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
             IconTap(icon: Lucide.checkCheck, label: 'Select all', onPressed: () => setState(() => _selected.addAll(shown.map((c) => c.id)))),
+            IconTap(icon: Lucide.eyeOff, label: 'Hide chats'.t, onPressed: _hideSelected),
             IconTap(icon: widget.archived ? Lucide.archiveRestore : Lucide.archive, label: widget.archived ? 'Unarchive' : 'Archive', onPressed: _archiveSelected),
             if (Sms.can('deleteThreads')) IconTap(icon: Lucide.trash2, label: 'Delete', color: t.danger, onPressed: _confirmDeleteSelected),
           ].indexed)
@@ -2311,7 +2369,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               // the button that marks the tab shown as read (_tabsRow).
               if (graphite && !widget.archived && _devPluginOn())
                 QuickRow(key: const ValueKey('dev-plugins-on'), icon: Lucide.flaskConical, label: 'A plugin in development is on · Settings › Developer', onPress: () => _shell?.settings('developer', 'Plugins in development')),
-              if ((dialup || graphite) && !widget.archived && !_selecting) ?_tabsRow(t),
+              if ((dialup || graphite) && !widget.archived && !_selecting) _tabsRow(t),
               // The search is this page's header too.
               const HeaderEnd(),
               // A read of Android's store that is taking a moment: a thin bar, where the list already shows.
@@ -2337,12 +2395,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         child: Sunken(child: messages()),
                       ),
               ),
-              if (graphite && archivedTail)
-                SafeArea(top: false, child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 9),
-                  decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
-                  child: archivedRow(),
-                )),
+              if (graphite && hasTail) destinations(),
             ],
           ),
         ],

@@ -25,6 +25,15 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.17.2', '2026-12-28', [
+    'Open Plugins from Settings and find Shop in Settings under Appearance when developer mode is on and Shop is available.',
+    'Hide chats behind a separate PIN on this device. Their messages stay out of notification previews.',
+    'On Android, receiving the same voice MMS again no longer adds a second copy to the chat.',
+    'When you first choose a username, Uplink now connects to check whether it is available.',
+    'In a linked chat, catch up on unread questions, decisions and files. Filter by app or sender and keep a separate draft for each conversation.',
+    'Share encrypted parts of a file directly with friends and space members who already have access. Choose how long to help and stop at any time.',
+    'On desktop, the optional Torrents plugin can open magnet links, save selected files to a folder and create a torrent. Public peers can see your IP address.',
+  ]),
   ReleaseNotes('0.17.1', '2026-12-28', [
     'Work apps now sync API keys across Android and desktop devices signed in to the same Uplink account. Keys are end-to-end encrypted.',
     'Add or change a key for Sentry, Expo, Vercel, Linear, Notion or Figma once. Disconnecting an account removes it from your other devices the next time they sync.',
