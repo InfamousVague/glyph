@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:ghost_messaging/names.dart';
+import 'package:ghost_messaging/friends/names.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 
 /// What a space is for (Matt, 2026-11-17: "each space should be able to act as a chat and a voice chat, or just a
 /// texting space. Additionally add full functionality for filesharing in a space when the space is designated a Files
@@ -56,7 +56,7 @@ enum SpaceKind {
 /// **Who is connected** is shown without joining: the hub is asked to say who is in each channel ([VoiceRoute.look]).
 /// Names come from the members themselves, sealed, as they join ([VoiceSession]).
 ///
-/// **The sound and picture** go between the phones directly (WebRTC; lib/voice/rtc.dart), each to each: the hub
+/// **The sound and picture** go between the phones directly (WebRTC; packages/uplink_voice/lib/rtc.dart), each to each: the hub
 /// carries only how to connect. Sound is Opus at its highest: 48 kHz, stereo, 510 kb/s, no discontinuous
 /// transmission ([highestOpus]); video is sent at up to 1080p and 12 Mb/s, holding resolution over frame rate.
 /// That is as close to lossless as a live call carries: Opus at 510 kb/s is beyond what people hear as different
@@ -123,7 +123,7 @@ class VoiceChannel {
   /// Discord bridge and the circle are not carried.
   Map<String, Object> toJson() => {'s': seed, 'n': name, if (mine) 'm': 1, if (owner.isNotEmpty) 'o': owner, if (kind != SpaceKind.voice) 'k': kind.wire};
 
-  /// A link anyone can open in a browser to hop in, as a guest or signed up (site/join; Matt, 2026-11-14: "Make the
+  /// A link anyone can open in a browser to hop in, as a guest or signed up (website/public/join; Matt, 2026-11-14: "Make the
   /// voice hangouts possible to share via a link so people can join to talk anonymously or sign up through the
   /// browser similar to a zoom meeting"). The seed is in the part after the #, which a browser never sends to any
   /// server, so the link opens the channel and the relay still can't read it. Whoever has it is in, as with a
@@ -174,14 +174,14 @@ abstract class VoiceRoute {
   Stream<({String room, List<String> members})> get looks;
 }
 
-/// A route that knows read-only rooms (relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
+/// A route that knows read-only rooms (services/relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
 /// the circle's admin list (`ro`), and told when that list changes. The hub's route is one; a test's may be.
 abstract class ReadOnlyRoute {
   Future<List<String>> joinReadOnly(String room, String token, Map<String, Object?> ro);
   void anchor(String room, Map<String, Object?> grants);
 }
 
-/// A route with reactions as packets of their own (relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
+/// A route with reactions as packets of their own (services/relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
 /// even where only some may post (a read-only space), and nothing but a reaction is taken from one.
 abstract class ReactionRoute {
   /// Whether the relay takes them now; where not, a reaction goes as an ordinary kept packet.
@@ -239,11 +239,11 @@ abstract class VoicePeer {
   Future<void> close();
 }
 
-/// Media whose connections say when they fail, and can be made to go through the relay alone (lib/voice/rtc.dart).
+/// Media whose connections say when they fail, and can be made to go through the relay alone (packages/uplink_voice/lib/rtc.dart).
 ///
 /// Matt, 2026-11-21: "Sometimes calls are not negotiating in voice chats and I can't connect to another person, if p2p
 /// fails please connect over voice through the relay", then "Try to negotiate over the relay first". Where the hub
-/// handed out a relay (relay/lib/turn.dart), a connection starts through it alone ([relayOnly]): that connects
+/// handed out a relay (services/relay/lib/turn.dart), a connection starts through it alone ([relayOnly]): that connects
 /// wherever the relay itself can be reached, whatever the routers between the two. Where that fails ([onFailed]: no
 /// way through, or not connected in time), the side that offered starts over once trying every path at once (direct,
 /// and the relay too) (VoiceSession._failed). With no relay handed out it is the other way round: every path first,
@@ -256,7 +256,7 @@ abstract class FallbackMedia implements VoiceMedia {
   bool get hasRelay;
 }
 
-/// Media that can share this device's screen in a call (GMFB-27; lib/voice/rtc.dart). Apart from [VoiceMedia] so the
+/// Media that can share this device's screen in a call (GMFB-27; packages/uplink_voice/lib/rtc.dart). Apart from [VoiceMedia] so the
 /// stand-ins in tests need not.
 abstract class ScreenMedia {
   /// This device can capture its screen: a computer, or Android.
@@ -288,7 +288,7 @@ class ScreenSource {
   final Uint8List? thumbnail;
 }
 
-/// This device's microphone and camera, and the connections to the others (lib/voice/rtc.dart).
+/// This device's microphone and camera, and the connections to the others (packages/uplink_voice/lib/rtc.dart).
 abstract class VoiceMedia {
   /// How loud each one is now, 0 to 1: `me` for this device's microphone, and each other member by id. What the
   /// call's faces ripple with while someone talks.
@@ -364,7 +364,7 @@ class VoiceMember {
 }
 
 /// Media that can say how its connection to someone stands, so a call can mend one that broke ([VoiceSession] looks
-/// every few seconds). lib/voice/rtc.dart's is one; a test's may be.
+/// every few seconds). packages/uplink_voice/lib/rtc.dart's is one; a test's may be.
 abstract class LinkedMedia {
   /// true: through. false: not through yet, or lost and trying by itself. null: no connection, or one that failed.
   bool? linkUp(String id);
@@ -410,7 +410,7 @@ class VoiceSession extends ChangeNotifier {
   /// How patiently connections are mended.
   final MendTimes mend;
 
-  /// Opus as the settings ask (lib/voice/voice_settings.dart).
+  /// Opus as the settings ask (packages/uplink_voice/lib/voice_settings.dart).
   final int kbps;
   final bool stereo;
 
@@ -630,7 +630,7 @@ class VoiceSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/keys.dart).
+  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/app/keys.dart).
   void setMuted(bool on, {bool quiet = false}) {
     if (!on && locked) return;
     if (on != muted && !quiet) Sounds.instance.play(on ? UiSound.mute : UiSound.unmute);

@@ -5,40 +5,44 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../motion/fold.dart' show FoldMark;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../friends/buddies.dart';
 import '../../kit/graphite.dart';
 import '../../me/me.dart';
 import '../../me/pictures.dart' show ProfilePictures;
+import '../../me/verified_numbers.dart' show VerifiedNumbers;
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../voice/channels.dart' show Voice;
-import '../boned.dart';
-import '../command_palette.dart' show ChatSearch;
-import '../shell.dart' show AppShell;
-import '../common.dart' show Avatar, GhostPage, IconTap, MenuTarget, panelAlignment, showPanel;
+import '../common/boned.dart';
+import '../command_palette/command_palette.dart' show ChatSearch;
+import '../shell/shell.dart' show AppShell;
+import '../common/common.dart' show Avatar, GhostPage, IconTap, MenuTarget, panelAlignment, showPanel;
 import '../dialup/bevel.dart';
-import '../verified_badge.dart';
-import '../drawer_head.dart';
-import '../name_tags.dart' show NameTag, nameplateStyle;
-import '../flat_line.dart' show pictureOfSpace;
-import '../hangout_screen.dart' show SpacePicture;
-import '../nav_bar.dart' show HoverTip;
-import '../ripple_avatar.dart';
+import '../people/verified_badge.dart';
+import '../shell/drawer_head.dart';
+import '../name_tags/name_tags.dart' show NameTag, nameplateStyle;
+import '../chat/flat_line.dart' show pictureOfSpace;
+import '../calls/hangout_screen.dart' show SpacePicture;
+import '../shell/nav_bar.dart' show HoverTip;
+import '../look/ripple_avatar.dart';
 import '../space_designs/space_design.dart' show callLevels;
+import '../calls/watched.dart';
 import 'circle_face.dart';
 import 'circle_invite.dart';
 import 'circle_relays_ui.dart';
 import 'new_circle.dart';
+import '../motion/motion.dart';
 
 /// Raises the members drawer over everything: [title] and [subtitle] at its top, then Add people, then [list] (a
 /// scrollable that shrinks to what it holds, so a short list makes a short drawer). [onAddPeople] is what Add people
@@ -98,7 +102,7 @@ class MembersDrawer extends StatelessWidget implements UsagePage {
           constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: math.max(t.lenOf('12rem'), MediaQuery.sizeOf(context).height - pad.top - foot - t.space(8))),
           child: _Frame(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // The invite drawer's own head (lib/ui/drawer_head.dart): the same words in the same places.
+              // The invite drawer's own head (lib/ui/shell/drawer_head.dart): the same words in the same places.
               DrawerHead(title: title, subtitle: subtitle, face: face, closeKey: const ValueKey('members-close')),
               // Add people at the top: the drawer gives way to the invite drawer, raised from where this one was.
               if (add != null)
@@ -148,7 +152,7 @@ class _AddPeopleButton extends StatelessWidget {
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, padding: EdgeInsets.symmetric(vertical: t.space(3) - 2), child: words);
         return Container(
           padding: EdgeInsets.symmetric(vertical: t.space(3) - 2),
-          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
+          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: words,
         );
       },
@@ -176,32 +180,21 @@ typedef MemberGroup = ({String id, String title, List<CirclePerson> people});
 /// Online people appear under their highest role. Everyone offline shares the last section.
 /// Each section is alphabetical, including the owner among the admins.
 List<MemberGroup> circleMemberGroups(List<CirclePerson> people) {
-  final admins = <CirclePerson>[], members = <CirclePerson>[], offline = <CirclePerson>[];
-  final roles = <String, List<CirclePerson>>{};
-  for (final p in people) {
-    if (!p.here) {
-      offline.add(p);
-    } else if (p.admin || p.owner) {
-      admins.add(p);
-    } else if (p.roleName case final name?) {
-      (roles[p.roleId ?? name] ??= []).add(p);
-    } else {
-      members.add(p);
-    }
-  }
-  MemberGroup group(String id, String title, List<CirclePerson> who) {
-    who.sort((a, b) {
-      final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      return order != 0 ? order : a.id.compareTo(b.id);
-    });
-    return (id: id, title: title, people: who);
-  }
-
+  final groups = core.circleMemberGroups([
+    for (final p in people) (id: p.id, name: p.name, here: p.here, admin: p.owner || p.admin, role: p.roleId ?? p.roleName),
+  ]);
   return [
-    if (admins.isNotEmpty) group('admins', 'Admins'.t, admins),
-    for (final e in roles.entries) group('role-${e.key}', e.value.first.roleName!, e.value),
-    if (members.isNotEmpty) group('members', 'Members'.t, members),
-    if (offline.isNotEmpty) group('offline', 'Offline'.t, offline),
+    for (final g in groups)
+      (
+        id: g.id,
+        title: switch (g.id) {
+          'admins' => 'Admins'.t,
+          'members' => 'Members'.t,
+          'offline' => 'Offline'.t,
+          _ => people[g.rows.first].roleName ?? '',
+        },
+        people: [for (final i in g.rows) people[i]],
+      ),
   ];
 }
 
@@ -211,18 +204,15 @@ String _memberStatus(CirclePerson p) {
   return p.status.isEmpty ? 'Online'.t : p.status;
 }
 
+core.DrawerLabels get _labels =>
+    (you: 'You'.t, online: 'Online'.t, owner: 'Owner'.t, admin: 'Admin'.t, admins: 'Admins'.t, members: 'Members'.t);
+
+core.DrawerSearch _searchRow(CirclePerson p) => (
+  name: p.name, me: p.me, here: p.here, owner: p.owner, admin: p.admin, role: p.roleName, status: p.status, shown: _memberStatus(p),
+);
+
 /// Local roster filtering and the desktop palette search the same names, roles and presence.
-List<String> memberSearchTerms(CirclePerson p) => [
-  p.name,
-  if (p.me) 'You'.t,
-  if (p.here) 'Online'.t,
-  if (p.owner) 'Owner'.t,
-  if (p.admin || p.owner) ...['Admin'.t, 'Admins'.t],
-  if (!p.admin && !p.owner && p.roleName == null) 'Members'.t,
-  if (p.roleName != null) p.roleName!,
-  p.status,
-  _memberStatus(p),
-];
+List<String> memberSearchTerms(CirclePerson p) => core.drawerTerms(_searchRow(p), _labels);
 
 /// A circle's people, shared by the compact drawer and the full-height aside.
 /// Only the aside supplies a close action and needs its own toolbar.
@@ -269,11 +259,6 @@ class _Roster extends StatefulWidget {
 class _RosterState extends State<_Roster> {
   final _closed = <String>{}, _closedResults = <String>{};
   String? _query;
-  String get _term => _query?.trim().toLowerCase() ?? '';
-  Set<String> get _folded => _term.isEmpty ? _closed : _closedResults;
-
-  bool _matches(CirclePerson p, String term) => memberSearchTerms(p).any((s) => s.toLowerCase().contains(term));
-
   void _search(String? value) => setState(() {
     _query = value;
     _closedResults.clear();
@@ -291,32 +276,46 @@ class _RosterState extends State<_Roster> {
       ]);
     }
 
-    final term = _term;
+    final term = core.drawerQuery(_query ?? '');
+    final folded = term.isEmpty ? _closed : _closedResults;
     final groups = circleMemberGroups(widget.people);
     // A member may inherit a name colour from another role. Headings use the role's own colour.
     final hues = {for (final role in c.manifest.roles) if (role.hue != circleRoleNoHue) 'role-${role.id}': role.hue};
-    final children = <Widget>[];
+    final items = <WidgetBuilder>[];
+    final indexByKey = <Key, int>{};
+    void add(WidgetBuilder build, {Key? key}) {
+      if (key != null) indexByKey[key] = items.length;
+      items.add(build);
+    }
     if (widget.loading) {
-      children.add(const _LoadingMembers());
+      add((_) => const _LoadingMembers());
     } else if (term.isEmpty) {
       for (final ask in Circles.instance.adminAsksIn(c)) {
-        children.add(_AdminAsk(key: ValueKey('circle-admin-ask-${ask.now}'), ask: ask));
+        final key = ValueKey('circle-admin-ask-${ask.now}');
+        add((_) => _AdminAsk(key: key, ask: ask), key: key);
       }
-      children.addAll(circleRelayOffers(c));
+      for (final offer in circleRelayOffers(c)) {
+        add((_) => offer, key: offer.key);
+      }
     }
     VoidCallback? openFirst;
+    final order = <Object>[];
     var first = true;
     for (final g in groups) {
-      final people = term.isEmpty || g.title.toLowerCase().contains(term)
-          ? g.people
-          : g.people.where((p) => _matches(p, term)).toList();
+      final people = term.isEmpty ? g.people : [
+        for (final i in core.drawerMatches(term: term, title: g.title, people: g.people.map(_searchRow).toList(), labels: _labels)) g.people[i],
+      ];
       if (people.isEmpty) continue;
       if (!first) {
-        children.add(Container(margin: const EdgeInsets.only(top: 6, bottom: 4), height: t.len('glacier-hairline'), color: t.color('app-rule')));
+        add((_) => Container(margin: const EdgeInsets.only(top: 6, bottom: 4), height: t.len('glacier-hairline'), color: t.color('app-rule')));
       }
       first = false;
-      final closed = _folded.contains(g.id);
-      children.add(_MemberHeading(
+      final closed = folded.contains(g.id);
+      // A role of ordinary size closes under its heading. One with hundreds is taken off the list, as each row costs.
+      final folds = core.drawerFolds(people.length);
+      order.add('group ${g.id}');
+      final headingKey = ValueKey(('heading', g.id));
+      add((_) => GlideRow(key: headingKey, id: 'group ${g.id}', child: _MemberHeading(
         key: ValueKey('circle-member-group-${g.id}'),
         group: g,
         hue: hues[g.id],
@@ -324,36 +323,57 @@ class _RosterState extends State<_Roster> {
         closed: closed,
         onToggle: () => setState(() {
           if (closed) {
-            _folded.remove(g.id);
+            folded.remove(g.id);
           } else {
-            _folded.add(g.id);
+            folded.add(g.id);
           }
         }),
-      ));
-      if (!closed) {
+      )), key: headingKey);
+      if (folds || !closed) {
         for (final p in people) {
           void open() => circlePersonMenu(context, c, p);
           openFirst ??= open;
-          void actions() => circleMemberActions(context, c, p);
-          children.add(MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
-            key: ValueKey('circle-member-${p.id}'),
-            person: p,
-            background: close == null ? null : _asideColor(t),
-            onPress: open,
-            onMenu: actions,
-          )));
+          order.add(p.id);
+          final key = ValueKey(('member', g.id, p.id));
+          add((context) {
+            void actions() => circleMemberActions(context, c, p);
+            final background = close == null ? null : _asideColor(t);
+            // Someone coming or going anywhere makes the roster anew: only a row it changes is drawn again. With it the mark
+            // of a verified number (VerifiedBadge): yours as you have one, and anyone else's until it is known, as it is
+            // asked for each time they are drawn.
+            final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
+            // Named on the outside, which is where the list looks for a row that moved: one coming in made every row under
+            // it anew (list34).
+            Widget row() => GlideRow(id: p.id, child: DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+              key: ValueKey('circle-member-${p.id}'),
+              person: p,
+              background: background,
+              onPress: open,
+              onMenu: actions,
+            ))));
+            return folds ? Unfold(key: key, from: Alignment.topCenter, rise: 0, child: closed ? null : row()) : KeyedSubtree(key: key, child: row());
+          }, key: key);
         }
       }
     }
     if (!widget.loading && term.isEmpty) {
-      children.addAll(circleRelayRows(context, c));
+      for (final relay in circleRelayRows(context, c)) {
+        add((_) => relay, key: relay.key);
+      }
     } else if (!widget.loading && first) {
-      children.add(Padding(padding: EdgeInsets.all(t.space(5)), child: Text('Nothing found'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
+      add((_) => Padding(padding: EdgeInsets.all(t.space(5)), child: Text('Nothing found'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
     }
-    final list = ListView(
-      shrinkWrap: close == null,
-      padding: const EdgeInsets.fromLTRB(10, 9, 10, 12),
-      children: children,
+    // Someone who comes online goes from Offline up to their own group, and the rest make room. A search is another list.
+    final list = GlideScope(
+      group: (c.seed, term, widget.loading),
+      order: order,
+      child: ListView.builder(
+        shrinkWrap: close == null,
+        padding: const EdgeInsets.fromLTRB(10, 9, 10, 12),
+        itemCount: items.length,
+        findChildIndexCallback: (key) => indexByKey[key],
+        itemBuilder: (context, i) => items[i](context),
+      ),
     );
     if (close == null) return list;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -401,10 +421,10 @@ class _LoadingMembers extends StatelessWidget {
           if (i == 0 || i == 4) {
             return _MemberHeading(
               group: (id: 'members', title: boneWords(9, i), people: const []),
-              count: 4, closed: false, onToggle: () {},
+              count: 4, closed: false, onToggle: null,
             );
           }
-          return CircleMemberRow(person: CirclePerson(id: 'bone-$i', name: boneWords(12, i), here: i < 4), onPress: () {});
+          return CircleMemberRow(person: CirclePerson(id: 'bone-$i', name: boneWords(12, i), here: i < 4), onPress: null);
         },
       );
 }
@@ -415,7 +435,7 @@ class _MemberHeading extends StatelessWidget {
   final String? hue;
   final int count;
   final bool closed;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -436,7 +456,7 @@ class _MemberHeading extends StatelessWidget {
           constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 28 : 42),
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+            color: state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Row(children: [
@@ -444,9 +464,9 @@ class _MemberHeading extends StatelessWidget {
             const SizedBox(width: 7),
             Expanded(child: Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, size, weight: 'semibold', color: ink))),
             const SizedBox(width: 4),
-            Text('$count', style: pageText(t, size, weight: 'medium', color: ink)),
+            RollText('$count', value: count, style: pageText(t, size, weight: 'medium', color: ink)),
             const SizedBox(width: 6),
-            AppIcon(closed ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: ink, wash: false),
+            FoldMark(folded: closed, size: 14, color: ink),
           ]),
         ),
       ),
@@ -465,7 +485,7 @@ class _AdminAsk extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circles = Circles.instance;
-    final name = circles.adminAskName(ask);
+    final name = ask.name;
     Widget action(String key, String words, VoidCallback onPressed, {bool strong = false}) => GlacierPressable(
           key: ValueKey(key),
           onPressed: onPressed,
@@ -473,7 +493,7 @@ class _AdminAsk extends StatelessWidget {
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
             child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
-                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
           ),
         );
     return Padding(
@@ -490,6 +510,15 @@ class _AdminAsk extends StatelessWidget {
   }
 }
 
+/// What the call this device is in says of [p]'s microphone, where they are in it: what [_VoiceMark] draws. Null
+/// outside it, where only the room is known.
+({ValueListenable<Map<String, double>> levels, bool deafened, bool muted})? _micOf(CirclePerson p) {
+  final call = p.voice, s = Voice.instance.session;
+  if (call == null || s == null || s.channel.room != call.channel.room) return null;
+  final mine = call.id == 'me';
+  return (levels: callLevels(s), deafened: mine && s.deafened, muted: mine ? s.muted : s.members[call.id]?.muted == true);
+}
+
 /// Only this mark listens to audio frames. The roster and pictures stay still
 /// while someone speaks. Outside the joined call only the room is known.
 class _VoiceMark extends StatelessWidget {
@@ -499,9 +528,8 @@ class _VoiceMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final call = person.voice!;
-    final s = Voice.instance.session;
-    if (s == null || s.channel.room != call.channel.room) return const SizedBox.shrink();
-    final mine = call.id == 'me';
+    final mic = _micOf(person);
+    if (mic == null) return const SizedBox.shrink();
     final t = context.tokens;
     Widget mark(String state, String label, LucideIcon icon, {bool speaking = false}) => Semantics(
       label: label,
@@ -514,10 +542,10 @@ class _VoiceMark extends StatelessWidget {
         ),
       ),
     );
-    if (mine && s.deafened) return mark('deafened', 'Deafened'.t, LucideMore.headphoneOff);
-    if (mine ? s.muted : s.members[call.id]?.muted == true) return mark('muted', 'Muted'.t, LucideMore.micOff);
+    if (mic.deafened) return mark('deafened', 'Deafened'.t, LucideMore.headphoneOff);
+    if (mic.muted) return mark('muted', 'Muted'.t, LucideMore.micOff);
     return ValueListenableBuilder<Map<String, double>>(
-      valueListenable: callLevels(s),
+      valueListenable: mic.levels,
       builder: (context, levels, _) => (levels[call.id] ?? 0) > RippleAvatar.talking
           ? mark('speaking', 'Speaking'.t, Lucide.audioLines, speaking: true)
           : mark('mic', 'Microphone'.t, Lucide.mic),
@@ -529,7 +557,7 @@ class CircleMemberRow extends StatelessWidget {
   const CircleMemberRow({super.key, required this.person, required this.onPress, this.background, this.onMenu});
   final VoidCallback? onMenu;
   final CirclePerson person;
-  final VoidCallback onPress;
+  final VoidCallback? onPress;
   final Color? background;
 
   /// How tall a nameplate is drawn in a row, the room round it for its wings and the like included (GMFB-107).
@@ -547,13 +575,13 @@ class CircleMemberRow extends StatelessWidget {
     final roleInk = circleRoleInk(t, p);
     final ink = roleInk ?? (!p.here ? quiet : bevel ? DialupColors.of(t).ink : t.color('app-ink'));
     final status = _memberStatus(p);
-    final statusIcon = p.voice != null ? LucideMore.headphones : p.here && p.status.isNotEmpty ? Lucide.messageSquare : null;
+    final statusIcon = !p.here ? null : p.voice != null ? LucideMore.headphones : p.status.isNotEmpty ? Lucide.messageSquare : null;
     return GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu ?? onPress,
       semanticLabel: [p.name, if (p.owner) 'Owner'.t, if (p.here && (p.voice != null || p.status.isNotEmpty)) 'Online'.t, status].join(', '),
       builder: (context, state) {
-        final highlight = state.hovered || state.pressed ? t.color('app-paper-3') : null;
+        final highlight = state.pressed ? t.color('app-paper-3') : null;
         return Container(
           margin: const EdgeInsets.symmetric(vertical: 1),
           constraints: BoxConstraints(minHeight: p.here ? math.max(44, t.lenOf('3.125rem')) - 2 : 42),
@@ -595,8 +623,7 @@ class CircleMemberRow extends StatelessWidget {
                       // on the right and goes over text under it"): its box, with the room it keeps for what it draws round
                       // itself, no taller than [plateLine], so nothing of it hangs over what they say under it. Only ever
                       // made smaller to fit, never larger: a plate with nothing round it (brackets, a line under the name)
-                      // was blown up to the whole line, twice a name's size (Matt, 2026-12-04: "on some nameplates they're
-                      // comically large please unify them all to be small").
+                      // was blown up to the whole line, twice a name's size.
                       child: p.nameplate.isNotEmpty && nameplateStyle(p.nameplate) != null
                           ? SizedBox(
                               // The line's full height only for a plate that draws past its box; one that keeps to the
@@ -622,13 +649,11 @@ class CircleMemberRow extends StatelessWidget {
                       ),
                     if (!Boned.within(context)) VerifiedBadge(id: p.id, me: p.me, size: 15),
                   ]),
-                  if (p.here) ...[
+                  if (statusIcon != null) ...[
                     const SizedBox(height: 1),
                     Row(children: [
-                      if (statusIcon != null) ...[
-                        AppIcon(statusIcon, size: 13, color: quiet, wash: false),
-                        const SizedBox(width: 5),
-                      ],
+                      AppIcon(statusIcon, size: 13, color: quiet, wash: false),
+                      const SizedBox(width: 5),
                       Expanded(child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.75rem'), color: quiet, height: 1.33))),
                     ]),
                   ],
@@ -654,8 +679,8 @@ class CircleMemberRow extends StatelessWidget {
 }
 
 /// A circle's members in an aside: a panel at the window's end, beside the chat on a wide window and over the page's
-/// end on a phone, that stays while the circle is used and is closed by its own button or by Members again (Matt,
-/// 2026-11-29: "make sure the users list opens in an aside instead of a modal drawer"). The shell holds it
+/// end on a phone, that stays while the circle is used and is closed by its own button or by Members again. The shell
+/// holds it
 /// (AppShellState.toggleCircleMembers); [onClose] puts it away and [onAddPeople] opens the circle's invite drawer.
 class CircleMembersAside extends StatelessWidget {
   const CircleMembersAside({super.key, required this.seed, required this.onClose, this.onAddPeople});
@@ -699,9 +724,9 @@ class _MembersBar extends StatelessWidget {
       builder: (context, state) => Container(
         width: desktop ? 32 : 44,
         height: desktop ? 32 : 44,
-        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
         alignment: Alignment.center,
-        child: AppIcon(icon, size: 18, color: state.hovered ? t.color('app-ink') : quiet, wash: false),
+        child: AppIcon(icon, size: 18, color: quiet, wash: false),
       ),
     );
     return Container(
@@ -737,19 +762,29 @@ class CircleMemberFace extends StatelessWidget {
   final CirclePerson person;
   final double size;
 
+  /// What [p]'s face is drawn from besides what it follows by itself, for whoever draws it again only as this changes:
+  /// the mark of the picture they say they have among it, and something new each time while that picture is still to
+  /// come, since each look asks for it again where none was sent ([SpacePicture]).
+  static List<Object?> drawnFrom(CirclePerson p) {
+    final hash = p.me ? null : p.room?.present[p.id]?.pictureHash;
+    final awaited = hash != null && hash.isNotEmpty && ProfilePictures.instance.of(p.id, hash: hash) == null && (Buddies.instance.byId(p.id)?.picture ?? '').isEmpty;
+    return [p.id, p.name, p.me, p.room, hash, if (awaited) Object()];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final p = person;
+    final p = person, room = p.room;
     Widget face(String? picture) => RippleAvatar(name: p.me ? youFaceName() : p.name, level: 0, size: size, child: pictureOfSpace(context, picture, size));
-    return ListenableBuilder(
-      listenable: Listenable.merge([Me.instance, ProfilePictures.instance, Buddies.instance]),
-      builder: (context, _) {
-        if (p.me) return face(Me.instance.pictureSharp);
-        final friend = Buddies.instance.byId(p.id)?.picture ?? '';
-        if (friend.isNotEmpty) return face(friend);
-        final room = p.room;
+    // Drawn again as its own picture changes, not for anyone else's: each that comes is told to every face on the screen.
+    if (p.me) return Told(listenable: Me.instance, of: () => (Me.instance.pictureSharp, youFaceName()), builder: (_, _) => face(Me.instance.pictureSharp));
+    return Told(
+      listenable: room == null ? Listenable.merge([ProfilePictures.instance, Buddies.instance]) : Buddies.instance,
+      of: () => (friend: Buddies.instance.byId(p.id)?.picture ?? '', kept: room == null ? ProfilePictures.instance.of(p.id) : null),
+      builder: (context, had) {
+        if (had.friend.isNotEmpty) return face(had.friend);
+        // Follows the pictures by itself, and asks the room for theirs.
         if (room != null) return SpacePicture(room: room, id: p.id, builder: (context, picture) => face(picture));
-        return face(ProfilePictures.instance.of(p.id));
+        return face(had.kept);
       },
     );
   }

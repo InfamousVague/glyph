@@ -1,3 +1,5 @@
+// Moves running relays to a new build: put it on every host, restart one as a canary, then a few at a time, and roll
+// back any that stops answering. tool/release/deploy-relays.mjs is the command, and supplies the hosts and SSH.
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -8,7 +10,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function relayProgram(root, arch) {
   if (!['x64', 'arm64'].includes(arch)) throw new Error('Unsupported relay architecture');
-  const cwd = join(root, 'relay');
+  const cwd = join(root, 'services/relay');
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   if (git('status', '--porcelain', '--', '.')) throw new Error('Commit the relay inputs before a fleet build');
   const source = git('rev-parse', 'HEAD:./');

@@ -1,11 +1,8 @@
 /// Discord cloner: a Discord server the person is in copied into a new circle of theirs, with its categories, channels,
-/// roles and permissions, and its messages from a time they pick kept as the circle's archive (Matt, 2026-12-13: "add
-/// a 'discord cloner' plugin as well that allows us to quickly clone a discord into uplink and port over all messages
-/// within a selected time range, setup the same roles and permissions etc"; for what is older than a space keeps, he
-/// chose "A Discord archive").
+/// roles and permissions, and its messages from a time they pick kept as the circle's archive.
 ///
-/// The work is lib/discord_clone/ (the run, the mapping, the archive), the screens lib/ui/discord_cloner_screen.dart
-/// and lib/ui/discord_archive_view.dart, and the Discord helper's two ops (sidecar/discord/clone.go). It needs the
+/// The work is lib/discord_clone/ (the run, the mapping, the archive), the screens lib/ui/inbox/discord_cloner_screen.dart
+/// and lib/ui/inbox/discord_archive_view.dart, and the Discord helper's two ops (native/bridges/discord/clone.go). It needs the
 /// Discord plugin signed in, and says so where it isn't. Off until added: it reads a whole server through an account
 /// Discord doesn't allow other apps on.
 ///
@@ -15,8 +12,8 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../ui/discord_cloner_screen.dart' show DiscordClonerRow;
+import '../art/app_icon.dart';
+import '../ui/inbox/discord_cloner_screen.dart' show DiscordClonerRow;
 
 class DiscordClonerPlugin extends UplinkPlugin {
   const DiscordClonerPlugin()

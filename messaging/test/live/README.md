@@ -9,11 +9,11 @@ End-to-end tests on Uplink's real relays (the twenty in `lib/net/official_relays
 - The Tor test needs the core built (`(cd native/p2p && cargo build --release)`) and
   `GHOST_P2P_LIB=$PWD/native/p2p/target/release/libghost_p2p.dylib`.
 - A whole run takes about 15 minutes. `-j 1` keeps the load on uplink-main (one core) small.
-- `dart run tool/test_status.dart e2e` runs it this way, with `test/live_relays_test.dart`, and keeps the results for
-  Settings › E2E & Unit Tests in developer mode (assets/dev/test_status.json, bundled with the build); `--from` reads a
+- `dart run tool/ci/test_status.dart e2e` runs it this way, with `test/live_relays_test.dart`, and keeps the results for
+  comparing (build/test_status/test_status.json); `--from` reads a
   saved `flutter test --machine` log instead.
 - CI runs it on Linux (tool/ci/messaging-tests.yml in glyph): after the unit tests on each push of a release, and daily
-  at 07:41 UTC; the page reads its results from glyph's `test-status` branch, the bundled file where that can't be read.
+  at 07:41 UTC; Settings › E2E & Unit Tests in developer mode reads its results from glyph's `test-status` branch.
 
 A test that found a bug asserts what should happen and fails until the bug is fixed.
 
@@ -31,7 +31,7 @@ A test that found a bug asserts what should happen and fails until the bug is fi
 | `circles_messages_live_test.dart` | Replies, threads, reactions, edits, deletes, polls, pins; a changed app's forgeries refused; presence and greetings |
 | `circles_paid_live_test.dart` | Owner-signed terms read from the real CirclePass, and who is handed the key |
 | `automod_live_test.dart` | A circle's automod across relays: swearing and care let through; slurs, hate, death threats and self-harm refused however they're written; a changed app's forgeries hidden from everyone and shown to the owner as blocked; abuse held until the owner lets it through; an unfit name shown as a stand-in; rules by kind set by the owner and taken by members on other relays |
-| `automod_sdk_live_test.dart` | The automod between the app and the SDK in one space: what either lets through the other shows (words, cards, a poll), and the rules either sets hold in both. Needs `UPLINK_SDK=<a checkout of uplink-sdk, npm ci run in js/>`; skipped without it. `UPLINK_TEST_HUB` runs it on a relay of your own, started with `GHOST_HUB_NAMES` (the SDK signs in only to a hub that says its name) |
+| `automod_sdk_live_test.dart` | The automod between the app and the SDK in one space: what either lets through the other shows (words, cards, a poll), and the rules either sets hold in both. Needs `UPLINK_SDK=<a checkout of sdk, npm ci run in js/>`; skipped without it. `UPLINK_TEST_HUB` runs it on a relay of your own, started with `GHOST_HUB_NAMES` (the SDK signs in only to a hub that says its name) |
 | `me_directory_live_test.dart` | Usernames from every relay (claim, whois, taken, rename, release, a second device, moving relays, one with a slur or hate in it refused), homes, kept profile blobs, souls, badges, the number's side that sends nothing, add-me links, invite words, feedback's refusals |
 | `files_live_test.dart` | A Files space across relays: upload, download, rename, folders, permissions, resuming, chat attachments, limits, deal links, circle keys, folder sync |
 | `market_live_test.dart` | The Marketplace from every relay, its rules against the plugin kit, the catalog, a dry run and reports |

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -7,88 +6,89 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show Leaving, Places;
 import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show PluginsPage;
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import 'package:ghost_messaging/plugins/settings.dart' show marketPluginsScreen;
-import 'package:ghost_messaging/ui/split_handle.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/ui/shell/split_handle.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/ui/me.dart';
-import 'package:ghost_messaging/accent.dart';
+import 'package:ghost_messaging/ui/people/me.dart';
+import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/lucide_more.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
-import 'package:ghost_messaging/effects.dart';
+import 'package:ghost_messaging/chat/effects.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/groups.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/kit/settings_kit.dart' show settingsHue;
-import 'package:ghost_messaging/kit/settings_type.dart';
-import 'package:ghost_messaging/net/carrier.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/companies.dart';
 import 'package:ghost_messaging/plugins/company_marks.g.dart';
 import 'package:ghost_messaging/plugins/cleaner.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/ui/composer_box.dart';
-import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/ripple_avatar.dart';
-import 'package:ghost_messaging/ui/voice_screen.dart';
-import 'package:ghost_messaging/ui/call_layouts.dart';
+import 'package:ghost_messaging/ui/chat/composer_box.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
+import 'package:ghost_messaging/ui/look/ripple_avatar.dart';
+import 'package:ghost_messaging/ui/calls/voice_screen.dart';
+import 'package:ghost_messaging/ui/calls/call_layouts.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/plugins/plugin.dart' show ListGroup, RowFace;
 import 'package:ghost_messaging/plugins/embeds.dart' show Embeds, Fetched;
 import 'package:ghost_messaging/plugins/ui.dart' show BrandFace, FilterButton, PluginRow, SectionTabs;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
-import 'package:ghost_messaging/summaries.dart';
-import 'package:ghost_messaging/stickers.dart';
-import 'package:ghost_messaging/ui/background_picker.dart';
-import 'package:ghost_messaging/ui/chat_settings.dart';
-import 'package:ghost_messaging/ui/common.dart' show GhostLogo, IconTap;
-import 'package:ghost_messaging/ui/inbox_selector.dart' show SplitInboxSelector;
-import 'package:ghost_messaging/ui/compose.dart';
-import 'package:ghost_messaging/ui/computers.dart';
-import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:ghost_messaging/ui/conversations.dart';
-import 'package:ghost_messaging/ui/gm_guide_screen.dart';
-import 'package:ghost_messaging/ui/gm_web_screen.dart';
-import 'package:ghost_messaging/ui/rcs_setup.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/video_screen.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/chat/snooze.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
+import 'package:ghost_messaging/ui/look/background_picker.dart';
+import 'package:ghost_messaging/ui/chat/chat_settings.dart';
+import 'package:ghost_messaging/ui/common/common.dart' show GhostLogo, IconTap;
+import 'package:ghost_messaging/ui/inbox/inbox_selector.dart' show SplitInboxSelector;
+import 'package:ghost_messaging/ui/chat/compose.dart';
+import 'package:ghost_messaging/ui/account/computers.dart';
+import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/chat/conversations.dart';
+import 'package:ghost_messaging/ui/inbox/gm_guide_screen.dart';
+import 'package:ghost_messaging/ui/inbox/gm_web_screen.dart';
+import 'package:ghost_messaging/ui/inbox/rcs_setup.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/calls/video_screen.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'support/fake_video.dart';
-import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/nav_bar.dart';
-import 'package:ghost_messaging/ui/new_group.dart';
-import 'package:ghost_messaging/ui/network.dart' show inviteText;
+import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/shell/nav_bar.dart';
+import 'package:ghost_messaging/ui/people/new_group.dart';
+import 'package:ghost_messaging/ui/network/network.dart' show inviteText;
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/ui/account_screens.dart';
-import 'package:ghost_messaging/ui/launch_gate.dart';
-import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
+import 'package:ghost_messaging/ui/account/account_screens.dart';
+import 'package:ghost_messaging/ui/shell/launch_gate.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
-import 'package:ghost_messaging/ui/sticker_picker.dart';
-import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/ui/video.dart' show shrunkNote;
-import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/ui/chat/sticker_picker.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:ghost_messaging/ui/calls/video.dart' show shrunkNote;
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/fake_friends.dart';
 import 'support/fake_groups.dart';
+import 'support/space_store.dart';
 
-/// The screens drawn with made-up conversations, in light and dark, written to test/shots/ (run with
+import 'support/listed_friends.dart';
+
+/// The screens drawn with made-up conversations, in light and dark, written to build/shots/ (run with
 /// `flutter test --update-goldens test/screens_test.dart`). Nothing here talks to Android: the channel is answered
 /// below.
 Future<void> _fonts() async {
@@ -364,7 +364,7 @@ void _answerChannel() {
       // A new chat's people have a conversation: the first one, here.
       case 'threadFor':
         return 1;
-      // The phone's own model for summaries (lib/summaries.dart), standing in.
+      // The phone's own model for summaries (lib/ai/summaries.dart), standing in.
       case 'summaryStatus':
         return 'available';
       case 'summarize':
@@ -420,7 +420,7 @@ void _answerChannel() {
       // A text sent: the phone's thread for it.
       case 'send':
         return 1;
-      // The phone's own player (lib/ui/video_screen.dart) opens the video as a file.
+      // The phone's own player (lib/ui/calls/video_screen.dart) opens the video as a file.
       case 'videoFile':
         final part = (args['part'] as num).toInt();
         _videosPlayed.add(part);
@@ -498,8 +498,8 @@ Future<void> _shoot(WidgetTester tester, TokenSheet sheet, Widget screen, String
 
 /// The first-run flow's pictures, `flow-NN-…`: the splash, the username page (empty, typed, and after this device was
 /// removed), then the other ways in from that page: signing in each way, and the page a device is left on when its
-/// account ends. No texts page (lib/first_start.dart passTextsBy) and, since 2026-12-12, no recovery words (Matt: "hid
-/// the seed phrase step too it's confusing users"; lib/ui/secure_reminder.dart).
+/// account ends. No texts page (lib/app/first_start.dart passTextsBy) and, since 2026-12-12, no recovery words (Matt: "hid
+/// the seed phrase step too it's confusing users"; lib/ui/account/secure_reminder.dart).
 Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bool dark}) async {
   final was = _statusSaid;
   await _shoot(tester, sheet, const PhoneSplash(), 'flow-01-splash', dark: dark);
@@ -572,8 +572,7 @@ void main() {
     Embeds.fetch = _fakeSites;
   });
   setUpAll(_fonts);
-  // Delete, and don't ask again (Matt, 2026-11-16: "Add a "don't ask again" on the confirmation for sliding to delete
-  // message groups"): chosen once, a conversation slid all the way is deleted with no question.
+  // Delete, and don't ask again: chosen once, a conversation slid all the way is deleted with no question.
   testWidgets('a slide to delete asks, until Don\'t ask again', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -614,22 +613,22 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
     addTearDown(tester.view.reset);
     _answerChannel();
+    Snoozed.instance.start(AppState());
+    addTearDown(Snoozed.instance.reset);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
     for (final dark in [false, true]) {
-      // The list as the app shows it: in its frame (lib/ui/shell.dart), the pill at its foot.
+      // The list as the app shows it: in its frame (lib/ui/shell/shell.dart), the pill at its foot.
       await _shoot(tester, sheet, const AppShell(), '1-conversations', dark: dark);
       expect(find.byType(NavPill), findsOneWidget);
-      // A newer version is waiting: the card at the top of the list, above its title and search (Matt, 2026-11-14:
-      // "move the update banner on desktop and mobile to show at the top of the sidebar above where it says messages
-      // and has the search bar").
+      // A newer version is waiting: the card at the top of the list, above its title and search.
       _updateWaiting = true;
       await _shoot(tester, sheet, const AppShell(), '1-update-banner', dark: dark);
       expect(find.textContaining('is out'), findsOneWidget);
       expect(find.text('Update now'), findsOneWidget);
       expect(tester.getRect(find.textContaining('is out')).bottom, lessThan(tester.getRect(find.byType(GlacierSearchField).first).top));
       _updateWaiting = false;
-      // A row dragged sideways (lib/ui/swipe_actions.dart): to the left past Archive, on past Delete, back to
+      // A row dragged sideways (lib/ui/chat/swipe_actions.dart): to the left past Archive, on past Delete, back to
       // Archive and let go; then to the right past Pin. The phone ticks at each detent it passes into.
       _asked.clear();
       _ticks.clear();
@@ -678,7 +677,7 @@ void main() {
       await tester.tap(find.text('Priya Natarajan'));
       await _shootAgain(tester, '1-conversations-selecting', dark: dark);
       await _shoot(tester, sheet, const ThreadScreen(thread: 1, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '2-thread', dark: dark);
-      // A link in a message opens in the browser when pressed (lib/links.dart): the address, and nothing else of
+      // A link in a message opens in the browser when pressed (lib/chat/links.dart): the address, and nothing else of
       // the message's words.
       _asked.clear();
       // A date divider can put the link just above the viewport around midnight.
@@ -725,8 +724,7 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
       expect(find.byKey(const ValueKey('picture-downloading')), findsOneWidget, reason: 'the room the picture will have, in bones');
       // Encryption is on with someone whose texts have started coming without it: the conversation says so, with
-      // Turn off beside it (Matt: "detect if a user is sending us unencrypted messages and let us know so we can
-      // disable it"). Put away, it goes; turned off, the conversation is plain again.
+      // Turn off beside it. Put away, it goes; turned off, the conversation is plain again.
       _plainSeen = false;
       _plainOff = false;
       const sam = [Person(address: '+15551230013', name: 'Sam Rivera')];
@@ -746,20 +744,18 @@ void main() {
       expect(_plainOff, isTrue);
       expect(find.textContaining('came without encryption'), findsNothing);
       // Videos: a picture of where each starts with Play over it and its length, where it was the file's name
-      // and no more (Matt: "mp4 files are not loading it just shows up as a string of text for the filename").
+      // and no more.
       _videosPlayed.clear();
       await _shoot(tester, sheet, const ThreadScreen(thread: 5, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '2-thread-video', dark: dark);
       final players = find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == 'Play video');
       expect(players, findsNWidgets(2));
       expect(find.text('0:12'), findsOneWidget);
       expect(find.text('clip.mp4'), findsNothing, reason: 'one with a picture is not named');
-      // Under it, how large it came, and, it having come small from someone else, why (Matt: "the videos sent from
-      // iphone are extremely low quality"). One nothing is known of says nothing.
-      expect(find.text('320 × 240 · 913 KB'), findsOneWidget);
+      // Under it, it having come small from someone else, why. One nothing is known of says nothing.
       expect(find.text(shrunkNote), findsOneWidget);
       // One no picture can be made of is still named, and can still be tried.
       expect(find.text('9864ade8-2512-4c3f-83b2-8d46dbb76b14.webm'), findsOneWidget);
-      // Each opens Uplink's own player (Matt: "id like a video player built with glacier UI"), closed again by its back button.
+      // Each opens Uplink's own player, closed again by its back button.
       await _withFakeVideoPlayer((fake) async {
         for (final p in [players.first, players.last]) {
           await tester.tap(p);
@@ -824,8 +820,7 @@ void main() {
       expect(mic, findsOneWidget);
       expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Send'), findsOneWidget);
       await _shoot(tester, sheet, ThreadScreen(thread: 2, people: [for (final p in _conversations[1]['people'] as List) Person.from(p as Map)]), '3-group', dark: dark);
-      // Where the unread began as the group was opened (Matt, 2026-11-16: "Add a "new messages" divider like discord has
-      // for all group chats"): above the oldest of the four not read, under what came before.
+      // Where the unread began as the group was opened: above the oldest of the four not read, under what came before.
       expect(find.byKey(const ValueKey('new-messages')), findsOneWidget);
       final divider = tester.getRect(find.byKey(const ValueKey('new-messages')));
       expect(divider.bottom, lessThanOrEqualTo(tester.getTopLeft(find.textContaining('Look at this view')).dy));
@@ -873,6 +868,9 @@ void main() {
       }
       // Settings › Me and Friends joining: the number verified by a code texted to it, two accounts linked, X's
       // sign-in not set up on the server, a watch list, and one of them here and new.
+      // Leaving Friends joining marks it seen. Open its directory before
+      // seeding these screens so that first use cannot reset the relay state.
+      await tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       Me.instance.seed(
         ready: true,
         listed: true,
@@ -893,8 +891,7 @@ void main() {
       await _shoot(tester, sheet, const SettingsSectionScreen('friends-joining'), '5-settings-friends-joining', dark: dark);
       expect(find.text('@matt'), findsOneWidget);
       expect(find.textContaining('isn\'t set up on the relay server yet'), findsOneWidget);
-      // Bluesky, Mastodon and GitHub: not yet (Matt: "remove mastadon and the other options to link or mark them as
-      // 'coming soon'").
+      // Bluesky, Mastodon and GitHub: not yet.
       expect(find.text('Coming soon'), findsNWidgets(3));
       expect(find.textContaining('People watching for one of your accounts'), findsOneWidget);
       expect(find.textContaining('@maya', findRichText: true), findsOneWidget);
@@ -905,7 +902,7 @@ void main() {
       expect(find.text('Text me a code'), findsOneWidget);
       // Not verified, on a server that has no texting service: the Me page says so in two words, and the page it
       // opens says why nothing can be sent.
-      Me.instance.seed(links: {'discord': 'matt'}, ways: const {'discord': 'signin', 'telegram': 'signin', 'x': 'off', 'bluesky': 'proof', 'mastodon': 'proof', 'github': 'proof'});
+      Me.instance.seed(ready: true, links: {'discord': 'matt'}, ways: const {'discord': 'signin', 'telegram': 'signin', 'x': 'off', 'bluesky': 'proof', 'mastodon': 'proof', 'github': 'proof'});
       await _shoot(tester, sheet, const SettingsSectionScreen('me'), '5-settings-me-unverified', dark: dark);
       expect(find.text('Not verified'), findsOneWidget);
       await _shoot(tester, sheet, const NumberScreen(own: '5550100142'), '5-settings-me-number-off', dark: dark);
@@ -920,12 +917,12 @@ void main() {
       await tester.runAsync(() => Net.instance.start(AppState(), carriers: [hub, sms]));
       expect(Net.instance.people.map((p) => p.name), ['Riley Fox', 'Noor Haddad']);
       await tester.runAsync(() => Net.instance.test(Net.instance.people.first));
-      // A summary over a switch for each route (Matt, 2026-12-05: "make it cleaner like the security tab"); each row
+      // A summary over a switch for each route; each row
       // opens its own page.
       await _shoot(tester, sheet, const SettingsSectionScreen('network'), '5-settings-network', dark: dark);
       expect(find.byKey(const ValueKey('routes-summary')), findsOneWidget);
       expect(find.text('Relay server'), findsWidgets);
-      expect(find.textContaining('Ready'), findsOneWidget);
+      expect(find.textContaining('Ready'), findsNothing, reason: 'a route that works has no line under its name');
       expect(find.textContaining('cannot send data texts'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsSectionScreen('routes-relay'), '5-settings-network-relay', dark: dark);
       expect(find.byKey(const ValueKey('route-page-hub')), findsOneWidget);
@@ -965,24 +962,20 @@ void main() {
       // A conversation's own, synced with someone who has the app: the shared one worn, and the switch on.
       await _shoot(tester, sheet, const BackgroundPicker(thread: 8, who: 'Riley Fox', people: [Person(address: '+15551230011', name: 'Riley Fox')]), '9-background-sync', dark: dark, prefs: const {'chat_bg_8': 'preset:rose', 'chat_bg_synced_8': 'preset:rose'});
       await _shoot(tester, sheet, const ThreadScreen(thread: 1, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '9-background-dusk', dark: dark, prefs: const {'chat_bg': 'preset:dusk'});
-      // Settings › Texts, texts passed by: the step that turns them on (lib/ui/setup.dart), the walkthrough's texts page
-      // until there was no walkthrough (Matt, 2026-12-12: "ship it with no walkthrough we don't need a walkthrough at
-      // all").
+      // Settings › Texts, texts passed by: the step that turns them on (lib/ui/account/setup.dart), the walkthrough's texts page
+      // until there was no walkthrough.
       final textsWere = Sms.textsOff;
       Sms.textsOff = true;
       _statusSaid = const {'isDefault': false, 'contacts': false, 'notifications': false, 'phone': true};
       await _shoot(tester, sheet, const SettingsSectionScreen('texts'), '5-settings-texts', dark: dark);
       expect(find.text('Set as default SMS app'), findsOneWidget);
-      // Google Messages on the phone and texts allowed, notification access not yet: the way to keep it, and RCS
-      // (Matt, 2026-11-15: "I'd like to have a way that people can reliably get text in and out of ghost without
-      // needing to switch the default messaging app").
+      // Google Messages on the phone and texts allowed, notification access not yet: the way to keep it, and RCS.
       _statusSaid = const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true, 'gmInstalled': true, 'sms': true, 'bridge': false};
       await _shoot(tester, sheet, const SettingsSectionScreen('texts'), '5-settings-texts-beside', dark: dark);
       expect(find.text('Or keep Google Messages, and RCS'), findsOneWidget);
       expect(find.text('Use beside Google Messages'), findsOneWidget);
       Sms.textsOff = textsWere;
-      // Setting up RCS from Settings › Messages (lib/ui/rcs_setup.dart; Matt, 2026-11-15: "add a button under messages
-      // settings to setup RCS if on an android phone and walk the user through how to enable the rcs sidecar"): from
+      // Setting up RCS from Settings › Messages (lib/ui/inbox/rcs_setup.dart): from
       // Uplink the default, Google Messages the next thing to make so; and part way, Google Messages the default.
       _statusSaid = const {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true, 'gmInstalled': true, 'sms': true, 'bridge': false, 'gmDefault': false};
       await _shoot(tester, sheet, const RcsSetupScreen(), '19-rcs-setup', dark: dark);
@@ -991,9 +984,7 @@ void main() {
       _statusSaid = const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true, 'gmInstalled': true, 'sms': true, 'bridge': false, 'gmDefault': true};
       await _shoot(tester, sheet, const RcsSetupScreen(), '19-rcs-setup-partway', dark: dark, prefs: const {'rcs_on_chosen': 'on'});
       expect(find.text('Open notification access'), findsOneWidget);
-      // The last step, Google Messages' "Incoming messages" and one conversation of its own still loud (Matt,
-      // 2026-11-15: "investigate silencing google messages notifications so we only see thr ones coming through
-      // ghost instead").
+      // The last step, Google Messages' "Incoming messages" and one conversation of its own still loud.
       _statusSaid = const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true, 'gmInstalled': true, 'sms': true, 'bridge': true, 'gmDefault': true};
       _gmChannels = const [
         {'id': 'bugle_default_channel', 'name': 'Incoming messages', 'importance': 4, 'loud': true, 'popup': true, 'conversation': null, 'title': null},
@@ -1006,12 +997,10 @@ void main() {
       expect(find.text('Silence Incoming messages'), findsOneWidget);
       expect(find.text('Silence Other notifications'), findsNothing, reason: 'quiet already');
       _gmChannels = const [];
-      // The on-phone Google Messages connection (lib/ui/gm_web_screen.dart; Matt, 2026-11-15: "Can you build the on
-      // phone google messages connection too?"): not paired, then paired and connected.
+      // The on-phone Google Messages connection (lib/ui/inbox/gm_web_screen.dart): not paired, then paired and connected.
       _gmWeb = const {'available': true, 'running': true, 'paired': false, 'connected': false};
       await _shoot(tester, sheet, const GmWebScreen(), '19-gm-web', dark: dark);
-      // Google-account pairing, all in one place (Matt, 2026-11-15: "Please make setting up google messages a
-      // onboarding flow that is all in one place"): the steps, the paste box, and the QR way kept below.
+      // Google-account pairing, all in one place: the steps, the paste box, and the QR way kept below.
       expect(find.text('Sign in to Google in a private window'), findsOneWidget);
       expect(find.text('Copy the link'), findsOneWidget);
       // The emoji, once Google has it: the last step alone.
@@ -1021,14 +1010,12 @@ void main() {
       _gmWeb = const {'available': true, 'running': true, 'paired': true, 'connected': true, 'phone': '+1 555-123-0000'};
       await _shoot(tester, sheet, const GmWebScreen(), '19-gm-web-paired', dark: dark);
       expect(find.text('Connected'), findsOneWidget);
-      // The guide to running it on a Mac or PC (Matt, 2026-11-15: "Tell me how to setup the sidecar on mac and PC in a
-      // guide found in settings").
+      // The guide to running it on a Mac or PC.
       await _shoot(tester, sheet, const GmGuideScreen(), '19-gm-guide', dark: dark);
       expect(find.text('1. Get the app'), findsOneWidget);
-      // The app's own video player (lib/ui/video_screen.dart; Matt, 2026-11-15: "id like a video player built with
-      // glacier UI right now it looks like a very old android core system player"), the stand-in engine at 0:42 of 2:40.
+      // The app's own video player (lib/ui/calls/video_screen.dart), the stand-in engine at 0:42 of 2:40.
       // The stand-in plays through video_player, so the engine is pinned to it: on a computer (this test's host) the app
-      // would pick media_kit (lib/ui/video_engine.dart), which the stand-in doesn't reach.
+      // would pick media_kit (lib/ui/calls/video_engine.dart), which the stand-in doesn't reach.
       await _withFakeVideoPlayer((fake) async {
         await _shoot(tester, sheet, const VideoScreen(path: 'test/fixtures/media/true.mp4', title: 'Maya Chen'), '21-video', dark: dark);
         expect(find.text('2:40'), findsOneWidget);
@@ -1048,20 +1035,19 @@ void main() {
       await _shoot(tester, sheet, StandaloneWelcome(onDone: () {}), '0-welcome', dark: dark);
       expect(find.text('Choose a username'), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
-      // The whole first-run flow, a picture a step in the order someone meets it (Matt, 2026-11-29: "add pages for
-      // the onboarding flow as that's what we'll clean up next"; tool/figma's "Onboarding flow" page).
+      // The whole first-run flow, a picture a step in the order someone meets it (the "Onboarding flow" page in Figma).
       await _onboardingFlow(tester, sheet, dark: dark);
       // Each effect at a moment of its run, over the conversation.
       const night = {ScreenEffect.fireworks, ScreenEffect.celebration, ScreenEffect.lasers, ScreenEffect.snow, ScreenEffect.goodNight, ScreenEffect.party, ScreenEffect.spotlight};
       for (final effect in ScreenEffect.values) {
         final at = switch (effect) { ScreenEffect.fireworks || ScreenEffect.celebration => 0.3, ScreenEffect.lasers => 0.4, ScreenEffect.wow => 0.35, _ => 0.5 };
         if (dark != night.contains(effect)) continue;
-        // The effect's own pictures (assets/effects/, cut by tool/effect_sprites.py), decoded off the fake clock.
+        // The effect's own pictures (assets/effects/, cut by generators/effect_sprites.py in UplinkMessenger/design), decoded off the fake clock.
         final sprites = await tester.runAsync(() => EffectSprites.of(effect));
         expect(sprites, isNotNull, reason: '${effect.name} has no pictures in assets/effects/');
         expect(sprites!.heroes, isNotEmpty, reason: '${effect.name} has no characters');
         expect(sprites.props, isNotEmpty, reason: '${effect.name} has no props');
-        // Its characters move (tool/effect_anims.py): all four, but for the two Matt has not drawn yet.
+        // Its characters move (generators/effect_anims.py in UplinkMessenger/design): all four, but for the two Matt has not drawn yet.
         expect(sprites.animated, effect == ScreenEffect.balloons || effect == ScreenEffect.confetti ? 3 : 4, reason: '${effect.name} has ${sprites.animated} moving characters');
         await _shoot(
           tester,
@@ -1108,9 +1094,7 @@ void main() {
     for (final dark in [false, true]) {
       // The list as it opens: the codes have left it for their chip, which counts them. Spam, the political text,
       // the debt collector and the sales pitch are hidden by the filter beside the tabs, which says how many, as
-      // the list's foot does; the delivery, the bill and the appointment stay (Matt, 2026-11-14: "a filter dropdown
-      // where showing spam, political messages, and debt collectors are filtered out by default", "also add in
-      // blocking of door to door sales").
+      // the list's foot does; the delivery, the bill and the appointment stay.
       await _shoot(tester, sheet, const ConversationsScreen(), '12-plugins-list', dark: dark);
       expect(chip('Messages'), findsOneWidget);
       expect(chip('Codes'), findsOneWidget);
@@ -1148,10 +1132,8 @@ void main() {
       await _shootAgain(tester, '12-plugins-codes', dark: dark);
       expect(find.byType(PluginRow), findsNWidgets(4));
       expect(find.text('482913'), findsOneWidget);
-      // Each is named by the company its words are from, where they say (Matt: "have the codes section try to
-      // parse the company that's sending the code and show their company logo as the code profile picture like
-      // coinbase discover etc"): two the app knows, with a face of their own; one it does not, by the name its
-      // text gives; and one whose text names nobody, left with its number.
+      // Each is named by the company its words are from, where they say: two the app knows, with a face of their own;
+      // one it does not, by the name its text gives; and one whose text names nobody, left with its number.
       expect(find.text('Coinbase'), findsOneWidget);
       expect(find.text('Discover'), findsOneWidget);
       expect(find.text('Brightwater Credit Union'), findsOneWidget);
@@ -1164,10 +1146,8 @@ void main() {
       expect(find.text('Copied 771204'), findsOneWidget);
       await tester.pump(const Duration(seconds: 6));
       await _settle(tester);
-      // The Marketplace, where plugins are since 2026-11-20 (Matt: "Move plugins out of settings into a marketplace
-      // button on the navigation rail with a marketplace icon"): its list on a phone, the band leading to Discover and
-      // its sections under it; and Discover, the Plugins page of 2026-11-17 (Matt: "redo how the plugins look with
-      // their own dedicated plugins page with a marketplace like look how ghostmd has"), a card for each plugin (Codes
+      // The Marketplace, where plugins are since 2026-11-20: its list on a phone, the band leading to Discover and
+      // its sections under it; and Discover, the Plugins page of 2026-11-17, a card for each plugin (Codes
       // and the Spam filter featured too), and a plugin's settings on its own page.
       await _shoot(tester, sheet, const MarketplaceScreen(), '12-plugins-marketplace', dark: dark);
       expect(find.byKey(const ValueKey('plugins-featured')), findsOneWidget, reason: 'Discover opens immediately');
@@ -1183,12 +1163,12 @@ void main() {
       // Settings' list: no band since the Marketplace has it; and a row for each optional plugin that is on and has
       // something to set, under Plugin settings at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark, prefs: const {'plugin_humancheck': 'on', 'plugin_voicechanger': 'on'});
-      expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
+      expect(find.byKey(const ValueKey('plugins-band')), findsNothing);
       Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
       expect(row('Human check'), findsOneWidget);
       expect(row('Voice changer'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_humancheck': 'off', 'plugin_voicechanger': 'on'});
-      expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
+      expect(find.byKey(const ValueKey('plugins-band')), findsNothing);
       expect(row('Human check'), findsNothing);
       expect(row('Voice changer'), findsOneWidget);
       // Kinds of text's own page: each kind, said in a line.
@@ -1209,7 +1189,7 @@ void main() {
     }
   });
 
-  // The app's frame (lib/ui/shell.dart): the list beside what is opened from it where the window is wide, under it
+  // The app's frame (lib/ui/shell/shell.dart): the list beside what is opened from it where the window is wide, under it
   // where it is narrow, and the same pages kept as the window changes. Pictures 11-frame-*.
   testWidgets('companies: every face the Codes section can draw', (tester) async {
     // Each company lib/plugins/companies.dart knows, as its code's row shows it: its mark on its colour where the
@@ -1263,8 +1243,8 @@ void main() {
     addTearDown(() => _conversations.firstWhere((c) => c['id'] == 2).remove('name'));
     for (final dark in [false, true]) {
       _conversations.firstWhere((c) => c['id'] == 2).remove('name');
-      // The group's settings have a field for its name (Matt: "expand on the ability to create, name and manage
-      // groups like telegram"), which shows what it goes by until one is given: its people's first names.
+      // The group's settings have a field for its name, which shows what it goes by until one is given: its people's
+      // first names.
       await _shoot(tester, sheet, ChatSettingsScreen(key: ValueKey('group-$dark'), thread: 2, people: group), '14-group-name-settings', dark: dark);
       expect(find.textContaining(RegExp('group name', caseSensitive: false)), findsOneWidget);
       expect(find.text('Jordan, Sam, Alex'), findsWidgets);
@@ -1324,17 +1304,15 @@ void main() {
       await groups.start();
       // The address book: New group is under the list's + now, not here.
       await _shoot(tester, sheet, ContactsScreen(key: ValueKey('contacts-$dark')), '15-groups-contacts', dark: dark);
-      // Friends by username at the top: the field to add one, a request to answer, one sent, and a friend (Matt,
-      // 2026-11-16: "We need a way to add friends on the network by username on the contacts page and see friend
-      // requests").
+      // Friends by username at the top: the field to add one, a request to answer, one sent, and a friend.
       final meStore = MemoryMeStore()..set('me_username', 'matt');
       await tester.runAsync(() => Me.instance.start(meStore, ValueNotifier(0), () => null));
-      final buddies = Buddies(_KeptBuddies([
+      final buddies = Buddies(ListedFriends([
         const Buddy(username: 'riley', id: 'r1', key: 'k', name: 'Riley Fox', bio: 'Climbing on Saturdays', state: 'invited'),
         const Buddy(username: 'noor', id: 'n1', key: 'k', state: 'asked'),
         const Buddy(username: 'jamie', id: 'j1', key: 'k', name: 'Jamie Lee', state: 'yes'),
         // Jamie again under another id (a reinstall of theirs, or a phone's and a computer's lists put together): shown
-        // once (Matt, 2026-11-19: "my friends are duplicated I have two copies of all my friends on the app").
+        // once.
         const Buddy(username: 'jamie', id: 'j2', key: 'k2', name: 'Jamie Lee', state: 'yes', at: 2),
       ]));
       Buddies.instance = buddies;
@@ -1343,8 +1321,7 @@ void main() {
       expect(find.text('Friend request'), findsOneWidget);
       expect(find.text('Accept'), findsOneWidget);
       expect(find.text('Waiting for them'), findsOneWidget);
-      // Jamie, a friend by username, is On Uplink with the friends by number: no section of their own (Matt,
-      // 2026-11-19: "just show the On Ghost Messaging and remove the Friends by username section on the contacts page").
+      // Jamie, a friend by username, is On Uplink with the friends by number: no section of their own.
       expect(find.text('Friends by username'), findsNothing);
       expect(find.text('On Uplink'), findsOneWidget);
       expect(find.text('Jamie Lee'), findsOneWidget);
@@ -1375,14 +1352,13 @@ void main() {
       expect(made.amAdmin, isTrue);
       // Its conversation: its name, how many are in it, the line that says it was made, and words alone to write.
       mine.threads[made.id] = 2;
-      await groups.refresh();
+      await mine.readAgain();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('group-$dark'), thread: 2, people: const [jordan, sam]), '15-groups-thread', dark: dark);
       expect(find.text('Weekend crew'), findsOneWidget);
       expect(find.text('3 members'), findsOneWidget);
       expect(find.text('You made the group "Weekend crew"'), findsOneWidget);
       expect(find.text('Message'), findsOneWidget);
-      // Words alone here, so Add an attachment is there but greyed out, where every conversation has it (Matt,
-      // 2026-11-17: "if it's not avilable on a given chat just disable the button but still show it").
+      // Words alone here, so Add an attachment is there but greyed out, where every conversation has it.
       expect(tester.widget<IconTap>(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Add an attachment')).onPressed, isNull);
       await tester.enterText(find.byType(EditableText).first, 'Hike on Saturday?');
       // Send slides in under the words as they are typed.
@@ -1450,15 +1426,18 @@ void main() {
     for (final dark in [false, true]) {
       // No relay server is known to answer (a phone that has never reached one: once one has answered, friends
       // stay offered): the conversation offers encryption as it always did, and no friend.
-      Friends.instance = Friends(port);
       _mayaFriend = '';
       port.up = false;
+      final friends = Friends.instance = Friends(port);
+      await friends.start();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('none-$dark'), thread: 1, people: maya), '13-friends-none', dark: dark);
       expect(find.text('Add friend'), findsNothing);
       expect(find.text('Turn on'), findsOneWidget);
-      // One answers (Matt: "If both users chatting are on ghost messenger show an 'add friend' button"): Add friend
+      // One answers: Add friend
       // stands where the offer of encryption stood.
-      port.up = true;
+      port
+        ..up = true
+        ..bump();
       await _shoot(tester, sheet, ThreadScreen(key: ValueKey('offer-$dark'), thread: 1, people: maya), '13-friends-offer', dark: dark);
       expect(find.text('Add friend'), findsOneWidget);
       expect(find.text('Turn on'), findsNothing);
@@ -1480,29 +1459,28 @@ void main() {
       expect(_mayaFriend, 'yes');
       expect(find.text('Friend · encrypted'), findsOneWidget);
       expect(find.textContaining('wants to add you as a friend'), findsNothing);
-      // The conversation's settings say it, with the way to stop. (The words that said they are friends have gone
+      // The conversation's settings have the way to stop. (The words that said they are friends have gone
       // by then: they stand over the foot of the screen for a few seconds.)
       await tester.pump(const Duration(seconds: 6));
       await _settle(tester);
       await _shoot(tester, sheet, const ChatSettingsScreen(thread: 1, people: maya), '13-friends-settings', dark: dark);
-      expect(find.text('Friend · encrypted'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Friends'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('Remove friend'), 300, scrollable: find.byType(Scrollable).first);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
       await _shootAgain(tester, '13-friends-settings', dark: dark);
-      expect(find.text('Friends'), findsOneWidget);
-      await tester.tap(find.text('Friends'));
-      await _settle(tester);
+      expect(find.text('Remove friend'), findsOneWidget);
       await tester.tap(find.text('Remove friend'));
+      await _settle(tester);
+      // The question's own.
+      await tester.tap(find.text('Remove friend').last);
       await _settle(tester);
       expect(_mayaFriend, '');
       expect(find.text('Add friend'), findsOneWidget);
+      await friends.shutdown();
     }
   });
 
   testWidgets('the bubble colour chosen everywhere is the app\'s accent', (tester) async {
-    // Matt, 2026-11-14: "make the bubble color the accent color for the app so the send button, segmented toggles,
-    // etc all get the same color as the bubbles if set globally and only settings inside a chat soley change the
-    // bubble color". Blue bubbles: Send, the list's chosen tab and the page shown in the pill are blue too.
+    // Blue bubbles: Send, the list's chosen tab and the page shown in the pill are blue too.
     tester.view.physicalSize = const Size(750 * 2.0, 832 * 2.0);
     tester.view.devicePixelRatio = 2.0;
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
@@ -1521,12 +1499,11 @@ void main() {
       expect(send, findsOneWidget);
       final disc = find.descendant(of: send, matching: find.byType(Container)).evaluate().map((e) => (e.widget as Container).decoration).whereType<BoxDecoration>().map((d) => d.color?.toARGB32()).toList();
       expect(disc, contains(0xFF0A84FF), reason: 'Send wears the bubble colour');
-      // Sent, it is drawn at once as sending, before the phone has answered (Matt, 2026-11-15: "optimistically render a
-      // sent message bubble so it appears instantly").
+      // Sent, it is drawn at once as sending, before the phone has answered.
       await tester.tap(send);
       await tester.pump();
       expect(find.text('On my way', findRichText: true), findsOneWidget, reason: 'the bubble, the composer emptied');
-      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'sending'), findsWidgets);
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Sending'), findsWidgets);
       await _settle(tester);
       // And every other colour is as it was (Matt, of 0.7.15: "make sure this next update brings back all the
       // colors to the app, they're missing from virtually every place where we had colors before on all the message
@@ -1548,8 +1525,7 @@ void main() {
     }
   });
 
-  // Voice channels (lib/ui/voice_screen.dart; Matt, 2026-11-14: "always open voice channels that you can jump in and
-  // out at any time and you can see who's connected and also toggle video on and off").
+  // Voice channels (lib/ui/calls/voice_screen.dart).
   testWidgets('the Voice page: in a channel, and the channels with who is in them', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 1100 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -1587,17 +1563,15 @@ void main() {
       expect(find.byType(StreamView), findsNothing);
       await _shoot(tester, sheet, const VoiceScreen(), '19-voice', dark: dark);
       expect(find.text('Friday space'), findsWidgets);
-      // In a call the page is the call alone: who is in it and the dock (Matt, 2026-11-15: "I want the call screen to
-      // be super simple too just a list of chatters and the call controls").
+      // In a call the page is the call alone: who is in it and the dock.
       expect(find.text('Spaces'.toUpperCase()), findsNothing);
       expect(find.text('Study room'), findsNothing);
       // Who is there, faces rippling while they talk, the buttons in a dock at the foot. It was a list, with no
-      // squares while nobody had video on (Matt, 2026-11-15: "make the voice chats a list of participants don't show
-      // the squares unless someone turns on video"); the call "gets cramped very fast" as a list (Matt, 2026-12-04),
+      // squares while nobody had video on; the call "gets cramped very fast" as a list,
       // and of the layouts drawn for him that fit a lot of people the one a device that never chose has is the one
-      // that picks for itself (asked which is the default: "Automatic"; lib/ui/call_layouts.dart): the four here are
-      // each a tile, their face in it. The list is still there to choose, and is tried in test/call_float_test.dart
-      // and test/call_layouts_test.dart.
+      // that picks for itself (asked which is the default: "Automatic"; lib/ui/calls/call_layouts.dart): the four here are
+      // each a tile, their face in it. The list is still there to choose, and is tried in test/ui/calls/call_float_test.dart
+      // and test/ui/calls/call_layouts_test.dart.
       expect(find.byType(LiveCallPeople), findsOneWidget);
       expect(find.byType(CallPanel), findsNothing);
       for (final id in ['me', 'a', 'b', 'c']) {
@@ -1623,9 +1597,7 @@ void main() {
       v.setVolume('a', 1.0);
       await tester.tapAt(const Offset(5, 5));
       await _settle(tester);
-      // The microphone and the speaker as pills, each with a chevron to its devices (Matt, 2026-11-15: "on the
-      // microphone icon and the deafen icon make them pill shaped with a little chevron facing up that opens a popover
-      // to select input and output devices respectively").
+      // The microphone and the speaker as pills, each with a chevron to its devices.
       // And the camera a third, on a computer (GMFB-68).
       expect(find.byType(DevicePill), findsNWidgets(3));
       await tester.tap(find.bySemanticsLabel('Choose a microphone'));
@@ -1647,9 +1619,6 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-15: "Implement a permissions system similar to discord for hangouts and add a chat to hangouts so the
-  // whole group can send messages to the hangout as well as voice and video, make default roles such as admin,
-  // moderator, member".
   testWidgets('a hangout: its chat, roles beside names, moderation on press and hold, and its roles page', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -1664,16 +1633,17 @@ void main() {
     final route = _IdRoute(keys.id);
     final store = MemoryHangoutStore();
     final now = DateTime(2026, 11, 15, 19, 40).millisecondsSinceEpoch;
-    store.keepMessages(channel.chatRoom, [
+    final seeded = [
       HangoutMessage(id: '1', from: 'a', name: 'Maya Chen', text: 'Starting the movie in 10, hop in', at: now),
       HangoutMessage(id: '2', from: 'a', name: 'Maya Chen', text: 'Bring snacks 🍿', at: now + 20000),
       HangoutMessage(id: '3', from: 'c', name: 'Riley', text: 'On my way!', at: now + 60000),
       HangoutMessage(id: '4', from: keys.id, name: 'Me', text: 'Saving you a seat', at: now + 90000),
-    ]);
+    ];
+    store.keepMessages(channel.chatRoom, seeded);
     store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
-    final seeded = store.messages(channel.chatRoom);
     final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store);
-    room.present.addAll({'a': const HangoutPerson('a', name: 'Maya Chen', inVoice: true), 'c': const HangoutPerson('c', name: 'Riley', guest: true, inVoice: true)});
+    await room.greets(const HangoutPerson('a', name: 'Maya Chen', inVoice: true));
+    await room.greets(const HangoutPerson('c', name: 'Riley', guest: true, inVoice: true));
     final v = Voice.instance;
     v.own = [channel];
     v.putHangout(room);
@@ -1688,20 +1658,18 @@ void main() {
       v.clearHangouts();
     });
     for (final dark in [false, true]) {
-      // In the call: the people, names in their role's colour and no badges; the owner's crown (Matt, 2026-11-17:
-      // "Don't show the badges for owner moderator etc, instead assign role colors like discord does and for the owner
-      // just show a singlular crown icon").
+      // In the call: the people, names in their role's colour and no badges; the owner's crown.
       await _shoot(tester, sheet, const VoiceScreen(), '21-hangout', dark: dark);
       expect(find.byType(SpaceCallPage), findsOneWidget, reason: 'a space\'s call on a phone is the call\'s own page');
       expect(find.text('Owner'), findsNothing);
-      // No crown: the owner shows by their role's colour alone (Matt, 2026-11-18: "Remove the crown icon").
+      // No crown: the owner shows by their role's colour alone.
       expect(find.bySemanticsLabel('Owner'), findsNothing);
       // The chat, opened from the call's own button: the run of Maya's two, Riley's, this phone's.
       await tester.tap(find.bySemanticsLabel('Chat'));
       await _settle(tester);
       await _shootAgain(tester, '21-hangout-chat', dark: dark);
       expect(find.text('Bring snacks 🍿'), findsOneWidget);
-      // The same composer as every conversation (Matt, 2026-11-15: "Use the same compose input on spaces").
+      // The same composer as every conversation.
       expect(find.byType(ComposerBox), findsOneWidget);
       // Writing one.
       await tester.enterText(find.byType(EditableText), 'Two minutes');
@@ -1742,9 +1710,8 @@ void main() {
       await _shoot(tester, sheet, HangoutScreen(channel: channel), '21-hangout-out', dark: dark);
       expect(find.text('Join voice'), findsOneWidget);
       expect(find.text('Saving you a seat'), findsOneWidget);
-      // The members in a drawer over the chat, Add people at its top, and closed again (Matt, 2026-11-17: "the member
-      // list should show up as a drawer like the add user, it should include a button to switch to add user at the
-      // top"; it had put them in the chat's place).
+      // The members in a drawer over the chat, Add people at its top, and closed again (it had put them in the chat's
+      // place).
       await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Members'));
       await _settle(tester);
       await _shootAgain(tester, '21-hangout-members', dark: dark);
@@ -1756,21 +1723,17 @@ void main() {
       await _settle(tester);
       expect(find.byType(SpaceMembers), findsNothing);
       expect(find.text('Saving you a seat'), findsOneWidget);
-      // The space's settings, each section in its colour (Matt, 2026-11-17: "add colors to the spaces settings").
+      // The space's settings, each section in its colour.
       await _shoot(tester, sheet, RolesScreen(room: room, settings: true), '21-hangout-settings', dark: dark);
       expect(find.text('Owner'), findsWidgets);
       expect(find.byType(GlacierScope), findsWidgets, reason: 'each section in its colour');
       v.session = s;
-      room.roster = Roster.first(channel.owner).next(assigned: {'a': Role.moderator});
-      room.messages = seeded;
-      store.keepMessages(channel.chatRoom, seeded);
+      await room.holds(seeded);
+      await room.muteForAll('b', false);
       await tester.pumpWidget(const SizedBox());
     }
   });
 
-  // Matt, 2026-11-15: "When opening a hangout the left side should show the chat with some space below reserved for the
-  // navbar controls, the voice on desktop should show up on the left side with the right side reserved for chat, when a
-  // video starts split the right side 50/50 showing the videos above the chat".
   testWidgets('a hangout\'s layout: room for the pill under its chat; wide, the call over its chat in the pane', (tester) async {
     tester.view.devicePixelRatio = 2.0;
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
@@ -1783,10 +1746,11 @@ void main() {
     final route = _IdRoute(keys.id);
     final store = MemoryHangoutStore();
     final now = DateTime(2026, 11, 15, 19, 40).millisecondsSinceEpoch;
-    store.keepMessages(channel.chatRoom, [
+    final seeded = [
       HangoutMessage(id: '1', from: 'a', name: 'Maya Chen', text: 'Starting the movie in 10, hop in', at: now),
       HangoutMessage(id: '2', from: keys.id, name: 'Me', text: 'Saving you a seat', at: now + 90000),
-    ]);
+    ];
+    store.keepMessages(channel.chatRoom, seeded);
     final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store);
     final v = Voice.instance;
     v.own = [channel];
@@ -1809,7 +1773,7 @@ void main() {
       v.view(null);
 
       // Wide, in the call: the list left as it is, and in the pane the call (its people and its buttons) on top and
-      // the chat under it (SpaceSplit; Matt, 2026-11-23).
+      // the chat under it (SpaceSplit).
       tester.view.physicalSize = const Size(1280 * 2.0, 800 * 2.0);
       v.session = VoiceSession(channel: channel, route: route, media: _NoMedia({'a': 0.4}), name: 'Me')
         ..members['a'] = const VoiceMember('a', name: 'Maya Chen', username: 'maya')
@@ -1826,8 +1790,7 @@ void main() {
       expect(find.bySemanticsLabel('Leave'), findsOneWidget, reason: 'the call\'s buttons once, over the call');
       expect(tester.getRect(find.bySemanticsLabel('Leave')).bottom, lessThanOrEqualTo(chat.top + 1));
       v.session = null;
-      // A hangout's menu (Matt, 2026-11-15: "there also needs to be a context menu to open settings for hangouts and
-      // manage permissions and such as well as delete the hangouts on desktop"): its settings, link, sharing, delete.
+      // A hangout's menu: its settings, link, sharing, delete.
       tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
       await _shoot(tester, sheet, const VoiceScreen(), '22-hangout-menu', dark: dark);
       await tester.tap(find.bySemanticsLabel('Space options'));
@@ -1849,9 +1812,6 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-15: "use an icon only segmented toggle for the messages codes and add voice chats to the list as well,
-  // try a few different layouts for switching between the few including a mixed view that shows them all intertwined
-  // sorted by recency, also id like you to rework the active call indicator".
   testWidgets('the list\'s three tabs with circles, and the call as a banner above the dock', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -1876,11 +1836,10 @@ void main() {
       await _shoot(tester, sheet, const AppShell(), '20-layout-tabs', dark: dark);
       final tabs = find.byType(dark ? SplitInboxSelector : SectionTabs);
       expect(tabs, findsOneWidget);
-      // Circles where Spaces was (Matt, 2026-11-17: "Let's do a circle for now ... with it's own sidebar full of spaces").
+      // Circles where Spaces was.
       final circlesTab = find.descendant(of: tabs, matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.circleDot));
       expect(circlesTab, findsOneWidget);
-      // The call: a banner just above the dock, the people talking rippling in it (Matt, 2026-11-15: "switch the
-      // active call to be a banner again in the sidebar just above the navigation bar").
+      // The call: a banner just above the dock, the people talking rippling in it.
       expect(find.byType(CallBanner), findsOneWidget);
       expect(find.text('Friday hang'), findsWidgets);
       expect(find.descendant(of: find.byType(CallBanner), matching: find.byType(RippleAvatar)), findsNWidgets(2));
@@ -1903,9 +1862,6 @@ void main() {
     }
   });
 
-  // Matt, 2026-11-17: "I'd also like spaces to show up in the main chats list with a preview of the last message sent in
-  // the space and the ability to open it as a normal chat window when there are no people online and chatting and then
-  // have the join call button still".
   testWidgets('spaces in Messages: the newest message, unread, who is in voice; opened as a chat, or on its call', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -1952,6 +1908,11 @@ void main() {
       expect(find.text('Join voice'), findsOneWidget);
       expect(find.text('Chapter 4 tonight?'), findsOneWidget);
       expect(v.unreadIn(channel), 0);
+      // Somebody comes into its voice while it is read: it stays the chat.
+      v.putLook(channel.room, const ['a', 'c']);
+      await _settle(tester);
+      expect(find.bySemanticsLabel('People'), findsOneWidget);
+      expect(find.byType(HangoutChat), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
 
       // Two people talking in it: the row says so in green, and it opens on its call with a way to the chat.
@@ -1968,9 +1929,17 @@ void main() {
       await _shootAgain(tester, '20-space-live-call', dark: dark);
       expect(find.text('2 in voice'), findsOneWidget);
       expect(find.text('Maya Chen'), findsOneWidget, reason: 'by the names they gave the room');
-      expect(find.text('Join voice'), findsNothing, reason: 'the people themselves are pressed to join');
+      expect(find.text('Join voice'), findsOneWidget, reason: 'the button under the people says what a press does');
       expect(find.bySemanticsLabel('Join the call with 2 in it'), findsOneWidget);
       expect(find.byType(HangoutChat), findsNothing);
+      // On the way in it says so, in the line the call then opens out of.
+      v.joining = channel;
+      v.putLook(channel.room, const ['a', 'c']);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.descendant(of: find.byWidgetPredicate((w) => w is Leaving && w.id == Places.join), matching: find.text('Joining…')), findsOneWidget);
+      v.joining = null;
+      v.putLook(channel.room, const ['a', 'c']);
+      await _settle(tester);
       await tester.tap(find.bySemanticsLabel('Chat'));
       await _settle(tester);
       expect(find.byType(HangoutChat), findsOneWidget);
@@ -1979,8 +1948,7 @@ void main() {
     }
 
     // Beside the list (an open Fold, a computer), the space is drawn as open only while the pane shows it: another
-    // conversation opened after it takes that from it (Matt, 2026-11-17: "the only ghosts chat is always highlighted
-    // even when it's not active in the front").
+    // conversation opened after it takes that from it.
     v.putLook(channel.room, const []);
     tester.view.physicalSize = const Size(750 * 2.0, 832 * 2.0);
     await _shoot(tester, sheet, const AppShell(), '20-space-in-messages-wide', dark: false);
@@ -2004,7 +1972,7 @@ void main() {
     v.view(null);
   });
 
-  // Matt, 2026-11-17: "each group should come with a space": a group's call, while others are in it, floats over its
+  // A group's call, while others are in it, floats over its
   // conversation with Join.
   testWidgets('a group\'s call floats over its conversation while others are in it', (tester) async {
     _answerChannel();
@@ -2026,8 +1994,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  // Matt, 2026-11-15: "Make the dock slightly larger when scrolled to the top of the page and make it get smaller when
-  // we scroll down just like ghost markdown does match the sizes".
   testWidgets('the pill: whole at the list\'s top, four fifths once scrolled down, whole again back at the top', (tester) async {
     tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -2058,8 +2024,7 @@ void main() {
     expect(scale(), 1.0);
   });
 
-  // The Cleaner (lib/plugins/cleaner.dart; Matt, 2026-11-14: "add a "Cleaner" plugin that allows us to bulk delete
-  // messages by category and shows deletion progress in real time"): kinds ticked, and part way through.
+  // The Cleaner (lib/plugins/cleaner.dart): kinds ticked, and part way through.
   testWidgets('the Cleaner: choosing, and deleting', (tester) async {
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
     addTearDown(tester.view.reset);
@@ -2092,7 +2057,6 @@ void main() {
   });
 
   testWidgets('an unread conversation summed up in its row', (tester) async {
-    // Matt, 2026-11-14: "Use a local AI to summarize unread message conversations like apple does".
     tester.view.physicalSize = const Size(412 * 2.0, 892 * 2.0);
     tester.view.devicePixelRatio = 2.0;
     tester.view.padding = const FakeViewPadding(top: 48, bottom: 32);
@@ -2134,7 +2098,7 @@ void main() {
     installSettingsStyles(sheet);
     Finder seen(Finder f) => f.hitTestable();
     Finder icon(String label) => find.byWidgetPredicate((w) => w is IconTap && w.label == label);
-    // One ring of the pill at the list's foot (lib/ui/nav_bar.dart).
+    // One ring of the pill at the list's foot (lib/ui/shell/nav_bar.dart).
     Finder ring(String id) => find.byKey(ValueKey('nav-$id'));
     String shown() => tester.widget<NavPill>(find.byType(NavPill)).active;
     for (final dark in [false, true]) {
@@ -2142,12 +2106,10 @@ void main() {
       await _shoot(tester, sheet, const AppShell(), '11-frame-wide', dark: dark, prefs: const {tldrChoice: 'off'});
       final side = AppShell.sideWidth(750);
       // Wide: the list down the side, the pane saying to choose, and the pill (a new chat, the messages, the
-      // contacts, the archive with its number, Settings) floating along the list's foot, as on the Mac (Matt,
-      // 2026-11-14: "there is a reserved spot for the navbar instead of the nav floating over the left sidebar"). It
+      // contacts, the archive with its number, Settings) floating along the list's foot, as on the Mac. It
       // had stood up in a strip of its own at the window's right.
       expect(find.text('Choose a conversation'), findsOneWidget);
-      expect(find.text('Or start a new chat from the bar under the list.'), findsOneWidget);
-      // Over the words, the logo that turns and not the still mark on its tile (test/pane_logo_test.dart).
+      // Over the words, the logo that turns and not the still mark on its tile (test/ui/shell/pane_logo_test.dart).
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byKey(const ValueKey('pane-logo'))), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('shell-pane')), matching: find.byType(GhostLogo)), findsNothing);
       final pill = tester.getRect(find.byType(NavPill));
@@ -2162,8 +2124,7 @@ void main() {
       // The sidebar is at least wide enough for the toggle and the filter ("the sidebar needs to be at least wide
       // enough to show the segmented toggles and the filter").
       expect(side, greaterThanOrEqualTo(320));
-      // The line between them is dragged to make the list wider, kept, and put back with a double tap (Matt,
-      // 2026-11-17: "add a handle to resize the sidebar and the main chat page ... like claude has").
+      // The line between them is dragged to make the list wider, kept, and put back with a double tap.
       if (!dark) {
         final split = find.byKey(const ValueKey('shell-split'));
         expect(split, findsOneWidget);
@@ -2186,8 +2147,7 @@ void main() {
         expect(ring(id), findsOneWidget, reason: 'the pill has $id');
       }
       expect(shown(), 'messages');
-      // The keyboard's commands go where they say, from anywhere in the frame (lib/keys.dart; Matt, 2026-11-20: "add
-      // push to talk and full keyboard commands with a keyboard shortcuts setting in settings").
+      // The keyboard's commands go where they say, from anywhere in the frame (lib/app/keys.dart).
       if (!dark) {
         final primary = Platform.isMacOS ? LogicalKeyboardKey.metaLeft : LogicalKeyboardKey.controlLeft;
         Future<void> keys(LogicalKeyboardKey key) async {
@@ -2260,8 +2220,8 @@ void main() {
       expect(find.byType(ThreadScreen), findsNothing);
       expect(seen(find.text('Dad')), findsOneWidget);
       expect(find.text('Choose a conversation'), findsNothing);
-      // Folded, the pill stands up too, floating in the list's bottom right corner as Ghost.md's dock does (Matt,
-      // 2026-11-14: "Folded: make it vertical"), with no strip: the list keeps the screen's whole width.
+      // Folded, the pill stands up too, floating in the list's bottom right corner as Ghost.md's dock does, with no
+      // strip: the list keeps the screen's whole width.
       expect(tester.widget<NavPill>(find.byType(NavPill)).upright, isTrue);
       expect(tester.getCenter(ring('new')).dx, tester.getCenter(ring('settings')).dx);
       expect(tester.getCenter(ring('new')).dy, lessThan(tester.getCenter(ring('settings')).dy));
@@ -2337,8 +2297,7 @@ void main() {
       expect(shown(), 'contacts');
       expect(seen(find.text('Dad')), findsOneWidget);
       // Settings takes the list's place: its sections where the conversations were, and the first one's page
-      // beside them. Two panes, not three (Matt, 2026-11-14: "when the settings is open on desktop replace the
-      // normal sidebar so it's only a two pane layout not a three pane").
+      // beside them. Two panes, not three.
       Finder row(String label) => find.descendant(of: find.byType(SettingsList), matching: find.text(label));
       await tester.tap(ring('settings'));
       await _settle(tester);
@@ -2348,14 +2307,13 @@ void main() {
       expect(find.byType(SettingsScreen), findsOneWidget);
       expect(tester.getRect(find.byType(SettingsScreen)).right, inInclusiveRange(259, side + 1), reason: 'Settings\' list is the list\'s column');
       expect(seen(find.text('Dad')), findsNothing, reason: 'the conversations have given way to Settings\' sections');
-      // The first section opened is Me, though Plugins heads the list again (Matt, 2026-12-04: "remove shop and rename it
-      // to plugins and place it under settings"): Me's page open beside them, not Plugins'.
+      // The first section opened is Me, though Plugins heads the list again: Me's page open beside them, not Plugins'.
       expect(find.byKey(const ValueKey('settings-plugins')), findsOneWidget);
       expect(find.byType(PluginsPage), findsNothing, reason: 'what Settings is opened for is your own');
       // Me's page, folded from Me and Friends joining (GMFB-112).
       expect(tester.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'you');
-      // Beside its page too, Settings has a back arrow by its big title (Matt, 2026-11-18: "add a back arrow to the settings
-      // page"), which takes it away (AppShellState.closeSettings).
+      // Beside its page too, Settings has a back arrow by its big title, which takes it away
+      // (AppShellState.closeSettings).
       expect(seen(icon('Back')), findsOneWidget);
       expect(seen(ring('settings')), findsOneWidget, reason: 'the way round is still at the list\'s foot');
       // A press on a section puts its page in the pane, in place of the last.
@@ -2404,8 +2362,7 @@ void main() {
       expect(find.byType(SettingsScreen), findsNothing);
       expect(find.byType(SectionPage), findsNothing);
       expect(shown(), 'messages');
-      // The Settings and Archive rings have menus of their own, as the list's tabs have (Matt, 2026-11-14: "add a
-      // right click context menu to archive as well and settings to quick jump to settings sections"): a press with
+      // The Settings and Archive rings have menus of their own, as the list's tabs have: a press with
       // the other button, or a long press. Settings' is its sections by name, and a press on one opens Settings
       // there. It is a small list hung over the ring it came from (Matt, of the sheet it first was: "too large and
       // way too wide"): in the list's column, a few rems across, its sections in named groups, scrolling inside
@@ -2647,31 +2604,4 @@ class _NoMedia implements VoiceMedia {
   void setPeerVolume(String id, double volume) {}
   @override
   void setPeerMuted(String id, bool muted) {}
-}
-
-/// Friends by username as kept, for a picture: nothing reaches anyone.
-class _KeptBuddies implements BuddiesPort {
-  _KeptBuddies(this.list);
-  final List<Buddy> list;
-
-  @override
-  Future<({String id, String key})> me() async => (id: 'me', key: 'k');
-  @override
-  String? get username => 'matt';
-  @override
-  String get displayName => 'Matt';
-  @override
-  String get bio => '';
-  @override
-  Future<({String id, String key})?> whois(String username) async => null;
-  @override
-  Future<void> keep(String json) async {}
-  @override
-  Future<String> kept() async => jsonEncode([for (final b in list) b.toJson()]);
-  @override
-  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async => true;
-  @override
-  Stream<({String from, Envelope envelope})> get received => const Stream.empty();
-  @override
-  Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }

@@ -1,6 +1,7 @@
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../net/hub_link.dart';
 import 'limits.dart';
@@ -9,14 +10,14 @@ import 'relay_stats.dart';
 /// Whether the app is put away, for a phone's relay ([RelayHosting.appAway]): paused, hidden or gone, never only
 /// `inactive`, which split screen, the notification shade and a call's screen are (found in the second review,
 /// 2026-11-23: those stopped the relay a minute on).
-bool hostAwayIn(AppLifecycleState state) => state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached;
+bool hostAwayIn(AppLifecycleState state) => core.hostingAway(state.name);
 
-/// A relay hosted from this device, as the screens and the routes see it (docs/OPEN_NETWORK.md, section 5; Matt,
-/// 2026-11-22: "i'd like everyone to be able to host a relay from their client"). What runs it is
-/// lib/relay_host/relay_host_io.dart, the same hub satellite.im runs (relay/lib/hub.dart), on the Mac, Windows, Linux and
+/// A relay hosted from this device, as the screens and the routes see it (docs/network/open-network.md, section 5). What runs
+/// it is lib/relay_host/relay_host_io.dart, the same hub satellite.im runs (services/relay/lib/hub.dart), on the Mac, Windows,
+/// Linux and
 /// Android; an iPhone and a browser have none (lib/relay_host/relay_host.dart makes nothing there). Off unless the
 /// person switches it on.
-/// A circle relay as Settings › Host Relay's wizard and dashboard work on it (docs/CIRCLE_RELAYS.md, sections 1, 2 and
+/// A circle relay as Settings › Host Relay's wizard and dashboard work on it (docs/network/circle-relays.md, sections 1, 2 and
 /// 9): the one on this device ([RelayHosting], lib/relay_host/relay_host_io.dart), or one on another device paired with
 /// this app (lib/relay_host/remote_relay.dart, a home server's headless relay, managed over the official relays). The
 /// screens see only this, so either plugs in the same way.
@@ -57,7 +58,7 @@ abstract class ManagedRelay implements Listenable {
   Future<HostLimits?> loadLimits();
 
   /// Whether Settings › Host Relay opens on the dashboard: its limits chosen, or it switched on before there were any.
-  bool get setUp => limits != null || on;
+  bool get setUp => core.hostingConfigured(limits != null, on);
 
   /// Keeps [limits] and puts them to work: rates and the month at once, the disk at the next start (running, it starts
   /// again). A problem in words, or null.
@@ -93,9 +94,8 @@ abstract class ManagedRelay implements Listenable {
   void circleRooms(Map<String, Set<String>> byCircle);
 }
 
-/// The relay on this computer, which Uplink Relay (apps/relay) runs instead where the person chooses, with Uplink closed
-/// (lib/relay_host/handover.dart; Matt, 2026-12-06: "make it available to run from in the app via the Relay section in
-/// the settings").
+/// The relay on this computer, which Uplink Relay (UplinkMessenger/relay-app) runs instead where the person chooses, with Uplink closed
+/// (lib/relay_host/handover.dart).
 abstract class SharedWithUplinkRelay {
   /// Whether this side may hand it over at all: a computer's Uplink, never a phone's.
   bool get mayHandOver;
@@ -146,7 +146,7 @@ abstract class RelayHosting implements ManagedRelay {
   /// Writes the grants its circles signed for it (each exactly as signed, lib/circles/circle_relays.dart's
   /// `CircleRelay.grant`) where the relay reads them: it shows them to the official relay it stays linked to, which
   /// then places those circles' Files chunks on it. Unchanged ones aren't written again. With them, the host's keeper
-  /// card (docs/circle_storage_pay.md), where they chose to be paid Stardust for the storage it gives.
+  /// card (docs/payments/circle-storage-pay.md), where they chose to be paid Stardust for the storage it gives.
   Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper});
 
   /// The public relay it stays linked to (`via`): Uplink's own, `wss://satellite.im/hub`, unless the person chose
@@ -158,8 +158,8 @@ abstract class RelayHosting implements ManagedRelay {
   Future<String?> setVia(String typed);
 
   /// The city this device's time zone is named for, where it has one ([thisDeviceZonePlace], lib/relay_host/zone_place.dart),
-  /// and whether the relay says it, so relay maps draw it there (Matt, 2026-12-08: "I don't see my relay on the relay
-  /// map"). Said unless switched off; never the home itself, only its zone's city.
+  /// and whether the relay says it, so relay maps draw it there. Said unless switched off; never the home itself,
+  /// only its zone's city.
   String? get placeCity;
   bool get placeShown;
 
@@ -203,12 +203,8 @@ abstract class RelayHosting implements ManagedRelay {
   /// Whether this app uses it now (Settings › Routes' relay is [ownUrl]).
   bool get inUse;
 
-  /// The relay this app used before it moved onto this one, which it goes back to when this is switched off: empty for
-  /// Uplink's own.
-  String get usedBefore;
-
   /// Switches it on or off: on starts it (and keeps the choice), off stops it, moving this app back to the relay it
-  /// used before where it was using this one. What it keeps is said in lib/relay_host/words.dart (keptWords).
+  /// used before where it was using this one.
   @override
   Future<void> setOn(bool on);
 

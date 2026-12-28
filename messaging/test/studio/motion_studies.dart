@@ -1,6 +1,8 @@
+// The list of animations Uplink Studio can replay, each with its scene, name and what to look for. One entry per
+// ControlEffect in lib/ui/look/interaction_motion.dart; test/studio/motion_preview_test.dart checks none is missing.
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/look/interaction_motion.dart';
 
 typedef Target = ControlEffect;
 
@@ -311,7 +313,7 @@ class _AnchorState extends State<_Anchor> with SingleTickerProviderStateMixin {
     final t = ((raw - _delay) / (1 - _delay)).clamp(0.0, 1.0);
     final frame = kind == Target.network && widget.value is double
         ? Transform.translate(offset: Offset((widget.value as double) * (1 - Curves.easeOutCubic.transform(t)), 0), child: widget.child)
-        : kind.frame(context, style, t, widget.child);
+        : kind.frame(context, style, AlwaysStoppedAnimation(t), widget.child);
     return CustomPaint(foregroundPainter: _Outline(t, _locate), child: frame);
   }
 }

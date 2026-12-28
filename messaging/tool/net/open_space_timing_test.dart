@@ -3,16 +3,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../../test/support/open_space_fakes.dart' show FakeMedia, FakeStore;
 
-/// How long coming into an open space takes before its floor is on the screen, against a relay that is really there
-/// (Matt, 2026-11-23: "it took a really long time to load"). Run a relay of this branch first:
+/// How long coming into an open space takes before its floor is on the screen, against a relay that is really there.
+/// Run a relay of this branch first:
 ///
 ///     (cd relay && dart run bin/relay.dart --port 18791 --data <a new folder>)
 ///     flutter test tool/net/open_space_timing_test.dart --dart-define=HUB=ws://127.0.0.1:18791/hub

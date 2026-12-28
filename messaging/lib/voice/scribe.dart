@@ -1,10 +1,9 @@
-/// Scribe: a recorded call's words, written out with who said each line and when (Matt, 2026-11-19: "Start with the
-/// recording plugin, then scribe").
+/// Scribe: a recorded call's words, written out with who said each line and when.
 ///
 /// A recording's MP4 has a track for each voice (lib/voice/recorder.dart), so who said what needs no guessing: each
 /// track is heard on its own by the device's own speech recognition (android Scribe.kt, macos/ios Scribe.swift), cut
 /// where its person pauses, and the lines of every track are put in order of time. Where the phone has its own summary
-/// model (lib/summaries.dart's), a line sums the call up. Nothing leaves the device; the transcript is kept beside the
+/// model (lib/ai/summaries.dart's), a line sums the call up. Nothing leaves the device; the transcript is kept beside the
 /// recording, as words (.txt) and as subtitles (.srt) the app's player shows over it.
 library;
 
@@ -15,8 +14,9 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import 'recorder.dart';
 
 /// One line someone said.
@@ -27,11 +27,15 @@ class SaidLine {
   final Duration start, end;
   final String text;
 
+  core.SpokenLine get wire => (who: who, start: start.inMilliseconds, end: end.inMilliseconds, text: text);
+  factory SaidLine.fromCore(core.SpokenLine line) => SaidLine(who: line.who, start: Duration(milliseconds: line.start),
+      end: Duration(milliseconds: line.end), text: line.text);
+
   Map<String, Object> toJson() => {'who': who, 'start': start.inMilliseconds, 'end': end.inMilliseconds, 'text': text};
 
   static SaidLine? fromJson(Object? j) {
-    if (j is! Map || j['who'] is! String || j['text'] is! String || j['start'] is! int || j['end'] is! int) return null;
-    return SaidLine(who: j['who'] as String, start: Duration(milliseconds: j['start'] as int), end: Duration(milliseconds: j['end'] as int), text: j['text'] as String);
+    final line = core.spokenLine(jsonEncode(j));
+    return line == null ? null : SaidLine.fromCore(line);
   }
 }
 
@@ -44,46 +48,24 @@ class Transcript {
   /// One line on what the call was about, by the phone's own model; null where there is none.
   final String? summary;
 
-  Map<String, Object?> toJson() => {'lines': [for (final l in lines) l.toJson()], 'summary': summary};
+  core.SpokenTranscript get wire => (lines: [for (final line in lines) line.wire], summary: summary);
+  Map<String, Object?> toJson() => jsonDecode(core.spokenSave(wire)) as Map<String, Object?>;
+  static Transcript? fromJson(Object? j) => _read(jsonEncode(j));
 
-  static Transcript? fromJson(Object? j) {
-    if (j is! Map || j['lines'] is! List) return null;
-    return Transcript(lines: [for (final l in j['lines'] as List) ?SaidLine.fromJson(l)], summary: j['summary'] as String?);
+  static Transcript? _read(String json) {
+    final saved = core.spokenRead(json);
+    return saved == null ? null : Transcript(lines: saved.lines.map(SaidLine.fromCore).toList(), summary: saved.summary);
   }
 
-  /// As plain words: a line each, the time and who, then what they said.
-  String get text => [if (summary != null) '$summary\n', for (final l in lines) '[${clock(l.start)}] ${l.who}: ${l.text}'].join('\n');
-
-  /// As subtitles: each line its own, named.
-  String get srt {
-    String t(Duration d) {
-      String two(int n) => n.toString().padLeft(2, '0');
-      return '${two(d.inHours)}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)},${(d.inMilliseconds % 1000).toString().padLeft(3, '0')}';
-    }
-
-    return [for (final (i, l) in lines.indexed) '${i + 1}\n${t(l.start)} --> ${t(l.end)}\n${l.who}: ${l.text}\n'].join('\n');
-  }
-
-  /// A time into the recording as m:ss, or h:mm:ss from an hour on.
-  static String clock(Duration d) {
-    final m = d.inMinutes, s = d.inSeconds % 60;
-    return m >= 60 ? '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}' : '$m:${s.toString().padLeft(2, '0')}';
-  }
+  String get text => core.spokenText(lines: lines.map((l) => l.wire).toList(), summary: summary, subtitles: false);
+  String get srt => core.spokenText(lines: lines.map((l) => l.wire).toList(), subtitles: true);
+  static String clock(Duration d) => core.spokenTime(d.inMilliseconds);
 }
 
-/// Lines from each track, in order of time; lines that start together keep the tracks' order.
-List<SaidLine> mergeLines(List<List<SaidLine>> perTrack) {
-  final all = [
-    for (final (t, lines) in perTrack.indexed)
-      for (final (i, l) in lines.indexed) (l, t, i),
-  ]..sort((a, b) {
-      final c = a.$1.start.compareTo(b.$1.start);
-      if (c != 0) return c;
-      final d = a.$2.compareTo(b.$2);
-      return d != 0 ? d : a.$3.compareTo(b.$3);
-    });
-  return [for (final x in all) x.$1];
-}
+/// Tracks are supplied in file order. Rust preserves that order for ties.
+List<SaidLine> mergeLines(List<List<SaidLine>> perTrack) => core.spokenOrder([
+  for (final track in perTrack) [for (final line in track) line.wire],
+]).map(SaidLine.fromCore).toList();
 
 /// Writes recordings out through the platform's speech recognition (channel 'ghost/scribe') and keeps the result in
 /// files beside each recording.
@@ -109,13 +91,30 @@ class CallScribe extends ChangeNotifier {
   /// The recordings being written out now, by id, and how far each is (0 to 1).
   final Map<String, double> working = {};
 
-  /// The file beside [r]'s MP4 with [ext] in place of `mp4`.
-  static File _file(Recording r, String ext) => File(r.path.replaceFirst(RegExp(r'\.mp4$'), '.$ext'));
+  /// Keep the transcript beside the recording. A recording with another
+  /// extension still needs a distinct path so writing or forgetting its
+  /// transcript can never overwrite or delete the recording itself.
+  static File _file(Recording r, String ext) {
+    final stem = r.path.toLowerCase().endsWith('.mp4') ? r.path.substring(0, r.path.length - 4) : r.path;
+    return File('$stem.$ext');
+  }
+
+  /// The plain text attachment for sharing a transcript.
+  String textPathOf(Recording r) => _file(r, 'txt').path;
+
+  /// Dashboard reads should never start transcription or block on file I/O.
+  Future<Transcript?> readSaved(Recording r) async {
+    try {
+      return Transcript._read(await _file(r, 'transcript.json').readAsString());
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// [r]'s words, where they were written out already.
   Transcript? of(Recording r) {
     try {
-      return Transcript.fromJson(jsonDecode(_file(r, 'transcript.json').readAsStringSync()));
+      return Transcript._read(_file(r, 'transcript.json').readAsStringSync());
     } catch (_) {
       return null;
     }
@@ -148,12 +147,10 @@ class CallScribe extends ChangeNotifier {
       }
       final lines = mergeLines(per);
       // Newly transcribed calls use the same on-device language as message recaps.
-      String? summary;
-      if (lines.isNotEmpty && (PlatformInfo.isAndroid || LocalAi.appleDevice)) {
-        summary = await LocalAi.instance.summarize([for (final l in lines) '${l.who}: ${l.text}'].join('\n'));
-      }
+      final text = core.spokenSummary([for (final line in lines) line.wire], PlatformInfo.isAndroid || LocalAi.appleDevice);
+      final summary = text == null ? null : await LocalAi.instance.summarize(text);
       final t = Transcript(lines: lines, summary: summary);
-      _file(r, 'transcript.json').writeAsStringSync(jsonEncode(t.toJson()));
+      _file(r, 'transcript.json').writeAsStringSync(core.spokenSave(t.wire));
       _file(r, 'txt').writeAsStringSync(t.text);
       _file(r, 'srt').writeAsStringSync(t.srt);
       return (t, null);

@@ -1,18 +1,21 @@
-/// Where the relays the person's circles have taken in are, for the relay map (Matt, 2026-12-07: "Add our custom relays
-/// to the relay map but show them up as a different icon than a dot", of a home server hosting a circle's relay). A
+/// Where the relays the person's circles have taken in are, for the relay map. A
 /// hosted relay has no address of its own to add by hand: it is reached through the official relay it stays linked to
 /// (`ghost-relay://<name>?via=…`, the grant's `addr`), and that is where it is greeted. Its keeper says where it is
-/// (GHOST_PLACE and GHOST_PLACE_AT, relay/lib/place.dart), and the greeting carries it; nothing is looked up.
+/// (GHOST_PLACE and GHOST_PLACE_AT, services/relay/lib/place.dart), and the greeting carries it; nothing is looked up.
 ///
-/// Asked only while something listens (the map is open), every [CircleRelayPlaces.every]; one that says no place, or
-/// doesn't answer, is not on the map. The address is never shown: a relay is named by its circle.
+/// Asked only while something listens (the map is open), every [CircleRelayPlaces.every], and at once as a circle takes
+/// one in; one that says no place, or doesn't answer, is not on the map. The address is never shown: a relay is named
+/// by its circle.
 library;
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show RelayAt, Turns, Core, CirclePlace, circleMapGrants, circleMapSighting, circleMapInterval, pageKeep;
 
 import '../circles/circles.dart';
+import '../app_core.dart';
+import 'net.dart';
 import '../platform_info.dart';
 import 'relay_choice.dart';
 
@@ -20,20 +23,22 @@ import 'relay_choice.dart';
 /// first, where more than one did), its [place], and how it answered.
 @immutable
 class CircleRelayPlace {
-  const CircleRelayPlace({required this.name, required this.circle, required this.place, required this.up, this.ms, required this.at});
+  const CircleRelayPlace({required this.name, required this.circle, required this.place, required this.up, this.ms});
   final String name, circle;
-  final RelayPlace place;
+  final RelayAt place;
   final bool up;
   final int? ms;
-  final DateTime at;
 }
 
 typedef CircleRelaysNow = List<({String name, String addr, String circle})> Function();
 
 class CircleRelayPlaces extends ChangeNotifier {
-  CircleRelayPlaces({CircleRelaysNow? relays, Future<RelayCheck> Function(String addr)? check, this.every = const Duration(seconds: 60)})
-      : _relays = relays ?? _granted,
-        _check = check ?? ((a) => checkRelay(a));
+  CircleRelayPlaces({CircleRelaysNow? relays, Future<RelayCheck> Function(String addr)? check, Duration? every})
+    : every = every ?? Duration(milliseconds: circleMapInterval()),
+      _relays = relays ?? _granted,
+      _own = relays == null,
+      _running = relays == null && check == null,
+      _check = check ?? ((a) => checkRelay(a));
 
   /// The app's own. Under the tests it asks nothing (a test makes its own): no test dials out.
   static final CircleRelayPlaces instance = CircleRelayPlaces(
@@ -42,30 +47,46 @@ class CircleRelayPlaces extends ChangeNotifier {
 
   /// Every live grant in every circle, each relay once.
   static List<({String name, String addr, String circle})> _granted() {
-    final seen = <String>{};
-    return [
+    return circleMapGrants([
       for (final c in Circles.instance.all)
         for (final r in Circles.instance.relaysOf(c))
-          if (seen.add(r.relay)) (name: r.relay, addr: r.addr, circle: c.name),
-    ];
+          (name: r.relay, addr: r.addr, circle: c.name),
+    ]);
   }
 
   final CircleRelaysNow _relays;
+
+  /// Whether they are the circles' own ([_granted]), followed while something listens ([_heard]).
+  final bool _own, _running;
+  Core? _core;
+  StreamSubscription<List<CirclePlace>>? _watch;
+  void _stop() {
+    _watch?.cancel().ignore();
+    _watch = null;
+    _core?.circlePlacesFollow(false).ignore();
+    _core = null;
+  }
+
   final Future<RelayCheck> Function(String addr) _check;
   final Duration every;
   Timer? _timer;
   int _listeners = 0;
-  bool _asking = false;
+  bool _asking = false, _looking = false;
   final Map<String, CircleRelayPlace> _placed = {};
 
   /// Those that said where they are, as last heard; one that stopped answering keeps its place, said down.
   List<CircleRelayPlace> get placed {
-    final now = {for (final r in _relays()) r.name};
-    return [for (final p in _placed.values) if (now.contains(p.name)) p];
+    final places = _placed.values.toList();
+    final show = pageKeep(_placed.keys.toList(), [for (final r in _relays()) r.name]);
+    return [for (final i in show) places[i]];
   }
 
   /// Greets each relay once: its place and ping kept, where it says one.
   Future<void> refresh() async {
+    if (_running) {
+      await _core?.circlePlacesRefresh();
+      return;
+    }
     if (_asking) return;
     _asking = true;
     try {
@@ -73,19 +94,33 @@ class CircleRelayPlaces extends ChangeNotifier {
       final answers = await Future.wait(list.map((r) => _check(r.addr).catchError((Object _) => const RelayCheck.failed(''))));
       var changed = false;
       for (var i = 0; i < list.length; i++) {
-        final r = list[i], a = answers[i], was = _placed[r.name];
-        final place = a.ok ? a.place : was?.place;
-        if (place == null) {
+        final r = list[i], a = answers[i];
+        final next = circleMapSighting(grant: r, old: _placed[r.name]?.place, answered: a.ok, place: a.place, ms: a.took?.inMilliseconds);
+        if (next == null) {
           changed |= _placed.remove(r.name) != null;
           continue;
         }
-        _placed[r.name] = CircleRelayPlace(name: r.name, circle: r.circle, place: place, up: a.ok, ms: a.took?.inMilliseconds, at: DateTime.now());
+        _placed[r.name] = CircleRelayPlace(name: next.name, circle: next.circle, place: next.place, up: next.up, ms: next.ms);
         changed = true;
       }
       if (changed) notifyListeners();
     } finally {
       _asking = false;
     }
+  }
+
+  /// What is said of a circle's relay (offered, taken in, taken back) is kept without telling the whole app
+  /// (CircleRelays._keep), so the map follows it here. Drawn again after a run of it, as one taken back is no longer
+  /// [placed]; and asked again, for one just taken in.
+  void _heard() {
+    if (_looking) return;
+    _looking = true;
+    scheduleMicrotask(() {
+      _looking = false;
+      if (_listeners == 0) return;
+      notifyListeners();
+      unawaited(refresh());
+    });
   }
 
   @visibleForTesting
@@ -98,6 +133,20 @@ class CircleRelayPlaces extends ChangeNotifier {
   void addListener(VoidCallback listener) {
     super.addListener(listener);
     if (_listeners++ == 0) {
+      if (_own) Circles.instance.relays.addListener(_heard);
+      if (_running) {
+        final app = Net.instance.app;
+        if (app == null) return;
+        final core = _core = AppCore.of(app).running;
+        _watch = core.circlePlaces().listen((places) {
+          _placed
+            ..clear()
+            ..addEntries(places.map((it) => MapEntry(it.name, CircleRelayPlace(name: it.name, circle: it.circle, place: it.place, up: it.up, ms: it.ms))));
+          notifyListeners();
+        });
+        core.circlePlacesFollow(true).ignore();
+        return;
+      }
       unawaited(refresh());
       _timer = Timer.periodic(every, (_) => unawaited(refresh()));
     }
@@ -107,6 +156,8 @@ class CircleRelayPlaces extends ChangeNotifier {
   void removeListener(VoidCallback listener) {
     super.removeListener(listener);
     if (_listeners > 0 && --_listeners == 0) {
+      if (_own) Circles.instance.relays.removeListener(_heard);
+      _stop();
       _timer?.cancel();
       _timer = null;
     }
@@ -114,6 +165,9 @@ class CircleRelayPlaces extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_own) Circles.instance.relays.removeListener(_heard);
+    _stop();
+    _listeners = 0;
     _timer?.cancel();
     super.dispose();
   }

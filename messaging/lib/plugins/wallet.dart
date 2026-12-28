@@ -1,12 +1,9 @@
-/// Wallet: coins sent to a friend from a chat with them, from a wallet of the person's own (Matt, 2026-11-28: "Is it
-/// possible to make a plugin to enable a crypto wallet in app through wallet connect or metamask or something with the
-/// ability to send crypto between friends within the app?"; then "Support Monad and Ethereum sends, go ahead with this
-/// and call the plugin whatever wallet provider we use or just Wallet"); on Monad alone since 2026-12-10 ("just support
-/// Monad, USDC monad and Stardust"). The connection is lib/wallet/wallet.dart's,
-/// over WalletConnect; the pages and the cards are lib/ui/wallet/; docs/wallet.md says how it all fits.
+/// Wallet: coins sent to a friend from a chat with them, from a wallet of the person's own; on Monad alone since
+/// 2026-12-10 ("just support Monad, USDC monad and Stardust"). The connection is lib/wallet/wallet.dart's,
+/// over WalletConnect; the pages and the cards are lib/ui/wallet/; docs/payments/wallet.md says how it all fits.
 ///
 /// A plugin of the app's own and not a pack from the Marketplace: a pack is data, with no network and no screens
-/// (docs/marketplace.md), and this needs both. Off until added, since it reaches two outside services once used:
+/// (docs/plugin-guides/marketplace.md), and this needs both. Off until added, since it reaches two outside services once used:
 /// WalletConnect's relay, and Monad's public servers.
 ///
 /// What it adds is in a chat with one friend by username: Send coins and Share my wallet address in the composer's +,
@@ -16,8 +13,7 @@ library;
 
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../art/lucide_more.dart';
+import '../art/app_icon.dart';
 import '../ui/wallet/wallet_screen.dart';
 
 class WalletPlugin extends UplinkPlugin {

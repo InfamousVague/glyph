@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -13,15 +15,29 @@ import 'workspaces.dart';
 /// Each source can answer independently, including when the phone is offline.
 class ContactSearch extends ChangeNotifier {
   ContactSearch() {
-    _sources.addListener(_changed);
+    _inbox.addListener(_changed);
+    _friends.addListener(_friendsChanged);
     _accounts = _linked();
+    _hadPhone = hasPhone;
     _search();
   }
 
-  final _sources = Listenable.merge([Inbox.instance.changes, Friends.instance, Buddies.instance]);
+  // Told apart: a friend's change always shows here, while most of what a network says (someone typing, a receipt,
+  // a message) changes nobody in the list.
+  final _inbox = Inbox.instance.changes;
+  final _friends = Listenable.merge([Friends.instance, Buddies.instance]);
   List<InboxNetwork> get networks => Inbox.instance.ready;
   bool get hasPhone => !Sms.browser && Sms.texts;
-  bool get showFilters => networks.isNotEmpty || Friends.instance.friends.isNotEmpty || Buddies.instance.friends.isNotEmpty;
+  bool get showFilters => _plan().filters;
+
+  core.ContactRequest _plan({String? typed, bool typing = false}) {
+    final linked = networks;
+    return core.contactRequest(
+      typed: typed ?? query, filter: filter, phone: hasPhone,
+      friends: linked.isEmpty && (Friends.instance.friends.isNotEmpty || Buddies.instance.friends.isNotEmpty),
+      networks: [for (final n in linked) n.id], typing: typing,
+    );
+  }
   String filter = 'all';
   String query = '';
   final pending = <String>{};
@@ -40,22 +56,88 @@ class ContactSearch extends ChangeNotifier {
 
   final _local = <InboxNetwork, (int, List<InboxContact>)>{};
 
+  /// How many times the list has been put together ([gather]), for a test to count.
+  @visibleForTesting
+  static int gathered = 0;
+
+  /// [people] as last put together, until something it is made from changes: null says to make it again. Whatever
+  /// sets it null tells the listeners too.
+  List<Someone>? _people;
+
+  /// The linked accounts [_people] was made for ([_linked]), so a page drawn again for a reason of its own still sees
+  /// a block or a sign-out that nobody told of.
+  List<(InboxNetwork, String?, String, int)>? _peopleFor;
+  late bool _hadPhone;
+
+  void _friendsChanged() {
+    _people = null;
+    _changed();
+  }
+
+  /// The look the next frame takes at what the networks have said ([_changed]), while one is due.
+  int? _look;
+
+  /// A network said something. The page is drawn again only where that changed who is listed or how: the accounts
+  /// linked, or someone in a network's [InboxNetwork.directory].
+  ///
+  /// The directories are read once, at the next frame, however much is said by then: reading one walks and sorts
+  /// everyone on that network, a network back online says hundreds of things between two frames, and some of what it
+  /// says comes before the change it tells of is in place.
   void _changed() {
     final now = _linked();
-    final removed = filter != 'all' && (!showFilters || !{'friends', if (hasPhone) 'phone', for (final n in networks) n.id}.contains(filter));
-    if (removed || !listEquals(now, _accounts)) {
+    final plan = _plan();
+    if (filter != plan.filter || !listEquals(now, _accounts)) {
       _accounts = now;
       _local.clear();
-      if (removed) filter = 'all';
-      _search();
+      _search(plan);
     }
-    notifyListeners();
+    // The Phone filter is offered by this, which no listener tells of.
+    if (_hadPhone != hasPhone) {
+      _hadPhone = hasPhone;
+      _people = null;
+    }
+    final shown = _people;
+    if (shown == null) return notifyListeners();
+    _look ??= SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _look = null;
+      // Another list where anything changed, made here or by whoever read [people] in between: the page is to be told.
+      if (!identical(people, shown)) notifyListeners();
+    });
+  }
+
+  /// Reads again the directory of each network that has said something since it was last read, and whether anyone in
+  /// one is another than they were.
+  bool _moved() {
+    var moved = false;
+    for (final n in networks) {
+      final had = _local[n];
+      if (had?.$1 == n.stamp) continue;
+      final there = n.directory;
+      _local[n] = (n.stamp, there);
+      if (had == null || !_sameContacts(had.$2, there)) moved = true;
+    }
+    return moved;
+  }
+
+  /// Whether two readings of a network's people list the same people, in the same order, each as they were: every
+  /// field of [InboxContact], which has no == of its own.
+  static bool _sameContacts(List<InboxContact> a, List<InboxContact> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (identical(x, y)) continue;
+      if (x.network != y.network || x.id != y.id || x.name != y.name || x.number != y.number || x.avatar != y.avatar ||
+          x.handle != y.handle || x.workspace != y.workspace || x.workspaceName != y.workspaceName || x.fromLookup != y.fromLookup) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void type(String value) {
-    if (value.trim() == query) return;
-    query = value.trim();
-    _search(debounce: query.isNotEmpty);
+    final plan = _plan(typed: value, typing: true);
+    if (plan.query == query) return;
+    _search(plan);
     notifyListeners();
   }
 
@@ -71,23 +153,29 @@ class ContactSearch extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _search({bool debounce = false}) {
+  void _search([core.ContactRequest? request]) {
     final generation = ++_generation;
     _timer?.cancel();
+    _people = null;
     failed.clear();
     _hits.clear();
     _phone = const [];
-    final q = query;
-    final ask = [for (final n in networks) if (q.isNotEmpty && (filter == 'all' || filter == n.id)) n];
-    final phone = hasPhone && (filter == 'all' || filter == 'phone' || filter == 'friends');
+    final plan = request ?? _plan();
+    final q = query = plan.query;
+    filter = plan.filter;
+    final all = networks;
+    final ask = [for (final i in plan.networks) all[i]];
     pending
       ..clear()
-      ..addAll([if (phone) 'phone', for (final n in ask) n.id]);
+      ..addAll([if (plan.phone) 'phone', for (final n in ask) n.id]);
 
     Future<void> read<T>(String source, Future<T> Function() fetch, void Function(T) take) async {
       try {
-        final result = await fetch().timeout(const Duration(seconds: 8));
-        if (generation == _generation) take(result);
+        final result = await fetch().timeout(Duration(milliseconds: plan.timeout));
+        if (generation == _generation) {
+          take(result);
+          _people = null;
+        }
       } catch (_) {
         if (generation == _generation) failed.add(source);
       } finally {
@@ -99,10 +187,10 @@ class ContactSearch extends ChangeNotifier {
     }
 
     void start() {
-      if (phone) {
+      if (plan.phone) {
         unawaited(read('phone', () => Sms.instance.searchContacts(q), (result) {
           _phone = result;
-          if (q.isEmpty) _recent = result;
+          if (plan.remember) _recent = result;
         }));
       }
       for (final n in ask) {
@@ -110,8 +198,8 @@ class ContactSearch extends ChangeNotifier {
       }
     }
 
-    if (debounce) {
-      _timer = Timer(const Duration(milliseconds: 180), start);
+    if (plan.delay != 0) {
+      _timer = Timer(Duration(milliseconds: plan.delay), start);
     } else {
       start();
     }
@@ -121,64 +209,49 @@ class ContactSearch extends ChangeNotifier {
   /// when the search matched a different alias. A phone search can also find
   /// contacts outside the initial list of frequently used numbers.
   List<Someone> get people {
-    final book = <(String?, String?), Map<String, String?>>{
-      for (final c in [..._recent, ..._phone]) (c['address'], c['name']): c,
-    };
-    final byDigits = {for (final c in book.values) Friends.digits(c['address'] ?? ''): c};
-    final phone = <PhoneContact>[];
-    for (final s in Friends.instance.friends) {
-      final c = byDigits[Friends.digits(s.address)];
-      phone.add(PhoneContact(
-        address: s.person?.address ?? c?['address'] ?? s.address,
-        name: s.person?.name ?? c?['name'],
-        photo: s.person?.photo ?? c?['photo'],
-        label: c?['label'],
-        friend: true,
-      ));
-    }
-    for (final c in book.values) {
-      final address = c['address'] ?? '';
-      // Username entries come from Uplink's friend list below, never via SMS.
-      if (address.isEmpty || address.startsWith('@') || Friends.instance.isFriend(address)) continue;
-      phone.add(PhoneContact(address: address, name: c['name'], photo: c['photo'], label: c['label']));
-    }
-
+    final had = _people, linked = _linked();
+    if (had != null && listEquals(linked, _peopleFor) && !_moved()) return had;
+    final phone = core.contactPhone(
+      [for (final c in _recent.followedBy(_phone)) (address: c['address'], name: c['name'], photo: c['photo'], label: c['label'])],
+      [
+        for (final f in Friends.instance.friends)
+          (address: f.address, person: switch (f.person) {
+            final p? => (address: p.address, name: p.name, photo: p.photo, label: null),
+            null => null,
+          }),
+      ],
+    );
     final contacts = <InboxContact>[];
+    final sources = <core.DirectorySource>[];
     for (final n in networks) {
-      final hidden = n.hiddenFromDirectory;
       if (_local[n]?.$1 != n.stamp) _local[n] = (n.stamp, n.directory);
-      final unique = {for (final c in _local[n]!.$2) c.key: c};
-      for (final c in _hits[n.id] ?? const <InboxContact>[]) {
-        if (c.network == n.id && c.id.isNotEmpty && !hidden.contains(c.id)) unique[c.key] = c;
-      }
-      contacts.addAll(unique.values);
+      final local = _local[n]!.$2;
+      final batch = [...local, ...?_hits[n.id]];
+      sources.add((
+        source: n.id, local: local.length, hidden: n.hiddenFromDirectory.toList(),
+        contacts: [for (final c in batch) (network: c.network, workspace: c.workspace, id: c.id)],
+      ));
+      contacts.addAll(batch);
     }
-    final people = gather(phone, contacts);
-    final listed = {for (final s in people) if (s.number != null) s.number!.toLowerCase()};
-    for (final b in Buddies.instance.shownFriends) {
-      final address = '@${b.username}';
-      if (listed.add(address.toLowerCase())) {
-        people.add(Someone(name: b.shown, number: address, friend: true, reaches: [Reach.phone(address)]));
-      }
-    }
-
-    final nativeMatches = {for (final c in _phone) c['address']};
-    bool matches(Someone s) {
-      if (query.isEmpty) return true;
-      if ((filter == 'all' || filter == 'phone' || filter == 'friends') && s.inPhone && nativeMatches.contains(s.number)) return true;
-      if (filter == 'all' || filter == 'phone' || filter == 'friends') {
-        return answers(s, query, includeNetworks: filter == 'all');
-      }
-      return s.reaches.any((r) => r.kind == filter && r.contact != null && contactAnswers(r.contact!, query));
-    }
-    return friendsFirst(narrowed(people, filter).where(matches).toList());
+    gathered++;
+    _peopleFor = linked;
+    return _people = gather(
+      [for (final p in phone) PhoneContact(address: p.address, name: p.name, photo: p.photo, label: p.label, friend: p.isFriend)],
+      [for (final i in core.contactOrder(sources)) contacts[i]],
+      friends: [for (final b in Buddies.instance.shownFriends) PhoneContact(address: '@${b.username}', name: b.shown, friend: true)],
+      whom: filter,
+      typed: query,
+      onPhone: [for (final c in _phone) ?c['address']],
+    );
   }
 
   @override
   void dispose() {
     _generation++;
     _timer?.cancel();
-    _sources.removeListener(_changed);
+    if (_look != null) SchedulerBinding.instance.cancelFrameCallbackWithId(_look!);
+    _inbox.removeListener(_changed);
+    _friends.removeListener(_friendsChanged);
     super.dispose();
   }
 }

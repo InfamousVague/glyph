@@ -1,4 +1,4 @@
-/// The review queue (Matt, 2026-11-20: "I'd like to be able to verify them for the store through a review process"): what
+/// The review queue: what
 /// waits for review, what is being reviewed, what waits on its developer's changes and what was decided lately, each
 /// with who sent it and what to look at first (a new plugin or an update, sent again after a note, what it can now do
 /// that its listed version can't, an unverified or blocked developer), and the reports.
@@ -7,18 +7,17 @@
 /// delegates one visit to this device and signs each publication separately.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
 import '../../net/net.dart' show Net;
 import '../../wallet/wallet.dart';
@@ -29,7 +28,7 @@ import '../../l10n/words.dart';
 import '../../me/me.dart' show MeError;
 import '../../net/hub_carrier.dart' show NetSigner;
 import '../../plugins/pack/pack.dart' show InstalledPlugins, isReviewKey, signRetirement;
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
 import 'market_forms.dart';
@@ -79,7 +78,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     super.initState();
     final reviewer = _api.reviewer;
     if (reviewer != null) {
-      _poll = Timer.periodic(const Duration(seconds: 40), (_) => unawaited(reviewer.roster.refresh()));
+      _poll = Timer.periodic(Duration(milliseconds: core.panelTiming().review), (_) => unawaited(reviewer.roster.refresh()));
     }
     unawaited(_read());
   }
@@ -106,7 +105,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
         _loading = false;
         _error = error;
         if (got != null) _queue = got;
-        if (error?.code == 'review_denied' || error?.code == 'team_unavailable') _queue = null;
+        if (core.reviewClear(error?.code)) _queue = null;
       });
     }
     return error;
@@ -115,11 +114,13 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   /// Signed in on the sign-in drawn here: the queue read again, and said under the fields if the relay still wants one.
   Future<void> _signedIn() async {
     final still = await _read();
-    if (still?.code == 'not_admin') throw MeError(still!.message);
+    if (core.reviewRetry(still?.code)) throw MeError(still!.message);
   }
 
-  String? _currentOf(ReviewQueue q, String plugin) =>
-      [...q.recent, ...q.open].where((r) => r.plugin == plugin && r.status == 'approved' && r.view.listing != null && r.view.revokedAt == null).firstOrNull?.version ?? MarketState.instance.catalog?.plugins.where((e) => e.id == plugin).firstOrNull?.version;
+  core.ReviewEntry _entry(ReviewRow row) => (
+    sid: row.sid, name: row.name, plugin: row.plugin, developer: row.developer,
+    version: row.version, status: row.status, current: row.view.listing != null && row.view.revokedAt == null,
+  );
 
   /// This device's review key in words: whether this build trusts its approvals.
   String _keyHint(NetSigner signer) {
@@ -130,8 +131,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   }
 
   Future<void> _copyKey(NetSigner signer) async {
-    await Clipboard.setData(ClipboardData(text: base64Encode(signer.publicKey)));
-    if (mounted) toast(context, 'Key copied');
+    await copyWithFeedback(context, base64Encode(signer.publicKey), 'Key copied');
   }
 
   /// A retirement of this device's review key, signed by it and copied: kept offline, and sent only if the key is ever
@@ -148,8 +148,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     ]);
     if (!go || !mounted) return;
     final retirement = await signRetirement(signer);
-    await Clipboard.setData(ClipboardData(text: jsonEncode(retirement.toJson())));
-    if (mounted) toast(context, 'Retirement copied: keep it somewhere safe');
+    if (!mounted) return;
+    await copyWithFeedback(context, jsonEncode(retirement.toJson()), 'Retirement copied: keep it somewhere safe');
   }
 
   // An item and reports live on separate routes above the queue. Remove
@@ -188,7 +188,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     }
     if (error?.code == 'no_identity') {
       children.add(MarketBlock(key: const ValueKey('market-review-who'), words: error!.message, icon: Lucide.keyRound));
-    } else if (error?.code == 'not_admin') {
+    } else if (core.reviewRetry(error?.code)) {
       children.add(KeyedSubtree(key: const ValueKey('market-review-signin'), child: AdminSignIn(ask: widget.ask, onDone: _signedIn)));
     } else if (error?.code == 'unreachable' && q == null) {
       children.add(MarketUnreachable(onRetry: () => unawaited(_read())));
@@ -197,13 +197,20 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     } else if (q == null) {
       children.add(PaneSection(title: 'Waiting', children: BonedRow.many(4, face: t.lenOf('1.85rem'), label: 26, hint: 34, value: 8, press: true)));
     } else {
+      final result = core.reviewList(open: q.open.map(_entry).toList(), recent: q.recent.map(_entry).toList(), query: _query);
+      final versions = {
+        if (MarketState.instance.catalog case final catalog?) for (final item in catalog.plugins) item.id: item.version,
+        for (final item in result.versions) item.plugin: item.version,
+      };
+      final byId = {for (final item in [...q.recent, ...q.open]) item.sid: item};
+      List<ReviewRow> rows(List<String> ids) => [for (final id in ids) byId[id]!];
       Widget row(ReviewRow r, {bool decided = false}) {
         final name = r.name.ifEmpty(r.plugin);
         final author = '@${r.developer ?? '?'}';
         final hints = [
           if (team) author,
           if (decided) submissionStatusWords(r.view),
-          reviewRowHint(r, current: _currentOf(q, r.plugin)),
+          reviewRowHint(r, current: versions[r.plugin]),
         ];
         return SettingRow(
           key: ValueKey('market-review-${r.sid}'),
@@ -236,16 +243,18 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           gap,
         ]);
       }
-      final query = _query.trim().toLowerCase();
-      bool matches(ReviewRow r) => '${r.name} ${r.plugin} @${r.developer} ${r.version}'.toLowerCase().contains(query);
-      final open = q.open.where(matches).toList();
-      final recent = q.recent.where(matches).toList();
+      final query = core.authorText(_query);
+      final recent = rows(result.recent);
       final groups = [
-        ('Waiting', [for (final r in open) if (r.status == 'submitted') r]),
-        ('In review', [for (final r in open) if (r.status == 'in_review') r]),
-        (team ? 'Changes requested' : 'Changes asked for', [for (final r in open) if (r.status == 'changes_requested') r]),
+        ('Waiting', rows(result.waiting)),
+        ('In review', rows(result.reviewing)),
+        (team ? 'Changes requested' : 'Changes asked for', rows(result.requested)),
       ];
-      if (team && _view != 'reports' && (_view == 'open' ? open : recent).isEmpty) {
+      final view = core.reviewQueueView(
+        team: team, view: _view, groups: [for (final g in groups) g.$2.isNotEmpty], recent: recent.isNotEmpty,
+        trusted: team && _view == 'reports' && isReviewKey(_api.signer!.publicKey),
+      );
+      if (view.empty) {
         children.addAll([MarketBlock(key: const ValueKey('market-review-empty'),
           words: query.isNotEmpty ? 'No matching submissions.' : _view == 'open' ? 'All caught up. New submissions will appear here.' : 'No recent decisions.',
           icon: query.isEmpty ? Lucide.circleCheck : Lucide.search), gap]);
@@ -258,17 +267,17 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
           children.addAll([PaneSection(title: team ? '$title · ${rows.length}' : title, children: [for (final r in rows) row(r)]), gap]);
         }
       }
-      if (!team || _view == 'reports') {
+      if (view.reports) {
         children.addAll([
           PaneSection(children: [
             SettingRow(key: const ValueKey('market-review-reports'), icon: const AppIcon(Lucide.flag, size: 18), label: 'Reports · ${q.reports} open', onPress: () => unawaited(_openPage(ReportsScreen(api: _api, ask: widget.ask)))),
             // Reports of people and messages (GMFB-40), sealed to this device's key.
-            if (!team || isReviewKey(_api.signer!.publicKey)) SettingRow(key: const ValueKey('market-review-people-reports'), icon: const AppIcon(Lucide.userRound, size: 18), label: 'Reports of people · ${q.abuse} open', onPress: () => unawaited(_openPage(PeopleReportsScreen(api: _api, ask: widget.ask)))),
+            if (view.people) SettingRow(key: const ValueKey('market-review-people-reports'), icon: const AppIcon(Lucide.userRound, size: 18), label: 'Reports of people · ${q.abuse} open', onPress: () => unawaited(_openPage(PeopleReportsScreen(api: _api, ask: widget.ask)))),
           ]),
           gap,
         ]);
       }
-      if ((!team || _view == 'recent') && recent.isNotEmpty) children.addAll([PaneSection(title: 'Decided lately', children: [for (final r in recent) row(r, decided: true)]), gap]);
+      if (view.decided) children.addAll([PaneSection(title: 'Decided lately', children: [for (final r in recent) row(r, decided: true)]), gap]);
       if (error != null) children.insertAll(0, [PaneSection(children: [SettingRow(icon: const AppIcon(Lucide.globe, size: 18), label: error.message)]), gap]);
     }
     // The key this device signs approvals with, and its retirement, made to keep (where Settings › Admin had them).

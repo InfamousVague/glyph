@@ -6,7 +6,7 @@
 // The computer's whole window (AppShell) is drawn at a fixed size with a made-up circle of two dozen people in it, and
 // each step counts the widgets built for the first time, the widgets built again and the render objects painted; then
 // the app is gone round ten times, and what that left in memory is counted too. Counts, never times: a shared runner's times say more of its neighbours than of the app, and a
-// count is the same on every machine. docs/performance-audit-2.md is where these steps come from: its findings 2
+// count is the same on every machine. docs/reports/performance-audit-2.md is where these steps come from: its findings 2
 // (a message rebuilds the window) and 5 (opening things rebuilds three times what it builds) are still open, so their
 // counts are here to fall, and anything here that rises by itself is what this is for.
 //
@@ -24,16 +24,17 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/me/name_chain.dart' show NameChain;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/net/net.dart' show Net;
-import 'package:ghost_messaging/ui/composer_box.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/chat/composer_box.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/wallet/chains.dart' show OwnChain;
 
+import '../../../test/support/circle_records.dart';
 import '../../../test/support/list_harness.dart';
 import '../../perf/probe.dart';
 
@@ -138,7 +139,7 @@ VoiceChannel _space(String name) => _circle.channels.firstWhere((c) => c.name ==
 void main() {
   testWidgets('what the window does, counted', (tester) async {
     Net.debugDirectByDefault = false;
-    OwnChain.names = null;
+    NameChain.isOn = false;
     final phone = ListPhone([
       for (var i = 0; i < _chats; i++) ListPhone.conversation(i + 1, '+1555010${i.toString().padLeft(4, '0')}', 'Message number $i, about nothing much', name: 'Person $i', minutes: i * 7 + 1, unread: i % 9 == 0),
     ])
@@ -163,7 +164,7 @@ void main() {
       ]),
     );
     Circles.instance.signerOverride = KeysSigner(me);
-    Circles.instance.join(_circle);
+    await Circles.instance.join(_circle);
     Voice.instance
       ..testApp = app
       ..testRoute = _Route(hub, me.id);
@@ -269,7 +270,7 @@ void main() {
       // Round and back: what a visit leaves behind. The first goes uncounted, since it makes what is kept on purpose.
       // The VM is asked over its own web socket, which a widget test's stand-in for the network would refuse. What it
       // says is left is not a leak by itself: a test build's engine and its debugging records keep pages the real app
-      // lets go (docs/performance-audit-2.md found none left in it), as many every time. A page the app itself begins to
+      // lets go (docs/reports/performance-audit-2.md found none left in it), as many every time. A page the app itself begins to
       // hold on to comes on top of those.
       Future<Map<String, (int, int)>> alive() async =>
           await tester.runAsync(() async {

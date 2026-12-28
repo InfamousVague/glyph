@@ -1,0 +1,274 @@
+//
+// The whole of it, end to end: the app's own Friends (lib/friends/friends.dart) on each of two devices of one account,
+// each keeping its conversations in the app's own store (lib/standalone/chats.dart), each on the app's own routes to
+// a relay of its own (the switchboard, the hub's route, the account's own room: lib/net/own_room.dart) on relays of
+// Uplink's network run in memory (services/relay/lib/hub.dart, federation). The phone measured New Jersey's relay nearest and
+// the computer Toronto's, as each device now moves itself to the relay nearest to it (lib/net/official_relays.dart).
+import 'dart:async';
+
+import 'package:clock/clock.dart';
+import 'package:uplink_core/uplink_core.dart' show OwnHow;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/friends.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/own_room.dart';
+import 'package:uplink_crypto/packet.dart';
+
+import '../support/chat_words.dart';
+import '../support/fake_friends.dart';
+import '../support/given_time.dart';
+import '../support/network.dart';
+import '../support/relay_app.dart';
+import '../support/relay_net.dart';
+
+/// A device of the account as the app runs it: its friends and its store as [FakePort] has them, on its real routes
+/// ([OwnDevice], on a relay of its own).
+class RelayPort extends FakePort {
+  RelayPort(this.d) : super('@matt') {
+    device = d.device;
+    relay = d.relay.url;
+  }
+
+  final OwnDevice d;
+  @override
+  Device get net => d;
+  @override
+  AppCore makesCore() => d.core;
+  @override
+  void joins() {}
+
+  /// FakePort.states reconnects while the device is marked up. Stop it too,
+  /// or the next directory refresh brings a closed phone back into the room.
+  Future<void> away() async {
+    up = false;
+    await d.away();
+  }
+
+  Future<void> back() async {
+    up = true;
+    await d.back();
+  }
+
+  /// Each device of the account is vouched for by its name on the hub, which is its number here.
+  @override
+  Future<String?> vouch(String device, String hub) async => device == hub ? 'Device $device' : null;
+}
+
+/// Waits for [ok], failing with [what] where it never comes.
+Future<void> soon(FutureOr<bool> Function() ok, String what, {int ms = 900000}) async {
+  for (var i = 0; i < ms ~/ 50 && !await ok(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  expect(await ok(), isTrue, reason: 'never came: $what');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const boxUrl = 'wss://home.test/hub', ewrUrl = 'wss://ewr.test/hub', ytoUrl = 'wss://yto.test/hub';
+  const all = [boxUrl, ewrUrl, ytoUrl];
+  final nets = <RelayNet>[];
+  final devices = <OwnDevice>[];
+  final friendsRunning = <Friends>[];
+
+  setUp(() {
+    HubCarrier.markWait = const Duration(milliseconds: 120);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null);
+  });
+  tearDown(() async {
+    for (final f in friendsRunning) {
+      await f.shutdown();
+    }
+    friendsRunning.clear();
+    for (final d in devices) {
+      await d.stop();
+    }
+    devices.clear();
+    for (final net in nets) {
+      for (final f in net.feds.values) {
+        f.stop();
+      }
+    }
+    nets.clear();
+    HubCarrier.markWait = const Duration(seconds: 2);
+  });
+
+  /// The account's phone on New Jersey's relay and its computer on Toronto's, each with its Friends started, friends
+  /// with Ben; [hello] false: neither
+  /// device has said it is here yet, as on the first run with the room, so neither has heard of the other. [fresh]: the
+  /// computer has only just been signed in on, and has had none of the account's history yet.
+  Future<({RelayPort phone, RelayPort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp, OwnDevice phoneDev, OwnDevice macDev})> world({bool hello = true, bool fresh = false}) async {
+    final net = RelayNet();
+    nets.add(net);
+    net.relay('home.test', keep: all);
+    final ewr = net.relay('ewr.test', keep: all, roomHome: boxUrl);
+    final yto = net.relay('yto.test', keep: all, roomHome: boxUrl);
+    await soon(() => net.feds[ewrUrl]!.roomsAway && net.feds[ytoUrl]!.roomsAway, 'both near relays linked to the box');
+    final mine = NetCrypto.randomBytes(32);
+    // Both cores must age the catch-up requests by the same eleven minutes that timedTest advances.
+    final now = Zone.current.bindCallback(clock.now);
+    final phoneDev = OwnDevice(net, 'matt', ewr, now: now, mine: mine, device: 'phone', pace: hello ? saysHere : saysNothing);
+    devices.add(phoneDev);
+    await phoneDev.open();
+    final macDev = OwnDevice(net, 'matt', yto, now: now, keys: phoneDev.keys, mine: mine, device: 'desk', pace: hello ? saysHere : saysNothing);
+    devices.add(macDev);
+    await macDev.open();
+    if (hello) await soon(() => phoneDev.own.siblings && macDev.own.siblings, 'each heard that the account has the other');
+    final phone = RelayPort(phoneDev), mac = RelayPort(macDev), ben = FakePort('@ben');
+    for (final p in [phone, mac]) {
+      await p.open();
+      p.other = ben;
+      p.stand('@ben', friend: 'yes');
+    }
+    ben.other = phone;
+    final phoneApp = AppState()..setFlag('history_done', true), macApp = AppState()..setFlag('history_done', !fresh);
+    final onPhone = Friends(phone), onMac = Friends(mac);
+    friendsRunning.addAll([onPhone, onMac]);
+    await onPhone.start(phoneApp);
+    await onMac.start(macApp);
+    return (phone: phone, mac: mac, onPhone: onPhone, onMac: onMac, phoneApp: phoneApp, macApp: macApp, phoneDev: phoneDev, macDev: macDev);
+  }
+
+  /// Waits until [p] holds [n] messages with Ben.
+  Future<void> holds(RelayPort p, int n, String what) => soon(() async => (await p.said())['@ben']?.length == n, what);
+
+  timedTest('in the account\'s own room: every message reaches the computer, live, while it was closed, and by catching up, once, and the lists match', () async {
+    final w = await world();
+    // Both open: what Ben writes to the phone, and what is answered from the computer.
+    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'are you coming?'}));
+    await holds(w.mac, 1, 'the copy of what Ben wrote, on the computer');
+    expect(await w.onMac.sendText('@ben', 'on my way'), isTrue);
+    await holds(w.phone, 2, 'the copy of what the computer sent, on the phone');
+    // The computer is closed; on the phone the talk goes on.
+    await w.mac.away();
+    w.mac.bump();
+    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'bring the keys'}));
+    expect(await w.onPhone.sendText('@ben', 'will do'), isTrue);
+    await holds(w.phone, 4, 'the phone kept all four');
+    expect((await w.mac.said())['@ben'], hasLength(2));
+    await Future<void>.delayed(const Duration(minutes: 11));
+    // Opened again: the room hands over what it kept, and the computer asks for what it missed.
+    final asks = w.mac.mineSent.where((e) => e.kind == Own.since).length, step = w.macApp.choice('since_by', '');
+    await w.mac.back();
+    w.mac.bump();
+    await holds(w.mac, 4, 'the computer has all four');
+    await soon(() => w.mac.mineSent.where((e) => e.kind == Own.since).length > asks, 'the computer asked');
+    await soon(() => w.macApp.choice('since_by', '') != step, 'the computer in step with the phone');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await w.mac.said(), await w.phone.said(), reason: 'each message once, in the same order');
+    expect(await w.mac.sidebar(), await w.phone.sidebar());
+    // The phone answered the computer's catching up the way it came, by the room alone: kept in New Jersey's mailbox
+    // besides, it would wait for a device that never signs in there. Its first round kept in the room, for a computer
+    // that asked and was closed before the answer came; the rounds after it live, asked for by a computer that is there.
+    final asked = w.mac.mineSent.lastWhere((e) => e.kind == Own.since);
+    final answer = w.phoneDev.went.where((it) => it.envelope.body['n'] == asked.body['n']).toList();
+    expect(answer, isNotEmpty);
+    expect([for (final it in answer) it.room], [for (final it in answer) (it.envelope.body['k'] ?? 0) == 0 ? OwnHow.kept : OwnHow.live]);
+  });
+
+  // The first run with the room. Neither device has heard of the other yet, so what each sends the account goes by
+  // its relay alone, its asking to catch up among it, and waits in a mailbox the other never opens. The phone says it
+  // is here, as a device does as it comes into the room (lib/net/net.dart): the computer's asking goes again, by the
+  // room now, and the phone answers it.
+  timedTest('the first run: what went before either device had heard of the other is caught up on once one says it is here', () async {
+    final w = await world(hello: false);
+    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'are you coming?'}));
+    expect(await w.onPhone.sendText('@ben', 'yes, leaving now'), isTrue);
+    await holds(w.phone, 2, 'the phone kept both');
+    await soon(() => w.macApp.choice('since_asks', '').contains('"st":"kept"'), 'the computer\'s asking, kept by Toronto\'s relay');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect([w.phoneDev.own.siblings, w.macDev.own.siblings, await w.mac.said()], [false, false, isEmpty]);
+    // The phone says it is here: kept in the room, and handed to the computer, which is in it.
+    final d = await w.phoneDev.sayHere();
+    expect((d.sent, d.handed, d.via), (true, Handed.held, OwnRoom.keptId), reason: '${d.tried}');
+    await holds(w.mac, 2, 'the computer caught up');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await w.mac.said(), await w.phone.said(), reason: 'each message once, in the same order');
+    expect(await w.mac.sidebar(), await w.phone.sidebar());
+    // And from then on each copy goes by the room: the phone heard of the computer as its asking came.
+    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'bring the keys'}));
+    await holds(w.mac, 3, 'the copy of what Ben wrote next, on the computer');
+  });
+
+  // @kevin, GMFB-166: "When a user logs into the pwa the information does not seem to automatically sync". A browser is
+  // always on the relay its page names and the account's other devices on the one nearest to each, so its one asking for
+  // what they hold (GMFB-53), made before it had heard of any of them, waited in a mailbox none of them opens, and only
+  // the app started again asked by the room. What they had from the last month came by the catching up; the rest didn't.
+  timedTest('a device just signed in on has its account\'s whole history once another says it is here, with no second start', () async {
+    final w = await world(hello: false, fresh: true);
+    const day = 24 * 60 * 60 * 1000;
+    final old = clock.now().millisecondsSinceEpoch - 60 * day;
+    // In the form from before the core kept them, which says when each was kept.
+    final thread = {'id': 3, 'a': '@ben', 'rows': [{'i': 1, 'b': 'from two months ago', 't': old, 'm': 'old-1', 'k': old}]};
+    await w.phone.open(record: {'threads': [thread]});
+    await soon(() => w.macApp.choice('history_last', '').isNotEmpty, 'the computer never asked');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect([w.macDev.own.siblings, await w.mac.said()], [false, isEmpty], reason: 'it asked by Toronto\'s relay alone, where the phone never looks');
+    await w.phoneDev.sayHere();
+    await soon(() => w.macApp.flag('history_done', fallback: false), 'the computer never had the history', ms: 6000);
+    expect(await w.mac.said(), await w.phone.said());
+    expect((await w.mac.said())['@ben'], [('from two months ago', false)]);
+    // Said again, as each device does once a week: asked and answered already, so neither happens twice.
+    final name = w.macApp.choice('history_n', '');
+    List<int> ofHistory() => [for (final p in [w.mac, w.phone]) p.mineSent.where((e) => (e.kind == Own.historyAsk || e.kind == Own.past) && e.body['n'] == name).length];
+    final sent = ofHistory();
+    await w.phoneDev.sayHere();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(ofHistory(), sent);
+  });
+
+  // Found in review, 2026-12-07: an asking the room kept was answered to whoever was in the room that moment, and done
+  // with; the device that asked had gone away by then, and a phone and a computer are seldom open at the same time.
+  timedTest('an asking the room kept for the phone is answered there, kept: the computer has the answer when it is back, though the two were never open at once', () async {
+    final w = await world();
+    await soon(() => w.macApp.choice('since_by', '').contains('phone'), 'the computer in step with the phone');
+    // Something the phone holds that never went to the computer as it was said: from before the room, say.
+    await w.phone.away();
+    await w.phone.chats.textIn('@ben', 'from before the room', clock.now().millisecondsSinceEpoch - 60000, fresh: false, mid: 'old-1');
+    // The computer asks while the phone is away, the room keeps the asking, and the computer is closed.
+    await Future<void>.delayed(const Duration(minutes: 11));
+    expect(w.phoneDev.own.joined, isFalse);
+    final asked = w.mac.mineSent.where((e) => e.kind == Own.since).length;
+    w.mac.bump();
+    await soon(() => w.mac.mineSent.where((e) => e.kind == Own.since).length > asked, 'the computer never asked');
+    final n = w.mac.mineSent.lastWhere((e) => e.kind == Own.since).body['n'];
+    await soon(() => w.macApp.choice('since_asks', '').contains('"st":"kept"'), 'the room never kept the asking');
+    await w.mac.away();
+    // The phone opens, is handed the asking, answers it, and is closed before the computer opens again.
+    await w.phone.back();
+    expect(w.macDev.own.joined, isFalse);
+    await soon(() => w.phone.mineSent.any((e) => e.kind == Own.end && e.body['n'] == n), 'the phone never answered');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await w.phone.away();
+    // The computer opens: the room hands it the answer it kept.
+    await w.mac.back();
+    expect(w.phoneDev.own.joined, isFalse);
+    await soon(() async => (await w.mac.said())['@ben']?.contains(('from before the room', false)) ?? false, 'the computer never had the answer');
+  });
+
+  timedTest('a copy the room could not keep is not let go: sent again, it reaches the computer once the room takes it', () async {
+    final w = await world();
+    await w.mac.away();
+    // What the phone puts in the room to be kept is lost on the way, and the rooms' relay is not heard from after it:
+    // New Jersey's relay keeps the copy for the account's name, which the computer never opens.
+    final pair = w.phoneDev.pair!;
+    pair.dropToHub = (said) => said is List<int> && said.isNotEmpty && (said.first == 3 || said.first == 11);
+    pair.dropToApp = (said) => said is String && said.contains('"look"');
+    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'while the room was out'}));
+    await soon(() => pair.droppedToHub > 0, 'the room never asked to keep it');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(w.phoneApp.choice('copies_out', ''), contains('while the room was out'), reason: 'kept by New Jersey\'s relay alone is not kept for the computer');
+    pair
+      ..dropToHub = null
+      ..dropToApp = null;
+    await w.mac.back();
+    w.phone.bump();
+    await holds(w.mac, 1, 'the computer never had the copy');
+    await soon(() => w.phoneApp.choice('copies_out', '').isEmpty, 'the copy let go of once it was kept');
+    expect(await w.mac.said(), await w.phone.said());
+  });
+}

@@ -1,4 +1,4 @@
-import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 
 /// A group's chat that moves from a new game to Maya's dog to being broke and back to the game (the example the
 /// topics were asked for with, 2026-12-13), oldest first: (who, words).
@@ -67,9 +67,8 @@ List<RailMark> topicMarks(int now) => [
         ),
     ];
 
-/// The device's model as a test has it: names a piece by the words it says most of, the game the second time as
-/// "Game" (which is the same topic as "New game").
-String? nameTopic(String lines, List<String> earlier) {
+/// The device's model as a test has it: names a piece by the words it says most of.
+String? nameTopic(String lines) {
   int count(List<String> words) => words.fold(0, (n, w) => n + RegExp('\\b$w', caseSensitive: false).allMatches(lines).length);
   final scores = {
     'game': count(['game', 'boss', 'level']),
@@ -79,7 +78,7 @@ String? nameTopic(String lines, List<String> earlier) {
   final best = scores.entries.reduce((a, b) => b.value > a.value ? b : a);
   if (best.value == 0) return null;
   return switch (best.key) {
-    'game' => earlier.isEmpty ? 'New game' : 'Game',
+    'game' => 'New game',
     'dog' => "Maya's dog",
     _ => 'Being broke',
   };

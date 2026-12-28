@@ -12,17 +12,19 @@
 /// Messages' filter menu opens; the work is lib/inbox/human_check.dart. Off until added.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../app_state.dart';
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../inbox/human_check.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart';
-import '../ui/common.dart';
-import '../ui/inbox_ui.dart' show InboxChatRow, openInboxChat;
+import '../ui/common/common.dart';
+import '../ui/inbox/inbox_ui.dart' show InboxChatRow, openInboxChat;
 import 'registry.dart';
 import 'ui.dart' show PluginNote;
 
@@ -50,7 +52,7 @@ class HumanCheckPlugin extends UplinkPlugin {
 
   /// The networks it can guard, by id and name, in Settings › Connections' order: written out, as the registry asks
   /// for a plugin's settings as the app starts and the networks are not to be made for that.
-  /// test/human_check_test.dart holds it to Inbox's own list.
+  /// test/inbox/human_check_test.dart holds it to Inbox's own list.
   static const networks = [
     ('telegram', 'Telegram'),
     ('signal', 'Signal'),
@@ -68,7 +70,11 @@ class HumanCheckPlugin extends UplinkPlugin {
   static const pluginId = 'humancheck';
 
   /// The choice that guards a network, by its id.
-  static String netKey(String network) => 'net_$network';
+  static String netKey(String network) => core.hostNetworkKey(network);
+
+  static List<int> _selected(PluginPrefs prefs) => core.hostListMatches([
+    for (final (id, _) in networks) prefs.flag(netKey(id), fallback: false),
+  ], true);
 
   @override
   String get description => 'A first message from someone new on the networks you choose waits out of sight, without a notification, until they answer a small question sent back automatically.';
@@ -101,11 +107,14 @@ class HumanCheckPlugin extends UplinkPlugin {
 
   /// The person's choices while it is on, for lib/inbox/human_check.dart; null while it is off.
   static HumanCheckChoices? choicesIn(PluginRegistry registry, PluginStore store) {
-    final plugin = registry.plugins.whereType<HumanCheckPlugin>().firstOrNull;
-    if (plugin == null || !registry.isOn(plugin, store)) return null;
+    final plugins = registry.plugins;
+    final index = core.hostListFirst([for (final p in plugins) p is HumanCheckPlugin]);
+    if (index == null) return null;
+    final plugin = plugins[index];
+    if (!registry.isOn(plugin, store)) return null;
     final prefs = registry.prefsOf(plugin, store);
     return HumanCheckChoices(
-      networks: {for (final (id, _) in networks) if (prefs.flag(netKey(id), fallback: false)) id},
+      networks: core.workspaceGuarded(true, [for (final i in _selected(prefs)) networks[i].$1]).toSet(),
       groups: prefs.flag('groups', fallback: false),
     );
   }
@@ -115,7 +124,7 @@ class HumanCheckPlugin extends UplinkPlugin {
         hue: 'green',
         intro: 'Someone new on the networks you choose answers a small question before their message reaches you.',
         summary: (prefs) {
-          final on = [for (final (id, name) in networks) if (prefs.flag(netKey(id), fallback: false)) name];
+          final on = [for (final i in _selected(prefs)) networks[i].$2];
           return on.isEmpty ? 'No networks chosen' : on.join(', ');
         },
       );
@@ -150,9 +159,8 @@ String heldWords(HoldRecord r) => switch (r.state) {
       _ => '',
     };
 
-/// How many chats are held now: the count on the line in Messages' filter menu (lib/ui/conversations.dart), which
-/// stands where a row over Messages was (Matt, 2026-12-10: "hide the \"n held for a human check\" banner move it as
-/// a filtered item"). None while the check is off or nothing is held.
+/// How many chats are held now: the count on the line in Messages' filter menu (lib/ui/chat/conversations.dart), which
+/// stands where a row over Messages was. None while the check is off or nothing is held.
 int heldCount(Inbox inbox) => HumanCheck.instance?.heldChats(inbox).length ?? 0;
 
 /// Opens the page of held chats, from the filter menu's line.

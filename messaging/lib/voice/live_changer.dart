@@ -1,22 +1,20 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_voice/phrase_cutter.dart';
 
 import 'channels.dart';
 import 'voice_changer.dart';
-import 'voice_fx.dart';
+import 'package:uplink_voice/voice_fx.dart';
 
 // What cuts the microphone's sound into phrases for ElevenLabs (PhraseCutter): in the uplink_voice package since
 // 2026-12-10, and still answered here for the app's own imports.
 export 'package:uplink_voice/phrase_cutter.dart';
 
-/// The voice changer live in a space's call (Matt, 2026-11-20: "I'd like the voice changer to work in spaces calles in
-/// real time").
+/// The voice changer live in a space's call.
 ///
-/// **On this device, by default** (Matt, 2026-11-21: "Add support (by default) for the voice changer to use on the fly
-/// voice changing the elevenlabs is very slow and not real time"): a [VoiceEffect] made by the microphone engine as
+/// **On this device, by default**: a [VoiceEffect] made by the microphone engine as
 /// the voice goes into the call (native/voicefx voicefx_effect), about a fiftieth of a second behind, free, and
 /// nothing leaves the device.
 ///
@@ -71,6 +69,16 @@ class LiveChanger extends ChangeNotifier {
   final PhraseCutter _cutter = PhraseCutter();
   final List<Uint8List> _waiting = [];
   Timer? _tick;
+  // Every switch starts a new audio stream. A read or conversion from the previous
+  // one must never reach a later call, even when both use the same voice.
+  int _generation = 0;
+
+  @override
+  void dispose() {
+    _generation++;
+    _tick?.cancel();
+    super.dispose();
+  }
   bool _on = false, _sending = false;
 
   /// Running in the call now.
@@ -101,27 +109,38 @@ class LiveChanger extends ChangeNotifier {
     final want = _shouldRun();
     final way = _way();
     final effect = _effectNow();
-    if (want == _on && (!want || (way == _running && (way != CallVoiceWay.device || effect == _effect)))) return;
+    final plan = core.changerStart(
+      on: _on, want: want, device: way == CallVoiceWay.device, same: way == _running,
+      effect: effect.name, previous: _effect?.name,
+    );
+    if (plan == null) return;
+    final generation = ++_generation;
+    _tick?.cancel();
+    _sending = false;
     _on = want;
     _running = way;
-    _effect = want && way == CallVoiceWay.device ? effect : null;
+    _effect = VoiceEffect.named(plan.effect);
     _cutter.reset();
     _waiting.clear();
     _problem = null;
     _behind = Duration.zero;
-    final phrases = want && way == CallVoiceWay.elevenlabs;
+    final phrases = plan.phrases;
     await setEffect(_effect?.name ?? 'none');
+    if (generation != _generation) return;
     await setLive(phrases);
-    _tick?.cancel();
+    if (generation != _generation) return;
     // ElevenLabs reads what was said ten times a second; an effect only looks each second that it should still be
     // on (the plugin removed, the call left).
-    _tick = !want
-        ? null
-        : phrases
-            ? Timer.periodic(const Duration(milliseconds: 100), (_) => unawaited(_read()))
-            : Timer.periodic(const Duration(seconds: 1), (_) {
-                if (!_shouldRun()) unawaited(follow());
-              });
+    _tick = null;
+    if (plan.interval case final interval?) {
+      _tick = Timer.periodic(Duration(milliseconds: interval), (_) {
+        if (phrases) {
+          unawaited(_read());
+        } else if (!_shouldRun()) {
+          unawaited(follow());
+        }
+      });
+    }
     notifyListeners();
   }
 
@@ -136,20 +155,16 @@ class LiveChanger extends ChangeNotifier {
       await follow();
       return;
     }
+    final generation = _generation;
     final pcm = await take();
-    if (pcm.isEmpty) return;
+    if (generation != _generation || pcm.isEmpty) return;
     // Said while muted: let go, never sent.
     if (_muted()) {
       _cutter.reset();
       return;
     }
-    for (final phrase in _cutter.add(pcm)) {
-      _waiting.add(phrase);
-      // Behind by more than three phrases: the oldest is dropped, so the call stays near what is being said.
-      while (_waiting.length > 3) {
-        _waiting.removeAt(0);
-      }
-    }
+    _waiting.addAll(_cutter.add(pcm));
+    _waiting.removeRange(0, core.changerDiscard(_waiting.length));
     unawaited(_send());
   }
 
@@ -157,28 +172,37 @@ class LiveChanger extends ChangeNotifier {
   /// phrase that could not be changed is dropped and [problem] says why.
   Future<void> _send() async {
     if (_sending || _waiting.isEmpty) return;
+    final generation = _generation;
     _sending = true;
     notifyListeners();
     try {
-      while (_waiting.isNotEmpty && _on) {
+      while (generation == _generation && _waiting.isNotEmpty && _on) {
         final phrase = _waiting.removeAt(0);
         final began = DateTime.now();
         try {
           final changed = await _convert(wav(phrase, PhraseCutter.rate));
-          if (!_on) break;
+          if (generation != _generation) return;
+          if (_muted()) continue;
           await feed(changed, VoiceChanger.liveRate);
-          _behind = DateTime.now().difference(began) + Duration(milliseconds: phrase.length ~/ 2 * 1000 ~/ PhraseCutter.rate);
+          if (generation != _generation) return;
+          _behind = Duration(microseconds: core.changerDelay(
+            micros: DateTime.now().difference(began).inMicroseconds, bytes: phrase.length, rate: PhraseCutter.rate,
+          ));
           if (_problem != null) _problem = null;
         } on VoiceChangerProblem catch (e) {
+          if (generation != _generation) return;
           _problem = e.words;
         } catch (e) {
+          if (generation != _generation) return;
           _problem = '$e';
         }
         notifyListeners();
       }
     } finally {
-      _sending = false;
-      notifyListeners();
+      if (generation == _generation) {
+        _sending = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -189,30 +213,5 @@ class LiveChanger extends ChangeNotifier {
   }
 
   /// [pcm] (16-bit little-endian mono at [rate]) as a WAV file's bytes.
-  static Uint8List wav(Uint8List pcm, int rate) {
-    final out = BytesBuilder(copy: false);
-    final h = ByteData(44);
-    void tag(int at, String s) {
-      for (var i = 0; i < 4; i++) {
-        h.setUint8(at + i, s.codeUnitAt(i));
-      }
-    }
-
-    tag(0, 'RIFF');
-    h.setUint32(4, 36 + pcm.length, Endian.little);
-    tag(8, 'WAVE');
-    tag(12, 'fmt ');
-    h.setUint32(16, 16, Endian.little);
-    h.setUint16(20, 1, Endian.little);
-    h.setUint16(22, 1, Endian.little);
-    h.setUint32(24, rate, Endian.little);
-    h.setUint32(28, rate * 2, Endian.little);
-    h.setUint16(32, 2, Endian.little);
-    h.setUint16(34, 16, Endian.little);
-    tag(36, 'data');
-    h.setUint32(40, pcm.length, Endian.little);
-    out.add(h.buffer.asUint8List());
-    out.add(pcm);
-    return out.takeBytes();
-  }
+  static Uint8List wav(Uint8List pcm, int rate) => core.changerWave(pcm, rate);
 }

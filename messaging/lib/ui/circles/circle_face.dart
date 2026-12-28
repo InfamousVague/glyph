@@ -1,29 +1,28 @@
-/// A circle's face and the marks of its spaces' kinds (Matt, 2026-11-17: "use iconography and color where possible").
+/// A circle's face and the marks of its spaces' kinds.
 ///
 /// A circle wears one of the app's hues (lib/kit/settings_css.dart `data-hue`, settled into each look by app.css) and
 /// a Lucide icon, or its own small picture. A space's kind has one mark everywhere: headphones for chat and voice, a
 /// speech bubble for texting, a folder for files.
 library;
 
-import 'dart:convert';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../circles/circle.dart';
 import '../../files/files_store.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart';
+import '../look/decorative_motion.dart';
 import '../dialup/bevel.dart';
-import '../interaction_motion.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../look/interaction_motion.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 
 /// The icons offered when a circle is made or changed, by Lucide's name, as a grid of 24: people, making, places,
 /// moods. Names are kept in the manifest, so a name once offered keeps drawing ([circleIconOf]).
@@ -69,8 +68,7 @@ LucideIcon circleIconOf(String name) => circleIcons[name] ?? _olderCircleIcons[n
 /// no Files spaces (Sms.filesHere), and an open space in a browser: it is a call to walk around in, and a browser has
 /// no calls yet (Sms.callsHere).
 List<SpaceKind> get spaceKindsOffered => [
-      for (final k in SpaceKind.values)
-        if (!(k == SpaceKind.files && !Sms.filesHere) && !(k == SpaceKind.open && Sms.browser)) k,
+      for (final k in core.circleSpaceKinds(Sms.filesHere, Sms.browser)) SpaceKind.values.byName(k.name),
     ];
 
 String spaceKindTitle(SpaceKind kind) => switch (kind) {
@@ -98,31 +96,7 @@ LucideIcon spaceKindIcon(SpaceKind kind) => switch (kind) {
 
 /// How many pixels across a picture is, read from its first bytes: a PNG's or a JPEG's (what a circle's stand-in is);
 /// null for anything else.
-int? pictureWidthOf(Uint8List b) {
-  // A PNG: its signature, then its header's width.
-  if (b.length >= 24 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19];
-  // A JPEG: its first start-of-frame (C0 to CF, but for C4, C8 and CC) says how tall, then how wide.
-  if (b.length >= 4 && b[0] == 0xFF && b[1] == 0xD8) {
-    var i = 2;
-    while (i + 8 < b.length) {
-      if (b[i] != 0xFF) {
-        i++;
-        continue;
-      }
-      final m = b[i + 1];
-      if (m == 0xFF) {
-        i++;
-      } else if (m == 0x01 || (m >= 0xD0 && m <= 0xD9)) {
-        i += 2;
-      } else if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
-        return (b[i + 7] << 8) | b[i + 8];
-      } else {
-        i += 2 + ((b[i + 2] << 8) | b[i + 3]);
-      }
-    }
-  }
-  return null;
-}
+int? pictureWidthOf(Uint8List bytes) => core.circlePictureWidth(bytes);
 
 /// Full Circle pictures share Flutter's image cache by file ID and decode size.
 /// FilesStore combines concurrent requests for the same file across sizes.
@@ -134,9 +108,17 @@ class CircleFulls extends ImageProvider<String> {
   /// Where a stand-in's own size can't be read, a face this many pixels across or fewer is drawn from it. Until
   /// 0.12.64 this was the rule for every face, whatever its stand-in: a stand-in is 256 pixels across at best, but
   /// one that had to shrink to fit its circle's manifest is 128, 72 or fewer, and a face of 152 pixels (the 76 points
-  /// of a circle's settings on a computer) was drawn from that (Matt, 2026-11-29: "the space logos are uploading at a
-  /// low resolution").
-  static const fullFrom = 160;
+  /// of a circle's settings on a computer) was drawn from that.
+  static final fullFrom = core.circlePreview('', 0).sharp;
+
+  /// The files of those that could not be brought down. One is asked for again as a face of it is next drawn.
+  static final Set<String> _missed = {};
+
+  /// Whether [circle]'s is on this device after all, where it could not be brought down: a face drawn now has it.
+  static bool cameAfterAll(Circle circle) {
+    final file = _missed.isEmpty ? null : SpaceFile.fromJson(circle.pictureFile, by: circle.manifest.by ?? '');
+    return file != null && _missed.contains(file.id) && FilesStore.instance.cached(file) != null;
+  }
 
   @override
   Future<String> obtainKey(ImageConfiguration configuration) => SynchronousFuture('circle-face:${file.id}');
@@ -147,7 +129,13 @@ class CircleFulls extends ImageProvider<String> {
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     final store = FilesStore.instance;
-    final path = await store.fetch(circle.bannerChannel, file);
+    final String path;
+    try {
+      path = await store.fetch(circle.bannerChannel, file);
+    } catch (_) {
+      _missed.add(file.id);
+      rethrow;
+    }
     if (!store.browser) return decode(await ui.ImmutableBuffer.fromFilePath(path));
     final bytes = await HeldFiles.bytes(path);
     if (bytes == null) throw StateError('Circle picture is no longer in the tab');
@@ -181,39 +169,22 @@ class CircleFace extends StatelessWidget {
   final bool? playAnimation;
   final String? semanticLabel;
 
-  /// Chosen, it wears a ring of its colour at its edge. Not in the rail, which draws its own halo round it a little apart
-  /// (Matt, 2026-11-20: "make sure the circle icons take up the full width there are double borders right now").
+  /// Chosen, it wears a ring of its colour at its edge. Not in the rail, which draws its own halo round it a little
+  /// apart.
   final bool ringed;
 
-  static final Map<String, Uint8List?> _pictures = {};
-  static final Map<String, int?> _widths = {};
-
-  /// The last few pictures drawn, decoded: kept to 32, the oldest let go, as each change of a circle's picture would
-  /// otherwise add one (of up to 24 KB) for as long as the app runs.
-  static Uint8List? _bytes(String b64) {
-    if (_pictures.containsKey(b64)) {
-      final got = _pictures.remove(b64);
-      return _pictures[b64] = got;
-    }
-    Uint8List? got;
-    try {
-      got = base64.decode(b64);
-    } catch (_) {}
-    if (_pictures.length >= 32) {
-      final oldest = _pictures.keys.first;
-      _pictures.remove(oldest);
-      _widths.remove(oldest);
-    }
+  // Reuse the same byte object for Flutter's image cache. The decoded
+  // preview also carries the largest size it can draw sharply.
+  static final _pictures = <String, core.CirclePreview>{};
+  static core.CirclePreview _preview(String b64) {
+    final kept = _pictures.remove(b64);
+    if (kept != null) return _pictures[b64] = kept;
+    final got = core.circlePreview(b64, _pictures.length);
+    if (got.evict) _pictures.remove(_pictures.keys.first);
     return _pictures[b64] = got;
   }
 
-  /// How many pixels across a face can be drawn from the stand-in [b64] and still be sharp: as many as the stand-in
-  /// has ([CircleFulls.fullFrom] where that can't be read). A face drawn larger asks for the circle's full picture.
-  static double sharpTo(String b64) {
-    final bytes = _bytes(b64);
-    final width = bytes == null ? null : (_widths.containsKey(b64) ? _widths[b64] : (_widths[b64] = pictureWidthOf(bytes)));
-    return (width == null || width <= 0 ? CircleFulls.fullFrom : width).toDouble();
-  }
+  static double sharpTo(String b64) => _preview(b64).sharp.toDouble();
 
   @override
   Widget build(BuildContext context) {
@@ -222,17 +193,20 @@ class CircleFace extends StatelessWidget {
     final metadata = c?.pictureFile;
     if (c == null || picture == null || metadata == null || !Sms.filesHere) return _face(context, null);
     final name = metadata['n'];
-    final animated = name is String && const {'apng', 'gif', 'webp'}.contains(FileKind.endingOf(name));
-    if (animated) {
-      if (!(playAnimation ?? size >= 64) || !TickerMode.valuesOf(context).enabled || UiMotion.of(context) == UiMotion.off) {
-        return _face(context, null);
-      }
-    } else if (pixels <= sharpTo(picture!)) {
-      return _face(context, null);
-    }
+    final mode = core.circleImageMode(
+      name: name is String ? name : '',
+      size: size,
+      pixels: pixels,
+      sharp: sharpTo(picture!),
+      play: playAnimation,
+      ticking: TickerMode.valuesOf(context).enabled,
+      motion: UiMotion.of(context) != UiMotion.off,
+    );
+    if (mode == core.CircleImage.standIn) return _face(context, null);
     final file = SpaceFile.fromJson(metadata, by: c.manifest.by ?? '');
-    if (file == null || file.size > 32 * 1024 * 1024) return _face(context, null);
-    return _face(context, ResizeImage.resizeIfNeeded(pixels.ceil(), null, CircleFulls(c, file)));
+    if (file == null || !core.circleFullAllowed(file.size)) return _face(context, null);
+    final face = _face(context, ResizeImage.resizeIfNeeded(pixels.ceil(), null, CircleFulls(c, file)));
+    return mode == core.CircleImage.animated ? DecorativeMotion(child: face) : face;
   }
 
   Widget _face(BuildContext context, ImageProvider? full) => Semantics(
@@ -246,7 +220,7 @@ class CircleFace extends StatelessWidget {
             final bevel = isBevelChrome(t);
             // A look that draws its faces square (`--app-face-shape: square`: Uplink Admin's blueprint).
             final square = circleFaceSquare(t);
-            final bytes = picture == null ? null : _bytes(picture!);
+            final bytes = picture == null ? null : _preview(picture!).bytes;
             final colour = settingsHue(t);
             // The picture: the full one where it is here, decoded at the size it is drawn, with the stand-in under any
             // trouble reading it; else the stand-in.
@@ -257,8 +231,7 @@ class CircleFace extends StatelessWidget {
             }
 
             // A picture fills the round itself: clipped to it, a little zoomed so no edge of a square picture shows, with
-            // nothing of the circle's colour behind it to show round its rim (Matt, 2026-11-19: "the icons inside the
-            // sidebar rail for the circles bleed around the edges since they're square and not zoomed to fit"). Chosen,
+            // nothing of the circle's colour behind it to show round its rim. Chosen,
             // its ring is drawn over it.
             if (bytes != null && !bevel) {
               return SizedBox.square(

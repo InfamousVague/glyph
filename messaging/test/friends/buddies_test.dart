@@ -1,0 +1,763 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart';
+import 'package:ghost_messaging/analytics/analytics.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/games/game_activity.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/signer.dart' show KeysSigner;
+import 'package:ghost_messaging/friends/presence.dart';
+import 'package:ghost_messaging/standalone/friend_directory.dart';
+import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
+import 'package:ghost_messaging/ui/people/username_friends.dart';
+import 'package:ghost_messaging/app_core.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/l10n/words.dart';
+import 'package:ghost_messaging/stardust/pay_to_dm.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
+import 'package:ghost_messaging/ui/wallet/tips_ui.dart' show PayToDmPane;
+import 'package:ghost_messaging/wallet/wallet.dart';
+import '../support/list_harness.dart' show loadSheet, pumpScreen;
+import '../support/stardust_relay.dart';
+import '../support/wallet_harness.dart' show MemoryVault;
+import '../support/vouch_world.dart';
+
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
+
+/// How often what was not answered is said again.
+const _again = Duration(minutes: 5);
+
+/// Friends by username (lib/friends/buddies.dart). Matt, 2026-11-14: "create a profile and username under "me" to
+/// register a username and add friends on the platform".
+///
+/// Two installs, each with its own key pair, a directory that maps usernames to them, and routes that pass what one
+/// sends to the other: sealed only once the sender holds a key for them (it has them in its list), in the clear only
+/// as a greeting, as the switchboard does.
+void main() {
+  // A paired computer asks for
+  // the friends every twenty seconds, and was sent them all each time (lib/desktop/desk_stamp.dart).
+  test('a computer that asks for the friends again is answered in a word while nothing has changed', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya', displayName: 'Maya Chen');
+    final sam = VouchPort(world, 'sam', displayName: 'Sam');
+    final a = await maya.start();
+    await sam.start();
+    final first = await a.forComputer({'op': 'list'}) as Map;
+    expect(first['list'], isEmpty);
+    final stamp = first['stamp'] as String;
+    expect(await a.forComputer({'op': 'list', 'have': stamp}), {'same': 1, 'stamp': stamp});
+    await a.add('@Sam');
+    await _settle();
+    final after = await a.forComputer({'op': 'list', 'have': stamp}) as Map;
+    expect(after['list'], hasLength(1));
+    expect(after['stamp'], isNot(stamp));
+    // A computer from before says no mark, and anything else it asks is answered with the list, as ever.
+    expect((await a.forComputer({'op': 'list'}) as Map)['list'], hasLength(1));
+    expect((await a.forComputer({'op': 'share', 'have': after['stamp']}) as Map)['list'], hasLength(1));
+  });
+
+  test('ask by username, the other says yes, and both are friends with each other\'s name', () async {
+    final events = <String>[];
+    Analytics.heard = events.add;
+    addTearDown(() => Analytics.heard = null);
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya', displayName: 'Maya Chen', bio: 'climbing most days');
+    final sam = VouchPort(world, 'sam', displayName: 'Sam');
+    final a = await maya.start(), b = await sam.start();
+
+    final asked = await a.add('@Sam');
+    expect(asked.state, 'asked');
+    await _settle();
+    // Sam sees who asked, with what Maya says about herself.
+    expect(b.requests.single.username, 'maya');
+    expect(b.requests.single.name, 'Maya Chen');
+    expect(b.requests.single.bio, 'climbing most days');
+
+    await b.accept(b.requests.single);
+    await _settle();
+    expect(events.where((e) => e == UsageEvent.friendRequested), hasLength(1));
+    expect(events.where((e) => e == UsageEvent.friendAccepted), hasLength(1));
+    expect(events.where((e) => e == UsageEvent.friendEstablished), hasLength(2));
+    expect(a.friends.single.username, 'sam');
+    expect(a.friends.single.name, 'Sam');
+    expect(b.friends.single.username, 'maya');
+    // Kept for the phone to make the sealing keys from.
+    expect(jsonDecode(maya.list), [containsPair('s', 'yes')]);
+
+    // A new name reaches friends.
+    maya.displayName = 'Maya C.';
+    await a.shareProfile();
+    await _settle();
+    expect(b.friends.single.name, 'Maya C.');
+
+    // Removed: gone on both.
+    await b.remove(b.friends.single);
+    await _settle();
+    expect(a.all, isEmpty);
+    expect(b.all, isEmpty);
+  });
+
+  // The number they wear (Buddies.waiting): requests asked of this person, as they come and go.
+  test('the requests waiting are those asked of this person, counted as they come, and gone when answered or withdrawn', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    var told = 0;
+    b.addListener(() => told++);
+    expect(b.waiting, 0);
+
+    await a.add('@sam');
+    await _settle();
+    expect(b.waiting, 1, reason: 'Maya\'s request, waiting for Sam');
+    expect(a.waiting, 0, reason: 'a request sent is not one waiting for an answer here');
+    expect(told, greaterThan(0), reason: 'Sam\'s list told it came');
+
+    // Declined: no longer waiting.
+    await b.decline(b.requests.single);
+    await _settle();
+    expect(b.waiting, 0);
+
+    // Asked again, then withdrawn by Maya: gone from Sam's too.
+    await a.add('@sam');
+    await _settle();
+    expect(b.waiting, 1);
+    await a.remove(a.asked.single);
+    await _settle();
+    expect(b.waiting, 0, reason: 'withdrawn');
+
+    // Asked again and accepted: a friend, nothing waiting.
+    await a.add('@sam');
+    await _settle();
+    expect(b.waiting, 1);
+    await b.accept(b.requests.single);
+    await _settle();
+    expect(b.waiting, 0);
+    expect(b.friends.single.username, 'maya');
+
+    // On start: what was kept waiting is counted at once.
+    final theo = VouchPort(world, 'theo')..list = jsonEncode([
+      Buddy(username: 'maya', id: maya.keys.id, key: base64Encode(maya.keys.public), state: 'invited', at: 1).toJson(),
+      Buddy(username: 'sam', id: sam.keys.id, key: base64Encode(sam.keys.public), state: 'asked', at: 2).toJson(),
+    ]);
+    final c = await theo.start();
+    expect(c.waiting, 1);
+    for (final x in [a, b, c]) {
+      x.dispose();
+    }
+  });
+
+  // GMFB-40: "Reporting a person also offers to block them".
+  test('a blocked person is no longer a friend, their requests are dropped, and asking them again takes the block away', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam'), theo = VouchPort(world, 'theo');
+    final a = await maya.start(), b = await sam.start(), c = await theo.start();
+    await a.add('sam');
+    await _settle();
+    await b.accept(b.requests.single);
+    await _settle();
+    expect(a.friends.single.username, 'sam');
+
+    // Maya blocks Sam, her friend: Sam is told, as a removal tells him; she keeps him as blocked, with no friends.
+    await a.block(sam.keys.id, username: 'sam');
+    await _settle();
+    expect(a.friends, isEmpty);
+    expect(a.blocked.single.username, 'sam');
+    expect(a.isBlocked(sam.keys.id), isTrue);
+    expect(b.all, isEmpty, reason: 'Sam was told they are no longer friends');
+    // Kept with the list, as 'blocked', which the phone gives no sealing key.
+    expect(jsonDecode(maya.list), [allOf(containsPair('s', 'blocked'), containsPair('i', sam.keys.id))]);
+
+    // Sam asks again: nothing reaches Maya.
+    await b.add('maya');
+    await _settle();
+    expect(a.requests, isEmpty);
+    expect(a.blocked.single.state, 'blocked');
+
+    // Someone met in a space, never a friend, blocked by id alone; their request goes nowhere either.
+    await a.block(theo.keys.id, username: 'theo');
+    await c.add('maya');
+    await _settle();
+    expect(a.requests, isEmpty);
+    expect(a.blocked.map((x) => x.username).toSet(), {'sam', 'theo'});
+
+    // Unblocked: forgotten, and Theo's next request is a request.
+    await a.unblock(a.blocked.firstWhere((x) => x.username == 'theo'));
+    expect(a.isBlocked(theo.keys.id), isFalse);
+    await world.clock.pass(_again);
+    expect(a.requests.single.username, 'theo');
+
+    // Maya asks Sam to be friends again: the block is gone, and he is asked.
+    final asked = await a.add('sam');
+    expect(asked.state, 'asked');
+    expect(a.isBlocked(sam.keys.id), isFalse);
+  });
+
+  // Matt, 2026-11-20: "what about game presence sensing like discord has?" (lib/games/game_activity.dart).
+  test('however often a friend says something while the list is being kept, it is kept once more with all of it', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    await a.add('@sam');
+    await _settle();
+    await b.accept(b.requests.single);
+    await _settle();
+    final hold = Completer<void>();
+    sam
+      ..keeps = 0
+      ..beforeKeep = () => hold.future;
+    for (var i = 1; i <= 5; i++) {
+      maya.deliver(sam, Envelope(kind: 'buddy', body: {'s': 'me', 'n': 'Maya $i', 'b': ''}));
+      await _settle();
+    }
+    expect([b.friends.single.name, sam.keeps], ['Maya 5', 1]);
+    hold.complete();
+    await _settle();
+    expect(sam.keeps, 2);
+    expect(((jsonDecode(sam.list) as List).single as Map)['n'], 'Maya 5');
+  });
+
+  test('nothing is said to somebody before their key is kept, which it is sealed with', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    final hold = Completer<void>();
+    sam.beforeKeep = () => hold.future;
+    await a.add('@sam');
+    await _settle();
+    unawaited(b.accept(b.requests.single));
+    await _settle();
+    expect([sam.list, b.friends.length, a.friends.length], ['[]', 1, 0]);
+    hold.complete();
+    await _settle();
+    expect(a.friends.single.username, 'sam');
+  });
+
+  test('a friend is told what you are playing, and that you stopped; someone who is not a friend is told nothing', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam'), theo = VouchPort(world, 'theo');
+    final a = await maya.start(), b = await sam.start(), c = await theo.start();
+    await a.add('@sam');
+    await _settle();
+    await b.accept(b.requests.single);
+    await _settle();
+    // Theo asked Maya and she has not answered: not a friend.
+    await c.add('@maya');
+    await _settle();
+    final heard = GameActivities.instance = GameActivities();
+    addTearDown(() => GameActivities.instance = GameActivities());
+    final since = DateTime.now().subtract(const Duration(minutes: 25));
+    await a.sayActivity(GameActivity('Hades', since));
+    await _settle();
+    expect(heard.of(maya.keys.id)?.name, 'Hades', reason: 'Sam, her friend, was told');
+    expect(heard.of(maya.keys.id)!.words(), 'Playing Hades · 25 min');
+    expect(b.friends.single.status, '', reason: 'nothing of it is kept with the list');
+    await a.sayActivity(null);
+    await _settle();
+    expect(heard.of(maya.keys.id), isNull, reason: 'and told she stopped');
+    // What someone who is not a friend says is not taken.
+    theo.given(sam.keys, sealed: false, Envelope(kind: 'buddy', body: {'s': 'ga', 'ga': {'n': 'Doom', 's': 1}}));
+    await _settle();
+    expect(heard.of(sam.keys.id), isNull);
+  });
+
+  test('a request lost on its way, and then the yes, are asked again until both are friends', () async {
+    // The hub drops what it holds when the relay restarts; nothing asked again.
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    maya.cut.add(sam.id);
+    await a.add('sam');
+    await _settle();
+    maya.cut.clear();
+    expect(b.requests, isEmpty);
+    // Asked again: Sam has it now, once.
+    await world.clock.pass(_again);
+    expect(b.requests.single.username, 'maya');
+    await world.clock.pass(_again);
+    expect(b.requests, hasLength(1));
+    // Sam's yes is lost too: Maya is still waiting, and asks again; Sam, a friend already, says yes again.
+    sam.cut.add(maya.id);
+    await b.accept(b.requests.single);
+    await _settle();
+    sam.cut.clear();
+    expect(a.friends, isEmpty);
+    await world.clock.pass(_again);
+    expect(a.friends.single.username, 'sam');
+    expect(b.friends.single.username, 'maya');
+    // Answered: nothing left to ask.
+    maya.went.clear();
+    await world.clock.pass(_again);
+    expect(maya.sentOf('hello'), isEmpty);
+    a.dispose();
+    b.dispose();
+  });
+
+  // Found on Uplink's own relays (test/live/friends_dm_live_test.dart, 2026-12-11): the no was sent after the asker was
+  // let go of, with the key that went with them, so it went nowhere, and the asker asked again for two weeks.
+  test('a request declined: the asker is told, and asks no more', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    await a.add('sam');
+    await _settle();
+    await b.decline(b.requests.single);
+    await _settle();
+    expect(b.all, isEmpty);
+    expect(a.all, isEmpty, reason: 'Maya heard the no');
+    await world.clock.pass(_again);
+    expect(b.requests, isEmpty, reason: 'the request never comes back by itself');
+    a.dispose();
+    b.dispose();
+  });
+
+  // Found on Uplink's own relays (2026-12-11): two who add each other at once. Maya's request came to Sam's app while it
+  // looked her up; Sam asked her meanwhile, and his request was lost on its way. Looked up, hers was left to stand as
+  // "asked from here", and both stayed asked for good.
+  test('two who ask each other at once, one request crossing the other as it is looked up, are friends', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    // Sam's lookups wait, each until it is let go.
+    final held = <Completer<void>>[];
+    sam.beforeWhois = () {
+      final c = Completer<void>();
+      held.add(c);
+      return c.future;
+    };
+    await a.add('sam');
+    await _settle();
+    expect(held, hasLength(1), reason: 'Sam\'s app looks up who asked');
+    sam.cut.add(maya.id);
+    final asking = b.add('maya');
+    await _settle();
+    expect(held, hasLength(2));
+    held[1].complete();
+    await asking;
+    sam.cut.clear();
+    expect(b.asked.single.username, 'maya', reason: 'Sam asked, before the request that came to him was looked up');
+    held[0].complete();
+    await _settle();
+    expect(a.friends.map((f) => f.username), ['sam']);
+    expect(b.friends.map((f) => f.username), ['maya']);
+    a.dispose();
+    b.dispose();
+  });
+
+  test('two who ask each other are friends at once; nobody, yourself, or no username of your own is refused', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final a = await maya.start(), b = await sam.start();
+    await a.add('sam');
+    await _settle();
+    await b.add('maya');
+    await _settle();
+    expect(a.friends.map((f) => f.username), ['sam']);
+    expect(b.friends.map((f) => f.username), ['maya']);
+    await expectLater(a.add('nobody'), throwsA(isA<MeError>()));
+    await expectLater(a.add('maya'), throwsA(isA<MeError>()));
+  });
+
+  // From the independent review of the who-sent fix (2026-11-23), its probe 4: a request names its own username, and
+  // anyone can send one. Accepted, one that named itself "maya" stood for @maya (the newest install under a username
+  // does), and took what was written to her.
+  test('a request is not kept where the directory gives its username to someone else; one whose username it doesn\'t know waits, saying so', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam'), eve = VouchPort(world, 'eve');
+    final b = await sam.start();
+    await maya.start();
+    // Eve asks Sam calling herself "maya", with her own key; then as a username nobody has here (a friend's username
+    // can be another relay's: the review's follow-up S3); then as herself.
+    void ask(VouchPort from, String calling) => sam.given(from.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': calling, 'n': 'Maya', 'k': base64Encode(from.keys.public)}));
+    ask(eve, 'maya');
+    await _settle();
+    expect(b.requests, isEmpty, reason: 'not who it says');
+    ask(eve, 'nobody.here');
+    await _settle();
+    expect(b.requests.map((r) => (r.username, r.check)).toList(), [('nobody.here', 'nobody')]);
+    expect(requestLine(b.requests.single), contains('this relay doesn\'t know'));
+    ask(eve, 'eve');
+    await _settle();
+    expect(b.requests.map((r) => (r.username, r.check)).toList(), [('eve', 'ok')]);
+    // Maya herself, after: checked.
+    ask(maya, 'maya');
+    await _settle();
+    expect(b.requests.map((r) => (r.username, r.check)).toSet(), {('eve', 'ok'), ('maya', 'ok')});
+  });
+
+  test('where the relay can\'t be asked, a request waits unchecked and can\'t be accepted; asked again, what the directory says is kept with each', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam'), eve = VouchPort(world, 'eve');
+    final a = await maya.start(), b = await sam.start();
+    sam.directoryDown = true;
+    await a.add('sam');
+    sam.given(eve.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'maya.c', 'k': base64Encode(eve.keys.public)}));
+    await _settle();
+    expect(b.requests.map((r) => (r.username, r.check)).toList(), [('maya', ''), ('maya.c', '')]);
+    await expectLater(b.accept(b.requests.first), throwsA(isA<MeError>().having((e) => e.message, 'says why', contains('can\'t be checked'))));
+    expect(b.friends, isEmpty);
+    // The relay answers again: Maya's is checked, and Eve's, under a username it doesn't know, waits, saying so.
+    sam.directoryDown = false;
+    await world.clock.pass(_again);
+    expect(b.requests.map((r) => (r.username, r.check)).toList(), [('maya', 'ok'), ('maya.c', 'nobody')]);
+    await b.accept(b.requests.first);
+    await _settle();
+    expect(a.friends.single.username, 'sam');
+    expect(b.friends.single.username, 'maya');
+  });
+
+  test('a request not checked yet, accepted once the relay answers, is refused where its username is someone else\'s, and stays, shown so: never forgotten on one answer', () async {
+    final world = VouchWorld();
+    final sam = VouchPort(world, 'sam'), eve = VouchPort(world, 'eve');
+    VouchPort(world, 'maya');
+    final b = await sam.start();
+    sam.directoryDown = true;
+    sam.given(eve.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'maya', 'k': base64Encode(eve.keys.public)}));
+    await _settle();
+    expect(b.requests.single.checked, isFalse);
+    sam.directoryDown = false;
+    await expectLater(b.accept(b.requests.single), throwsA(isA<MeError>().having((e) => e.message, 'says why', contains('someone else'))));
+    expect(b.requests.map((r) => (r.username, r.check)).toList(), [('maya', 'other')]);
+    expect(requestLine(b.requests.single), contains('gives to someone else'));
+    // Asked about again, and the same: it stays.
+    await world.clock.pass(const Duration(hours: 2));
+    expect(b.requests, hasLength(1));
+    expect(b.friends, isEmpty);
+  });
+
+  // The review's follow-up S2 (2026-11-23): the relay answers an account 120 lookups an hour, all its devices together,
+  // and strangers' requests, each looked up as it came, could use them up: then nothing could be accepted or added for an
+  // hour. They are held to the account's budget of lookups made of the app's own accord, which the name watch shares
+  // (test/net/name_watch_test.dart has the two together, and the account's devices).
+  test('requests are looked up of this phone\'s own accord within the account\'s budget, each once; past that, only when Accept is pressed', () async {
+    final world = VouchWorld();
+    final sam = VouchPort(world, 'sam');
+    final b = await sam.start();
+    // The app looks up thirty names an hour by itself, and a third of those is left to the watch on names.
+    const cap = 20;
+    final strangers = [for (var i = 0; i < cap + 10; i++) NetKeys.generate()];
+    void ask(NetKeys from, int i) => sam.given(from, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'stranger.$i', 'k': base64Encode(from.public)}));
+    for (final (i, s) in strangers.indexed) {
+      ask(s, i);
+    }
+    await _settle();
+    expect(b.requests, hasLength(strangers.length), reason: 'every one is kept');
+    expect(sam.lookups, cap);
+    // The same requests again (their apps ask again every few minutes): none is looked up again, nor asked about again.
+    for (final (i, s) in strangers.indexed) {
+      ask(s, i);
+    }
+    await _settle();
+    await world.clock.pass(_again);
+    expect(sam.lookups, cap);
+    // Accept, pressed on one never looked up: it is looked up then.
+    final last = b.requests.firstWhere((r) => r.username == 'stranger.${strangers.length - 1}');
+    await expectLater(b.accept(last), throwsA(isA<MeError>().having((e) => e.message, 'says why', contains('doesn\'t know'))));
+    expect(sam.lookups, cap + 1);
+  });
+
+  test('the friend by username a conversation and a face stand for is one who said yes, never a request or someone blocked under the same username', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam'), eve = VouchPort(world, 'eve');
+    // Listed first: Eve, asking as "maya" (kept by a build from before requests were checked), and someone blocked under it.
+    sam.list = jsonEncode([
+      Buddy(username: 'maya', id: eve.keys.id, key: base64Encode(eve.keys.public), name: 'Not Maya', state: 'invited', at: 9).toJson(),
+      Buddy(username: 'maya', id: 'f' * 32, key: 'x', name: 'Blocked', state: 'blocked', at: 8).toJson(),
+      Buddy(username: 'maya', id: maya.keys.id, key: base64Encode(maya.keys.public), name: 'Maya', at: 1).toJson(),
+    ]);
+    final b = await sam.start();
+    final was = Buddies.instance;
+    Buddies.instance = b;
+    addTearDown(() => Buddies.instance = was);
+    expect(b.standingFor('@maya')?.id, maya.keys.id);
+    expect(Presence.ghostIdOf('@maya'), maya.keys.id);
+    expect(Presence.ghostIdOf('@nobody'), isNull);
+    // And the conversation's name, as the overlay gives it (FriendDirectory.person).
+    expect(FriendDirectory(() => b.all).person('@maya')['name'], 'Maya');
+  });
+
+  // An iPhone or iPad of its own has no contacts' photos: a friend's own picture is their face in a conversation, named
+  // by their id and drawn from the friend kept there (lib/ui/common/common.dart). A phone's overlay leaves photos to the phone.
+  test('a friend\'s own picture is their face in a conversation on an iPhone, and not on a phone\'s overlay', () {
+    final maya = Buddy(username: 'maya', id: 'a' * 32, key: 'x', name: 'Maya', picture: '/9j/AAAA');
+    final sam = Buddy(username: 'sam', id: 'b' * 32, key: 'x', name: 'Sam');
+    final iphone = FriendDirectory(() => [maya, sam], photos: true);
+    expect(iphone.person('@maya')['photo'], '${FriendDirectory.photoPrefix}${'a' * 32}');
+    expect(iphone.person('@sam').containsKey('photo'), isFalse, reason: 'no picture of their own');
+    expect(FriendDirectory(() => [maya]).person('@maya').containsKey('photo'), isFalse);
+  });
+
+  test('a request in someone else\'s name is not taken: its key must be the sender\'s', () async {
+    final world = VouchWorld();
+    final maya = VouchPort(world, 'maya'), sam = VouchPort(world, 'sam');
+    final b = await sam.start();
+    final other = NetKeys.generate();
+    sam.given(maya.keys, sealed: false, Envelope(kind: 'hello', body: {'buddy': 'ask', 'u': 'maya', 'k': base64Encode(other.public)}));
+    await _settle();
+    expect(b.requests, isEmpty);
+    expect(Me.goodUsername('ab'), isFalse);
+    expect(Me.goodUsername('Maya_C'), isTrue);
+  });
+
+  group('on Contacts (UsernameFriends)', () {
+    Future<Me> me(String? username) async {
+      final store = MemoryMeStore();
+      if (username != null) store.set('me_username', username);
+      final m = Me.forTest();
+      await m.start(store, ValueNotifier(0), () => null);
+      return m;
+    }
+
+    Future<void> show(WidgetTester tester, Buddies b, Me m) async {
+      final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
+      await tester.pumpWidget(WidgetsApp(
+        color: const Color(0xFF4F5BD5),
+        pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder w) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => w(c)),
+        builder: (context, child) => GlacierTheme(sheet: sheet, attrs: const {'platform': 'mobile'}, child: GlacierToastProvider(child: child!)),
+        home: ListView(children: [UsernameFriends(buddies: b, me: m)]),
+      ));
+      await tester.pump();
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(_settle);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('a request shows with Accept and Decline, and Accept makes friends of both', (tester) async {
+      final world = VouchWorld();
+      late Buddies a, b;
+      await tester.runAsync(() async {
+        a = await VouchPort(world, 'maya', displayName: 'Maya Chen').start();
+        b = await VouchPort(world, 'sam').start();
+        await a.add('sam');
+        await _settle();
+      });
+      await show(tester, b, await tester.runAsync(() => me('sam')) as Me);
+      expect(find.text('Friend request'), findsOneWidget);
+      expect(find.text('Maya Chen'), findsOneWidget);
+      expect(find.byKey(const ValueKey('decline-maya')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('accept-maya')));
+      await settle(tester);
+      expect(find.text('Friend request'), findsNothing);
+      // A friend now: listed On Uplink in Contacts with the friends by number, not here (2026-11-19).
+      expect(find.text('Friends by username'), findsNothing);
+      expect(find.text('Maya Chen'), findsNothing);
+      expect(b.friends.single.username, 'maya');
+      await settle(tester);
+      expect(a.friends.single.username, 'sam', reason: 'Maya hears the yes');
+    });
+
+    testWidgets('a request the relay couldn\'t check says so, and Accept says why it can\'t be yet', (tester) async {
+      final world = VouchWorld();
+      final sam = VouchPort(world, 'sam');
+      late Buddies b;
+      sam.directoryDown = true;
+      await tester.runAsync(() async {
+        final a = await VouchPort(world, 'maya', displayName: 'Maya Chen').start();
+        b = await sam.start();
+        await a.add('sam');
+        await _settle();
+      });
+      await show(tester, b, await tester.runAsync(() => me('sam')) as Me);
+      expect(find.text('@maya, not checked with the relay yet'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('accept-maya')));
+      await settle(tester);
+      expect(find.textContaining('can\'t be checked with the relay server right now'), findsOneWidget);
+      expect(b.friends, isEmpty);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    Future<void> drawer(WidgetTester tester, Buddies b, Me m) async {
+      final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
+      await tester.pumpWidget(WidgetsApp(
+        color: const Color(0xFF4F5BD5),
+        pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder w) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => w(c)),
+        builder: (context, child) => GlacierTheme(sheet: sheet, attrs: const {'platform': 'mobile'}, child: GlacierToastProvider(child: child!)),
+        home: AddFriendDrawer(buddies: b, me: m),
+      ));
+      await tester.pump();
+    }
+
+    /// Types [words] into the drawer and lets the look-up (a short wait, then the server) answer.
+    Future<void> type(WidgetTester tester, String words) async {
+      await tester.enterText(find.byType(EditableText), words);
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+    }
+
+    testWidgets('the drawer looks a username up as it is typed, and Add asks them', (tester) async {
+      final world = VouchWorld();
+      late Buddies a, b;
+      await tester.runAsync(() async {
+        a = await VouchPort(world, 'maya').start();
+        b = await VouchPort(world, 'sam').start();
+      });
+      await drawer(tester, a, await tester.runAsync(() => me('maya')) as Me);
+      expect(find.text('Add a friend'), findsOneWidget);
+      await type(tester, '@nobody');
+      expect(find.text('Nobody has this username'), findsOneWidget);
+      expect(find.byKey(const ValueKey('add-found')), findsNothing);
+      await type(tester, '@maya');
+      expect(find.text('That\'s you'), findsOneWidget);
+      await type(tester, '@sam');
+      expect(find.text('On Uplink'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('add-found')));
+      await settle(tester);
+      expect(find.text('Friend request sent'), findsOneWidget);
+      await settle(tester);
+      expect(b.requests.single.username, 'maya', reason: 'Sam sees the request');
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('without a username of your own the drawer has one chosen first', (tester) async {
+      final b = (await tester.runAsync(VouchPort(VouchWorld(), 'maya').start))!;
+      await drawer(tester, b, await tester.runAsync(() => me(null)) as Me);
+      expect(find.text('Choose your username'), findsOneWidget);
+      expect(find.byKey(const ValueKey('username-field')), findsOneWidget);
+      expect(find.text('Add a friend'), findsNothing);
+      await tester.enterText(find.byType(EditableText), 'x');
+      await tester.tap(find.byKey(const ValueKey('claim-username')));
+      await tester.pump();
+      expect(find.textContaining('3 to 20 letters'), findsOneWidget);
+    });
+
+    testWidgets('the list keeps the requests and friends, and no field of its own', (tester) async {
+      final b = (await tester.runAsync(VouchPort(VouchWorld(), 'maya').start))!;
+      await show(tester, b, await tester.runAsync(() => me(null)) as Me);
+      expect(find.byType(EditableText), findsNothing);
+    });
+  });
+
+  // Pay to DM me (GMFB-161; lib/stardust/pay_to_dm.dart): a request paid to reach someone carries the payment's id;
+  // answering it gives the Stardust back, blocking keeps it; only a payment the relay holds, from them to this account,
+  // lifts it into Messages.
+  group('paid to reach you', () {
+    final pay1 = 'e5' * 16;
+    setUpAll(() async {
+      final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
+      await loader.load();
+    });
+    tearDown(() {
+      Words.instance.setForTest('en', const {});
+    });
+
+    /// What [port]'s relay says of payments, in the core that [seat] is.
+    StardustV2 stardust(VouchPort port, StardustRelay relay, AppCore seat) =>
+        StardustV2(api: relay.api(KeysSigner(port.keys)), wallet: Wallet(seat: seat, vault: MemoryVault(), words: () async => null, write: (_, _) async => false));
+
+    test('the request carries the payment, and accepting, declining or blocking says which way it goes', () async {
+      final world = VouchWorld(), port = VouchPort(world, 'sam'), relay = StardustRelay(), seat = port.core;
+      final sam = await port.start();
+      final v = stardust(port, relay, seat);
+      Future<void> asks(String name, String pay, String answer) async {
+        final them = await VouchPort(world, name).start();
+        await them.add('sam', pay: pay);
+        await _settle();
+        final r = sam.requests.firstWhere((b) => b.username == name);
+        expect(r.pay, pay);
+        switch (answer) {
+          case 'accept':
+            await sam.accept(r);
+          case 'decline':
+            await sam.decline(r);
+          case 'block':
+            await sam.block(r.id, username: r.username, key: r.key);
+        }
+        await _settle();
+      }
+
+      // As in the App Store's build, which doesn't follow Stardust.
+      await asks('eve', pay1, 'accept');
+      expect(relay.asked, isEmpty);
+
+      v.watch();
+      for (final (name, answer) in [('maya', 'accept'), ('lee', 'decline'), ('kim', 'block'), ('ana', 'accept')]) {
+        await asks(name, name == 'ana' ? '' : pay1, answer);
+      }
+      expect(relay.asked.map((it) => it.path).toSet(), {'/stardust/dm'});
+      expect(relay.asked.map((it) => it.body), [for (final op in ['answer', 'answer', 'keep']) {'op': op, 'id': pay1}], reason: 'an unpaid request says nothing');
+      // Kept with the friend, read back the same.
+      final kept = Buddy.fromJson(jsonDecode(jsonEncode(Buddy(id: 'x', username: 'x', key: 'k', state: 'invited', pay: pay1).toJson())) as Map);
+      expect(kept?.pay, pay1);
+    });
+
+    test('a payment counts only from the one who asked, to this account, while held', () async {
+      final world = VouchWorld(), port = VouchPort(world, 'sam');
+      final sam = await port.start(), maya = await VouchPort(world, 'maya').start();
+      await maya.add('sam', pay: pay1);
+      await _settle();
+      final r = sam.requests.single, me = port.keys.id;
+      for (final (from, to, state) in [(r.id, me, 'held'), (r.id, me, 'back'), ('f' * 32, me, 'held'), (r.id, 'f' * 32, 'held')]) {
+        final p = PayToDm(stardust: stardust(port, StardustRelay()..firstMessage = (id: pay1, from: from, to: to, n: 25, state: state), AppCore()));
+        expect(p.paidFor(r), isNull, reason: 'not asked yet');
+        await _settle();
+        expect(p.paidFor(r)?.count, (from, to, state) == (r.id, me, 'held') ? 25 : null);
+      }
+    });
+
+    for (final way in TextDirection.values) {
+      testWidgets('drawn at the top of Messages, Accept at the end of its line (${way.name})', (tester) async {
+        final world = VouchWorld(), port = VouchPort(world, 'sam');
+        late Buddies sam;
+        late PayToDm p;
+        await tester.runAsync(() async {
+          sam = await port.start();
+          final maya = await VouchPort(world, 'maya', displayName: 'Maya Chen').start();
+          await maya.add('sam', pay: pay1);
+          await _settle();
+          final r = sam.requests.single;
+          p = PayToDm(stardust: stardust(port, StardustRelay()..firstMessage = (id: pay1, from: r.id, to: port.keys.id, n: 25, state: 'held'), AppCore()))..paidFor(r);
+          await _settle();
+        });
+        final sheet = await loadSheet(tester);
+        if (way == TextDirection.rtl) Words.instance.setForTest('ar', _wordsOf('ar'));
+        await pumpScreen(tester, sheet, Align(alignment: Alignment.topCenter, child: PaidRequests(buddies: sam, pay: p)), AppState(), direction: way);
+        expect(find.byKey(const ValueKey('paid-requests')), findsOneWidget);
+        expect(find.byKey(const ValueKey('paid-maya')), findsOneWidget);
+        if (way == TextDirection.ltr) expect(find.text('Paid 25 stardust to reach you'), findsOneWidget);
+        final block = tester.getCenter(find.byKey(const ValueKey('block-maya'))).dx, accept = tester.getCenter(find.byKey(const ValueKey('accept-paid-maya'))).dx;
+        expect(way == TextDirection.ltr ? block < accept : block > accept, isTrue, reason: 'Accept last in the reading order');
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/tips/paid-requests-${way.name}.png'));
+      });
+
+      testWidgets('Settings › Privacy › Pay to DM me: the prices, and choosing one (${way.name})', (tester) async {
+        final relay = StardustRelay();
+        final p = PayToDm(stardust: stardust(VouchPort(VouchWorld(), 'sam'), relay, AppCore()));
+        final sheet = await loadSheet(tester);
+        if (way == TextDirection.rtl) Words.instance.setForTest('ar', _wordsOf('ar'));
+        await pumpScreen(tester, sheet, ListView(children: [PayToDmPane(pay: p)]), AppState(), direction: way);
+        await tester.runAsync(_settle);
+        await tester.pump();
+        expect(find.byKey(const ValueKey('pay-to-dm-price')), findsOneWidget);
+        if (way == TextDirection.ltr) {
+          await tester.tap(find.text('25'));
+          await tester.runAsync(_settle);
+          await tester.pump();
+          expect(relay.firstMessagePrice, 25);
+          expect(p.price, 25);
+        }
+        await tester.pump(const Duration(seconds: 1));
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/tips/pay-to-dm-setting-${way.name}.png'));
+      });
+    }
+  });
+}
+
+Map<String, String> _wordsOf(String lang) {
+  final en = Words.parseArb(File('assets/l10n/app_en.arb').readAsStringSync());
+  final there = Words.parseArb(File('assets/l10n/app_$lang.arb').readAsStringSync());
+  return {
+    for (final e in there.entries)
+      if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
+  };
+}

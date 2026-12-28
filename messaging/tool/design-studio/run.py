@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from urllib.parse import unquote, urlparse
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,11 +29,12 @@ if not Path('.dart_tool/package_config.json').exists():
 project = out / 'project'
 project.mkdir(exist_ok=True)
 for name in ['lib','assets','packages','shaders','test']:
+    source = ROOT / name
     link = project / name
-    if link.is_symlink() and link.resolve() != ROOT / name:
+    if link.is_symlink() and link.resolve() != source:
         link.unlink()
     if not link.exists():
-        link.symlink_to(ROOT / name, target_is_directory=True)
+        link.symlink_to(source, target_is_directory=True)
 pub = Path('pubspec.yaml').read_text()
 (project / 'pubspec.yaml').write_text(pub.replace('  assets:\n','  assets:\n    - studio_assets/images.json\n',1))
 shutil.copyfile('pubspec.lock', project / 'pubspec.lock')
@@ -40,7 +42,14 @@ config = project / '.dart_tool'
 config.mkdir(exist_ok=True)
 for name in ['package_config.json','package_graph.json','version']:
     src = ROOT / '.dart_tool' / name
-    if src.is_file():
+    if name == 'package_config.json':
+        packages = json.loads(src.read_text())
+        for package in packages['packages']:
+            uri = package['rootUri']
+            if uri.startswith('../') and uri != '../':
+                package['rootUri'] = (src.parent / uri).resolve().as_uri()
+        (config / name).write_text(json.dumps(packages))
+    elif src.is_file():
         shutil.copyfile(src, config / name)
 web = project / 'web'
 web.mkdir(exist_ok=True)
@@ -53,8 +62,8 @@ def encode(path):
 
 assets = project / 'studio_assets'
 assets.mkdir(exist_ok=True)
-images = {p.stem:encode(p) for p in Path('tool/design-studio/faces').glob('*.jpg')}
-images['cover'] = encode(Path('site/art/space/hero.webp'))
+images = {p.stem:encode(p) for p in (ROOT / 'tool/design-studio/faces').glob('*.jpg')}
+images['cover'] = encode(ROOT / 'website/public/art/space/hero.webp')
 (assets / 'images.json').write_text(json.dumps(images))
 
 if motion:
@@ -67,14 +76,23 @@ if motion:
     print('Serve with python3 -m http.server 7361 --bind 127.0.0.1 --directory build/motion-studio/web')
     sys.exit(0)
 
+# Follow the resolved editor, including local pubspec overrides.
+def package_root(name):
+    package_config = ROOT / '.dart_tool/package_config.json'
+    entries = json.loads(package_config.read_text())['packages']
+    uri = urlparse(next(p['rootUri'] for p in entries if p['name'] == name))
+    return (package_config.parent / unquote(uri.path)).resolve()
+
+notes_lib = package_root('uplink_notes') / 'lib'
+
 def snapshot():
     stamps = {}
     for folder,pattern in [('lib','**/*.dart'),('packages/glacier/lib','**/*.dart'),
                            ('packages/uplink_icons/lib','**/*.dart'),
-                           ('packages/uplink_notes/lib','**/*.dart'),('assets/css','*.css'),
-                           ('test/studio','*.dart'),('test','*shots.dart'),('test','themes_test.dart'),
+                           (notes_lib,'**/*.dart'),('assets/css','*.css'),
+                           ('test/studio','*.dart'),('test','**/*shots.dart'),('test','themes_test.dart'),
                            (out,'restart')]:
-        for path in Path(folder).glob(pattern):
+        for path in (ROOT / folder).glob(pattern):
             try:
                 stamps[path] = path.stat().st_mtime_ns
             except FileNotFoundError:

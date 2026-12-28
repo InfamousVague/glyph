@@ -1,8 +1,7 @@
-/// The banner that asks someone new to Uplink into the alpha testers' circle (Matt, 2026-11-29: "add a full width
-/// banner that pops up for new users inviting them to join the alpha circle").
+/// The banner that asks someone new to Uplink into the alpha testers' circle.
 ///
 /// - **Whom it is for** ([alphaInviteKey]): a phone marked as a new install at its first start
-///   (lib/first_start.dart), or any other install that has never been told what's new (a computer's first run). An install that was here before is not new, and is never asked.
+///   (lib/app/first_start.dart), or any other install that has never been told what's new (a computer's first run). An install that was here before is not new, and is never asked.
 /// - **Which circle**: the one that holds the invite word [alphaInviteWord] (lib/circles/invite_word.dart), looked up
 ///   on the relay each time the app starts while the banner is due. So the circle is whichever its owner gives the word
 ///   to in Circle settings › Invite word, and no build carries a circle's key. No circle with the word, or no relay:
@@ -13,12 +12,12 @@ library;
 
 import 'dart:async';
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../l10n/words.dart';
@@ -26,9 +25,9 @@ import '../../me/me.dart';
 import '../../store_build.dart';
 import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
-import '../common.dart';
-import '../shell.dart';
-import '../whats_new.dart' show changelogSeenKey;
+import '../common/common.dart';
+import '../shell/shell.dart';
+import '../shell/whats_new.dart' show changelogSeenKey;
 import 'circle_invite_card.dart' show CircleInviteButton, circleLinkElsewhere;
 import 'circle_screen.dart' show CircleRowFace, CircleScreen;
 
@@ -40,24 +39,22 @@ const alphaInviteKey = 'alpha_invite';
 const alphaInviteDue = 'due';
 const alphaInviteDone = 'done';
 
-/// Marks [app]'s install as new, to be asked into the alpha circle: said at a phone's first start
-/// (lib/first_start.dart startedFresh). One already asked, or already decided, stays as it is.
+/// Offer the alpha circle on the phone's first start. Keep any prior decision.
 void alphaInviteForNewInstall(AppState app) {
-  if (StoreBuild.on) return;
-  if (app.choice(alphaInviteKey, '').isEmpty) app.set(alphaInviteKey, alphaInviteDue);
+  _decide(app, true);
+}
+
+bool _decide(AppState app, bool newInstall) {
+  final kept = app.choice(alphaInviteKey, '');
+  final next = core.circleAlpha(kept: kept, store: StoreBuild.on, newInstall: newInstall, seen: app.choice(changelogSeenKey, '').isNotEmpty);
+  // Only the banner reads this decision on mount. Persist it without rebuilding the shell and its lists.
+  if (kept != next) app.keep(alphaInviteKey, next);
+  return !StoreBuild.on && next == alphaInviteDue;
 }
 
 /// Whether [app]'s install is still to be asked. An install not yet decided is decided here: new where it has never
 /// been told what's new (it has run no build before this one), else not.
-bool alphaInviteIsDue(AppState app) {
-  // A restored installation may already have a pending invitation. Skip the relay lookup too.
-  if (StoreBuild.on) return false;
-  final said = app.choice(alphaInviteKey, '');
-  if (said.isNotEmpty) return said == alphaInviteDue;
-  final fresh = app.choice(changelogSeenKey, '').isEmpty;
-  app.set(alphaInviteKey, fresh ? alphaInviteDue : alphaInviteDone);
-  return fresh;
-}
+bool alphaInviteIsDue(AppState app) => _decide(app, false);
 
 /// The banner, over the top of the window from edge to edge. [resolve] finds the circle's link for a word (the
 /// relay's, unless a test gives another), and [circles] the circles (the app's own).
@@ -88,7 +85,7 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
     if (_asked) return;
     _asked = true;
     final app = AppState.of(context);
-    // After this frame: deciding writes the install's answer down, which tells whoever listens to its choices.
+    // Look up the invite after the first frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && alphaInviteIsDue(app)) unawaited(_find());
     });
@@ -106,7 +103,7 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
     try {
       link = await (widget.resolve ?? InviteWords().resolve)(alphaInviteWord);
     } catch (_) {
-      if (!last && mounted) _again = Timer(const Duration(minutes: 1), () => unawaited(_find(last: true)));
+      if (core.circleAlphaRetry(last) case final delay? when mounted) _again = Timer(Duration(milliseconds: delay), () => unawaited(_find(last: true)));
       return;
     }
     if (!mounted || link == null) return;
@@ -120,20 +117,20 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
   }
 
   void _done() {
-    AppState.of(context).set(alphaInviteKey, alphaInviteDone);
+    AppState.of(context).keep(alphaInviteKey, alphaInviteDone);
     if (mounted) setState(() => _circle = null);
   }
 
-  void _join() {
+  Future<void> _join() async {
     final link = _link;
     if (link == null) return;
     final shell = AppShell.maybeOf(context) ?? AppShellState.live;
-    final c = _circles.joinLink(link);
     _done();
+    final c = await _circles.joinLink(link);
     if (c == null) return;
     if (shell != null) {
       shell.openCircle(c, land: true);
-    } else {
+    } else if (mounted) {
       push<void>(context, (_) => CircleScreen(seed: c.seed));
     }
   }
@@ -146,14 +143,18 @@ class _AlphaInviteBannerState extends State<AlphaInviteBanner> {
       listenable: Listenable.merge([_circles, Voice.instance, Me.instance]),
       builder: (context, _) {
         // In it already, by a link or a friend's invite: nothing to ask.
-        if (_circles.bySeed(c.seed) != null) {
+        final show = core.circleBanner(
+          ringing: Voice.instance.ringing != null, tab: false, invite: _circles.invite != null, offer: false,
+          alpha: true, joined: _circles.bySeed(c.seed) != null, named: widget.named?.call() ?? Me.instance.username != null,
+        );
+        if (show == core.CircleBanner.joined) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _done();
           });
           return const SizedBox.shrink();
         }
         // A call ringing and a friend's invite are the more pressing; and nobody is asked before they have a name here.
-        if (Voice.instance.ringing != null || _circles.invite != null || !(widget.named?.call() ?? Me.instance.username != null)) return const SizedBox.shrink();
+        if (show != core.CircleBanner.alpha) return const SizedBox.shrink();
         return AlphaInviteStrip(circle: c, onJoin: _join, onClose: _done);
       },
     );
@@ -169,7 +170,7 @@ class AlphaInviteStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final name = circle.name.trim().isEmpty ? 'Alpha Testers' : circle.name.trim();
+    final name = core.screenCircleDraft(circle.name, 'Alpha Testers');
     final title = 'Join {circle}'.tf({'circle': name});
     final line = 'Meet the people testing Uplink and see what is coming.'.t;
     return Container(
@@ -203,7 +204,7 @@ class AlphaInviteStrip extends StatelessWidget {
             semanticLabel: 'Not now'.t,
             builder: (context, state) => Padding(
               padding: EdgeInsets.all(t.space(2)),
-              child: AppIcon(Lucide.x, size: 18, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
+              child: AppIcon(Lucide.x, size: 18, color: t.color(state.pressed ? 'app-ink' : 'app-ink-3')),
             ),
           ),
         ]),

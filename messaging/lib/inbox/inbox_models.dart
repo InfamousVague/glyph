@@ -1,19 +1,8 @@
 import 'package:meta/meta.dart';
+import 'package:uplink_core/uplink_core.dart' show linkedMediaKind, LinkedView, linkedMatches;
 
 /// Where a network stands.
-enum InboxState {
-  /// This build cannot run it (Telegram without its app id, or without its library on this computer).
-  unavailable,
-
-  /// Not signed in.
-  signedOut,
-
-  /// Partway through signing in: [InboxNetwork.step] says what it waits for.
-  signingIn,
-
-  /// Signed in, and its chats arriving.
-  ready,
-}
+typedef InboxState = LinkedView;
 
 /// What a sign-in waits for next.
 /// [elsewhere]: waiting for another device signed in to the account to approve this one (Telegram's login link).
@@ -38,6 +27,7 @@ class InboxChat {
     this.cold = false,
     this.flag,
     this.muted = false,
+    this.listed = true,
   });
 
   /// [InboxNetwork.id] of the network it is on.
@@ -75,6 +65,9 @@ class InboxChat {
   /// Muted on the network itself (Telegram's own mute): no notification from Uplink either (lib/inbox/alerts.dart).
   final bool muted;
 
+  /// Whether the network lists the conversation, even when opened directly.
+  final bool listed;
+
   /// With what a new message or a read changes; the rest (pinned, muted, the stranger marks) as it is.
   InboxChat copyWith({String? title, DateTime? date, String? snippet, int? unread, String? avatar, bool? lastFromMe}) => InboxChat(
     network: network,
@@ -92,17 +85,19 @@ class InboxChat {
     cold: cold,
     flag: flag,
     muted: muted,
+    listed: listed,
   );
 }
 
-/// A picture, video, sound or file in an [InboxMessage] (Matt, 2026-11-15: "Is it possible to send and receive
-/// attachments through telegram too?"). [path] is the file on this device once the network has brought it down
+/// A picture, video, sound or file in an [InboxMessage]. [path] is the file on this device once the network has
+/// brought it down
 /// ([InboxNetwork.fileOf]); [thumbPath] a small picture of a video, where it has one.
 @immutable
 class InboxMedia {
   const InboxMedia({
     required this.kind,
     required this.fileId,
+    this.mime,
     this.path,
     this.name,
     this.size = 0,
@@ -113,20 +108,13 @@ class InboxMedia {
     this.thumbPath,
   });
 
-  /// "photo", "sticker", "video", "audio" or "file". A sticker is a picture drawn on its own, with no bubble round it
-  /// (Matt, 2026-11-20: "stickers in telegram chat and others render inside chat bubbles instead of transparent
-  /// backgrounds when sent and when recieved").
+  /// "photo", "sticker", "video", "audio" or "file". A sticker is a picture drawn on its own, with no bubble round it.
   final String kind;
 
   /// The kind a file of [mime] is shown as; [sticker] where the network said it is one.
-  static String kindOf(String mime, {bool sticker = false}) => mime.startsWith('image/')
-      ? (sticker ? 'sticker' : 'photo')
-      : mime.startsWith('video/')
-      ? 'video'
-      : mime.startsWith('audio/')
-      ? 'audio'
-      : 'file';
+  static String kindOf(String mime, {bool sticker = false}) => linkedMediaKind(mime, sticker).name;
   final int fileId;
+  final String? mime;
   final String? path;
   final String? name;
   final int size, width, height;
@@ -141,6 +129,7 @@ class InboxMedia {
   InboxMedia withPath(int file, String path) => InboxMedia(
     kind: kind,
     fileId: fileId,
+    mime: mime,
     path: file == fileId ? path : this.path,
     name: name,
     size: size,
@@ -163,9 +152,8 @@ class InboxReaction {
   final bool mine;
 }
 
-/// One "@…" in a message's words that names a person on the network (Matt, 2026-11-19: "when clicking on a @mention
-/// anywhere including signal and telegram chats show this profile popup with actions available for the user in context
-/// of where it's placed"). [start] and [length] are UTF-16 offsets into [InboxMessage.text], as Dart's string indices
+/// One "@…" in a message's words that names a person on the network. [start] and [length] are UTF-16 offsets into
+/// [InboxMessage.text], as Dart's string indices
 /// are; [user] is the network's own id for the person ('' where only a username is known), [username] their username
 /// without the '@' ('' where only an id is known).
 @immutable
@@ -187,8 +175,7 @@ class InboxMention {
   String toString() => 'InboxMention($start+$length, user: $user, username: $username)';
 }
 
-/// What a network's API says of a person, for the profile card a tapped @mention opens (Matt, 2026-11-19: "when using
-/// telegram and other outside apps we should proxy through any profile information their APIs make available").
+/// What a network's API says of a person, for the profile card a tapped @mention opens.
 @immutable
 class InboxProfile {
   const InboxProfile({
@@ -231,6 +218,7 @@ class InboxProfile {
 class InboxMessage {
   const InboxMessage({
     required this.id,
+    this.localId,
     required this.text,
     required this.date,
     required this.mine,
@@ -258,16 +246,27 @@ class InboxMessage {
     this.cards = const [],
     this.cardsOnly = false,
     this.via,
+    this.stays = false,
+    this.unsends = false,
   });
   final String id;
+
+  /// Whether it stays where it is, as far as its network says: nobody set it to go by itself.
+  final bool stays;
+
+  /// Whether the account can take it back for everyone.
+  final bool unsends;
+
+  /// Stable identity of an optimistic row while its network ID changes.
+  final String? localId;
+  String get rowId => localId ?? id;
 
   /// In a chat of one person's chats put together (lib/inbox/merged_chats.dart), where it came or went: the network's
   /// id ('telegram'), 'uplink' for an Uplink friend's, 'sms' for a text. Null in a network's own chat.
   final String? via;
 
   /// What an app lays out beside its words (Slack's attachments and blocks: an alert's colour, title, fields and
-  /// links), drawn under them as cards (lib/ui/inbox_cards.dart; Matt, 2026-12-09: "get bot messages to show the
-  /// detail cards under messages like updates I get from staging alerts"). [cardsOnly] where [text] is only the
+  /// links), drawn under them as cards (lib/ui/inbox/inbox_cards.dart). [cardsOnly] where [text] is only the
   /// cards' own summary, for a list's preview: the cards are shown and not the words again.
   final List<InboxCard> cards;
   final bool cardsOnly;
@@ -276,7 +275,7 @@ class InboxMessage {
   String get shownText => cardsOnly && cards.isNotEmpty ? '' : text;
 
   /// The message whose thread this is in, by its [id], where the network keeps a thread's replies apart from the chat
-  /// (Slack, Google Chat; Matt, 2026-12-02: "support threads from other app integrations like slack"); null for one in
+  /// (Slack, Google Chat); null for one in
   /// the chat itself, the message a thread hangs from among them. Shown in that thread, with a line under the message
   /// it hangs from saying how many (lib/inbox/threads.dart).
   final String? thread;
@@ -292,8 +291,7 @@ class InboxMessage {
   /// Who wrote it, as the network's own id for them (Telegram's user id, Signal's ACI), where known; '' else.
   final String senderId;
 
-  /// Changed by whoever wrote it since it was sent (Matt, 2026-11-17: "Add support for edited messages on telegram and
-  /// signal and the ability to see the original message"), and what it said before, the first first: [original] is
+  /// Changed by whoever wrote it since it was sent, and what it said before, the first first: [original] is
   /// what was sent. Empty where it was edited before this device saw it: the network keeps no earlier words.
   final bool edited;
   final List<String> versions;
@@ -303,8 +301,7 @@ class InboxMessage {
   /// name): drawn as a small line across the middle, not a bubble, as the network's own app does.
   final bool event;
 
-  /// Its reactions, a kind each (Matt, 2026-11-17: "Id like to be able to reply to messages as well as react to
-  /// telegram and signal messages").
+  /// Its reactions, a kind each.
   final List<InboxReaction> reactions;
 
   /// The message it answers, by [id], and what that one said and who said it, where the network tells.
@@ -326,8 +323,9 @@ class InboxMessage {
 }
 
 /// One of an app's cards under a message ([InboxMessage.cards]), as Slack's attachments and Block Kit lay one out:
-/// a colour down its edge, a line above it, who it is from, a title (a link where [link] is given), words, labelled
-/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address.
+/// the app's colour, a line above it, who it is from, a title (a link where [link] is given), words, labelled
+/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address: a web page's
+/// alone, of what a helper gives. What only this app may do is never read from one.
 @immutable
 class InboxCard {
   const InboxCard({
@@ -345,66 +343,14 @@ class InboxCard {
     this.buttons = const [],
   });
 
-  /// As a helper gives one: `{"color": "#rrggbb", "pretext", "author", "title", "link", "text", "fields": [{"title",
-  /// "value", "short"}], "footer", "ts" (ms), "buttons": [{"text", "url"}]}`.
-  factory InboxCard.of(Map m) {
-    final hex = '${m['color'] ?? ''}'.replaceFirst('#', '');
-    final rgb = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
-    final ts = (m['ts'] as num?)?.toInt();
-    String s(String k) => '${m[k] ?? ''}'.trim();
-    return InboxCard(
-      color: rgb == null ? null : 0xFF000000 | rgb,
-      pretext: s('pretext'),
-      author: s('author'),
-      title: s('title'),
-      link: _web(s('link')),
-      source: _web(s('source')),
-      images: [
-        if (m['images'] case final List images)
-          for (final image in images)
-            if (image is Map)
-              if (_web(image['url']) case final url?) (url: url, alt: '${image['alt'] ?? ''}'.trim()),
-      ],
-      text: s('text'),
-      fields: [
-        for (final f in (m['fields'] as List? ?? const []))
-          if (f is Map) InboxCardField('${f['title'] ?? ''}'.trim(), '${f['value'] ?? ''}'.trim(), short: f['short'] == true),
-      ],
-      footer: s('footer'),
-      date: ts == null || ts <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ts),
-      buttons: [
-        for (final b in (m['buttons'] as List? ?? const []))
-          if (b is Map)
-            if (_web(b['url']) case final url?) (text: '${b['text'] ?? url}', url: url),
-      ],
-    );
-  }
-
   /// 0xAARRGGBB, where the app gave one.
   final int? color;
   final String pretext, author, title, text, footer;
   final String? link, source;
   final List<({String url, String alt})> images;
-
-  // Helper-supplied buttons may open web pages only. Local app actions are
-  // created directly by the app and never decoded from a bridge.
-  static String? _web(Object? value) {
-    if (value is! String) return null;
-    final uri = Uri.tryParse(value.trim());
-    return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty && uri.userInfo.isEmpty
-        ? value.trim()
-        : null;
-  }
-
   final List<InboxCardField> fields;
   final DateTime? date;
   final List<({String text, String url})> buttons;
-
-  /// Every card in [list], a helper's `cards`.
-  static List<InboxCard> listOf(Object? list) => [
-    for (final c in (list as List? ?? const []))
-      if (c is Map) InboxCard.of(c),
-  ];
 }
 
 /// One labelled value on an [InboxCard].
@@ -415,9 +361,8 @@ class InboxCardField {
   final bool short;
 }
 
-/// Someone in a network's own contacts (Matt, 2026-11-16: "Show telegram and signal contacts when linked with icons to
-/// show which each is and filters, where contacts can be messages on multiple platforms as which you like to use when
-/// stating a conversation"). lib/inbox/people.dart puts them together with the phone's contacts, by number or name.
+/// Someone in a network's own contacts. lib/inbox/people.dart puts them together with the phone's contacts, by number
+/// or name.
 @immutable
 class InboxContact {
   const InboxContact({
@@ -463,24 +408,9 @@ class LookupPermission implements Exception {
   final String message;
 }
 
-/// One complete international number, never a prefix or a list.
-String? lookupNumber(String query) {
-  final phone = query.trim().replaceAll(RegExp(r'[\s().-]'), '');
-  return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phone) ? phone : null;
-}
-
 /// Whether [c] answers [query]: by name, by handle (with its '@' or without), or by three or more digits of a number.
 /// Nobody answers nothing.
-bool contactAnswers(InboxContact c, String query) {
-  final q = query.trim().toLowerCase();
-  if (q.isEmpty) return false;
-  if (c.name.toLowerCase().contains(q)) return true;
-  final h = c.handle?.toLowerCase();
-  final bare = q.startsWith('@') ? q.substring(1) : q;
-  if (h != null && bare.isNotEmpty && h.contains(bare)) return true;
-  final digits = q.replaceAll(RegExp(r'\D'), '');
-  return digits.length >= 3 && (c.number ?? '').replaceAll(RegExp(r'\D'), '').contains(digits);
-}
+bool contactAnswers(InboxContact c, String query) => linkedMatches(name: c.name, handle: c.handle, number: c.number, query: query);
 
 /// A code to type on Microsoft's page ([page]) to sign in, good until [until].
 class TeamsCode {
@@ -490,22 +420,85 @@ class TeamsCode {
   final DateTime until;
 }
 
-bool sameInboxChats(List<InboxChat> a, List<InboxChat> b) {
+/// Whether [a] and [b] say the same in every field, drawn or not: most networks make a chat's messages anew at each
+/// event, and a line whose message says what it said is drawn as it was (InboxSaid, lib/ui/inbox/inbox_ui.dart). A field
+/// added to a message, or to what is in one, has to be added here, or a line goes stale when it changes
+/// (test/inbox/perf_audit6_inbox3_test.dart reads the fields from this file). Of a reaction's names only whether there are
+/// any is looked at: who gave it is asked of the message as it is then.
+bool sameInboxMessage(InboxMessage a, InboxMessage b) =>
+    identical(a, b) ||
+    a.id == b.id &&
+        a.localId == b.localId &&
+        a.via == b.via &&
+        a.text == b.text &&
+        a.date == b.date &&
+        a.mine == b.mine &&
+        a.sender == b.sender &&
+        a.senderId == b.senderId &&
+        a.state == b.state &&
+        a.event == b.event &&
+        a.edited == b.edited &&
+        a.pinned == b.pinned &&
+        a.mentioned == b.mentioned &&
+        a.broadcast == b.broadcast &&
+        a.unreadReply == b.unreadReply &&
+        a.thread == b.thread &&
+        a.replyCount == b.replyCount &&
+        a.lastReply == b.lastReply &&
+        a.replyAuthor == b.replyAuthor &&
+        a.replyTo == b.replyTo &&
+        a.replyText == b.replyText &&
+        a.replySender == b.replySender &&
+        a.cardsOnly == b.cardsOnly &&
+        a.stays == b.stays &&
+        a.unsends == b.unsends &&
+        _each(a.replyUsers, b.replyUsers, _equal) &&
+        _each(a.versions, b.versions, _equal) &&
+        _each(a.mentions, b.mentions, _equal) &&
+        _each(a.reactions, b.reactions, _sameReaction) &&
+        _each(a.media, b.media, _sameMedia) &&
+        _each(a.cards, b.cards, _sameCard);
+
+bool _equal(Object? a, Object? b) => a == b;
+
+bool _each<T>(List<T> a, List<T> b, bool Function(T a, T b) same) {
+  if (identical(a, b)) return true;
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
-    final x = a[i], y = b[i];
-    if (x.id != y.id ||
-        x.title != y.title ||
-        x.snippet != y.snippet ||
-        x.unread != y.unread ||
-        x.date != y.date ||
-        x.avatar != y.avatar ||
-        x.lastFromMe != y.lastFromMe ||
-        x.group != y.group ||
-        x.pinned != y.pinned ||
-        x.muted != y.muted) {
-      return false;
-    }
+    if (!same(a[i], b[i])) return false;
   }
   return true;
 }
+
+bool _sameReaction(InboxReaction a, InboxReaction b) =>
+    a.emoji == b.emoji && a.count == b.count && a.mine == b.mine && (a.loadNames == null) == (b.loadNames == null);
+
+bool _sameMedia(InboxMedia a, InboxMedia b) =>
+    a.kind == b.kind &&
+    a.fileId == b.fileId &&
+    a.mime == b.mime &&
+    a.path == b.path &&
+    a.name == b.name &&
+    a.size == b.size &&
+    a.width == b.width &&
+    a.height == b.height &&
+    a.duration == b.duration &&
+    a.thumbId == b.thumbId &&
+    a.thumbPath == b.thumbPath;
+
+/// The kind of card counts too: only the app's own task cards may act (AssistantTaskCard), and what such a one has of
+/// its own, the network it acts for, is the one its message is from.
+bool _sameCard(InboxCard a, InboxCard b) =>
+    a.runtimeType == b.runtimeType &&
+    a.color == b.color &&
+    a.pretext == b.pretext &&
+    a.author == b.author &&
+    a.title == b.title &&
+    a.text == b.text &&
+    a.footer == b.footer &&
+    a.link == b.link &&
+    a.source == b.source &&
+    a.date == b.date &&
+    _each(a.images, b.images, _equal) &&
+    _each(a.buttons, b.buttons, _equal) &&
+    _each(a.fields, b.fields, (x, y) => x.title == y.title && x.value == y.value && x.short == y.short);

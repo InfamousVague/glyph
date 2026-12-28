@@ -4,11 +4,10 @@ import FlutterMacOS
 import Security
 
 /// The Mac app's own updates (lib/desktop/updates.dart), so a copy that is installed is never installed again by
-/// hand (Matt, 2026-11-13: "install the app on my mac and make sure it has OTA updates so we don't need to reinstall
-/// again"). This is Ghost.md's Mac updater (macos/Runner/UpdatesChannel.swift at the repository's root, proven there
+/// hand. This is Ghost.md's Mac updater (macos/Runner/UpdatesChannel.swift at the repository's root, proven there
 /// since 2026-10-24) with this app's names and places; the steps are the same.
 ///
-/// WHAT IT IS HANDED is the zip `https://satellite.im/mac.json` describes (tool/release-mac.mjs), which Dart
+/// WHAT IT IS HANDED is the zip `https://satellite.im/mac.json` describes (tool/release/release-mac.mjs), which Dart
 /// downloaded, with the size and SHA-256 that description gives. Here it is first held to both. Then what only the
 /// Mac can answer is asked of what came out of the zip, before the running app is touched at all:
 /// - that it is one app, with this app's bundle id, and a `CFBundleVersion` above this one's (never a step back);
@@ -76,11 +75,11 @@ final class UpdatesChannel: NSObject {
     return caches.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.infamousvague.ghostmessaging.mac", isDirectory: true)
   }
 
-  /// `<cache>/updates`: where Dart keeps the download (Dart empties it before each).
+  /// `<cache>/updates`: where Dart keeps the last package for reuse on the next update.
   static var downloads: URL? { cache?.appendingPathComponent("updates", isDirectory: true) }
 
-  /// `<cache>/update-install`: what an install leaves for the next launch and for its helper. Not [downloads], which
-  /// Dart empties.
+  /// `<cache>/update-install`: what an install leaves for the next launch and for its helper. Kept separate
+  /// from the package cache that Dart manages.
   static var state: URL? { cache?.appendingPathComponent("update-install", isDirectory: true) }
 
   /// The hidden folder an update is unpacked into, beside [app]: `.Uplink.app-update`, or `.Ghost Messaging.app-update` beside a copy installed under that name.
@@ -171,7 +170,8 @@ final class UpdatesChannel: NSObject {
     defer { try? handle.close() }
     var hasher = SHA256()
     while true {
-      let chunk = handle.readData(ofLength: 1 << 20)
+      // A queue has no pool of its own around its work: without one here every piece read stayed until the end.
+      let chunk = autoreleasepool { handle.readData(ofLength: 1 << 20) }
       if chunk.isEmpty { break }
       hasher.update(data: chunk)
     }

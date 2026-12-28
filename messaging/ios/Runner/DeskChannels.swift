@@ -8,7 +8,7 @@ import UIKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-/// The Mac's DeskChannels.swift (macos/Runner), for the iPhone (Matt, 2026-11-15: "port the app to work on iOS"): what
+/// The Mac's DeskChannels.swift (macos/Runner), for the iPhone: what
 /// the app asks of iOS itself (lib/desktop/platform.dart): the iPhone's name, the Keychain for the pairing's key, and
 /// Bonjour to find the Android phone on the local network. Everything else, the sealing and the connections, is
 /// Dart (lib/desktop/link), so it is the same code the tests run.
@@ -48,9 +48,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
       case "videoFrame":
-        // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos having a
-        // frame from the first minute of the video"): a tenth of the way in, at least a second, never past the first
-        // minute; at most 480 across. Nil where AVFoundation can't read it.
+        // A frame of the video at `path` as a PNG, for its preview in a Files space: a tenth of the way in, at least
+        // a second, never past the first minute; at most 480 across. Nil where AVFoundation can't read it.
         guard let path = args["path"] as? String else { return result(nil) }
         DispatchQueue.global(qos: .userInitiated).async {
           let png = videoFramePNG(path)
@@ -94,8 +93,8 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         DeskSecurityKey.make(args) { result($0) }
       case "lockKeyAsk":
         DeskSecurityKey.ask(args) { result($0) }
-      // What the message field has on a Mac that the phone has from Android: pictures to choose, the Mac's own
-      // emoji, and a voice message to record and to play (DeskSound.swift).
+      // What the message field has on a Mac that the phone has from Android: pictures to choose, and a voice
+      // message to record and to play (DeskSound.swift).
       case "pickPictures":
         self?.pickPictures(most: args["most"] as? Int ?? 5) { result($0) }
       // Waking the app while it is closed (lib/standalone/wake.dart): asked once, then Apple's token comes to
@@ -107,9 +106,6 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
             result(granted)
           }
         }
-      case "emoji":
-        // The iPhone's keyboard has its own emoji key.
-        result(nil)
       case "voiceStart":
         DeskSound.shared.start(most: args["bytes"] as? Int ?? 0) { result($0) }
       case "voiceLevel":
@@ -129,7 +125,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         result(nil)
       case "voiceLength":
         result((args["bytes"] as? FlutterStandardTypedData).map { DeskSound.length(of: $0.data) } ?? 0)
-      // A video in a message (DeskVideo.swift): a picture of where it starts, and a window that plays it.
+      // A video in a message (DeskVideo.swift): a picture of where it starts.
       case "videoPreview":
         guard let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data else { return result(nil) }
         let id = args["id"] as? Int ?? 0, ext = args["ext"] as? String ?? "mp4"
@@ -137,9 +133,6 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
           let made = DeskVideo.preview(data: bytes, id: id, ext: ext)
           DispatchQueue.main.async { result(made) }
         }
-      case "videoPlay":
-        guard let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data else { return result("no video") }
-        result(DeskVideo.shared.play(data: bytes, id: args["id"] as? Int ?? 0, ext: args["ext"] as? String ?? "mp4", title: args["title"] as? String ?? "Video"))
       case "browse":
         self?.browse()
         result(nil)
@@ -331,7 +324,7 @@ func videoFramePNG(_ path: String) -> Data? {
 /// Apple makes the client data itself (with the challenge in it), so the `clientDataHash` Dart passes is not used, and
 /// `clientData` goes back for Dart to hash. Apple lets the app ask for satellite.im's credentials only where its
 /// entitlements name `webcredentials:satellite.im` and satellite.im's apple-app-site-association names the app
-/// (site/.well-known). Cancelled, timed out, refused or failed: nil.
+/// (website/public/.well-known). Cancelled, timed out, refused or failed: nil.
 final class DeskSecurityKey: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
   /// The one asking, kept until the key has answered: the controller does not keep its delegate.
   private static var asking: DeskSecurityKey?

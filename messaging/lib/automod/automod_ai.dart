@@ -1,6 +1,4 @@
-// A local model's second look at what the automod held (Matt, 2026-12-11: "it should be able to use non LLM models
-// for quick flagging then review them with a local AI running on the admin panel (or on a relay later) but the base
-// moderation should be able to be good enough without the AI review").
+// A local model's second look at what the automod held.
 //
 // The automod stands on its own; this only advises. Its answer is one of [AutomodAiCall]'s, with a reason, shown beside
 // a held message in the review list. Where a space's rules say `act`, a moderator's device that has a model lets
@@ -13,11 +11,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:ghost_relay/automod/automod.dart' show AutomodAi;
+import 'package:uplink_core/uplink_core.dart' show Verdict;
+import 'package:uplink_core/uplink_core.dart' as rust;
 
 import '../ai/qwen.dart';
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import '../voice/hangout.dart';
-import 'automod.dart';
 
 /// What the model makes of a held message.
 enum AutomodAiCall {
@@ -33,55 +33,28 @@ enum AutomodAiCall {
 
 /// A model's answer, and why, in a sentence.
 class AutomodAiReview {
-  const AutomodAiReview(this.call, this.why);
-  final AutomodAiCall call;
+  const AutomodAiReview(this.answer, this.why);
+  final AutomodAiCall answer;
   final String why;
 }
 
 /// What a category reads as, for the model and for people.
-const automodCategoryWords = {
-  'slur': 'a slur',
-  'hate': 'hate against a group',
-  'threat': 'a threat',
-  'selfharm': 'urging someone to hurt themselves',
-  'harassment': 'abuse aimed at someone',
-  'sexual': 'sexual harassment',
-  'profanity': 'swearing',
-  'spam': 'spam or a scam',
-  'custom': "one of the space's own words",
-};
-
-/// The question every model is asked: one word first, so the answer is read alike from any of them.
-const automodAiQuestion =
-    'You check messages from a group chat that a word filter flagged. Decide whether the message really breaks the rules: '
-    'slurs or hate against people for who they are, abuse aimed at someone, threats, urging someone to hurt themselves, '
-    'sexual harassment, or scams. Quoting or discussing such words, condemning them, words used in another sense, jokes '
-    'with no one targeted, and ordinary swearing do not break the rules. '
-    'Answer with one word, FINE, BREAKS or UNSURE, then a dash and one short sentence saying why.';
-
-/// The words the model is given: what the filter found, then the message.
-String automodAiPrompt(String text, AutomodVerdict v) {
-  final found = {for (final r in v.reasons) automodCategoryWords[r.category] ?? r.category}.join(', ');
-  return 'The filter flagged it for: $found.\nMessage:\n$text';
-}
-
-/// A model's answer, read: its first word, and what follows as why. Null where it gave none of the three.
+final automodAiQuestion = rust.spaceReviewQuestion();
+String automodAiPrompt(String text, Verdict v) => rust.spaceReviewPrompt(text, v);
 AutomodAiReview? automodAiRead(String? said) {
   if (said == null) return null;
-  final m = RegExp(r'^\W*(fine|breaks|unsure)\b\W*(.*)$', caseSensitive: false, dotAll: true).firstMatch(said.trim());
-  if (m == null) return null;
-  final call = AutomodAiCall.values.byName(m.group(1)!.toLowerCase());
-  final why = m.group(2)!.trim().split('\n').first;
-  return AutomodAiReview(call, why.length > 200 ? '${why.substring(0, 199)}…' : why);
+  return _answer(rust.spaceReviewAnswer(said));
 }
 
-/// Where a moderator's device asks: the app's model, or a server on this computer.
+AutomodAiReview? _answer(rust.Review? answer) =>
+    answer == null ? null : AutomodAiReview(AutomodAiCall.values.byName(answer.opinion.name), answer.why);
+
 abstract class AutomodReviewer {
   /// A short name for the review list: "Qwen on this device", "llama3.2 at localhost:11434".
   String get label;
 
   /// What the model makes of [text], held as [v]; null where it couldn't answer.
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v);
+  Future<AutomodAiReview?> review(String text, Verdict v);
 }
 
 /// The app's own model, where this device has it downloaded (Settings › AI).
@@ -90,8 +63,7 @@ class AppleReviewer implements AutomodReviewer {
   @override
   String get label => 'Apple Intelligence';
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async => automodAiRead(
-      await LocalAi.instance.review(automodAiQuestion, automodAiPrompt(text, v)));
+  Future<AutomodAiReview?> review(String text, Verdict v) async => automodAiRead(await LocalAi.instance.review(automodAiQuestion, automodAiPrompt(text, v)));
 }
 
 class QwenReviewer implements AutomodReviewer {
@@ -99,62 +71,78 @@ class QwenReviewer implements AutomodReviewer {
   @override
   String get label => '${Qwen.instance.active?.label ?? 'Qwen'} on this device';
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async => automodAiRead(await Qwen.instance.answer(automodAiQuestion, automodAiPrompt(text, v)));
+  Future<AutomodAiReview?> review(String text, Verdict v) async => automodAiRead(await Qwen.instance.answer(automodAiQuestion, automodAiPrompt(text, v)));
 }
 
 /// A server on this computer that speaks OpenAI's chat completions: `http://127.0.0.1:11434/v1` for Ollama,
 /// `http://127.0.0.1:8080/v1` for llama-server.
 class LocalServerReviewer implements AutomodReviewer {
-  LocalServerReviewer(this.base, this.model, {HttpClient? client}) : _client = client ?? HttpClient();
+  LocalServerReviewer(this.base, this.model, {HttpClient? client}) : _client = client, _ownsClient = client == null;
   final Uri base;
   final String model;
-  final HttpClient _client;
+  HttpClient? _client;
+  final bool _ownsClient;
+  bool _closed = false;
+
+  HttpClient _http() => _client ??= HttpClient();
+
+  /// Closes the underlying [HttpClient] when owned by this reviewer.
+  void close({bool force = false}) {
+    if (_closed) return;
+    _closed = true;
+    if (_ownsClient) {
+      _client?.close(force: force);
+      _client = null;
+    }
+  }
 
   /// Whether [u] is on this computer: nothing a moderator reviews is sent anywhere else.
-  static bool local(Uri u) => (u.scheme == 'http' || u.scheme == 'https') && const {'localhost', '127.0.0.1', '::1', '[::1]'}.contains(u.host);
+  static bool local(Uri u) => rust.spaceReviewLocal(u.scheme, u.host);
 
-  /// The usual servers' addresses, to offer.
   static final ollama = Uri.parse('http://127.0.0.1:11434/v1'), llamaServer = Uri.parse('http://127.0.0.1:8080/v1');
 
   @override
   String get label => '$model at ${base.host}:${base.port}';
 
   @override
-  Future<AutomodAiReview?> review(String text, AutomodVerdict v) async {
-    if (!local(base)) return null;
-    try {
-      final req = await _client.postUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/chat/completions')).timeout(const Duration(seconds: 5));
-      req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({
-        'model': model,
-        'temperature': 0,
-        'max_tokens': 80,
-        'messages': [
-          {'role': 'system', 'content': automodAiQuestion},
-          {'role': 'user', 'content': automodAiPrompt(text, v)},
-        ],
-      }));
-      final res = await req.close().timeout(const Duration(seconds: 60));
-      if (res.statusCode != 200) return null;
-      final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
-      final said = ((body['choices'] as List).first as Map)['message']['content'];
-      return automodAiRead(said is String ? said : null);
-    } catch (_) {
-      return null;
-    }
+  Future<AutomodAiReview?> review(String text, Verdict v) async {
+    final body = await _read(prompt: automodAiPrompt(text, v));
+    return body == null ? null : _answer(rust.spaceReviewReply(body));
   }
 
-  /// The models the server has, by name; empty where it can't be reached.
+  /// The models the server has, by name. A temporary client does not keep a connection open.
   Future<List<String>> models() async {
-    if (!local(base)) return const [];
+    final body = await _read();
+    return body == null ? const [] : rust.spaceReviewModels(body);
+  }
+
+  Future<String?> _read({String? prompt}) async {
+    if (_closed) return null;
+    final plan = rust.spaceReviewRequest(scheme: base.scheme, host: base.host, path: base.path, model: model, prompt: prompt);
+    if (plan == null) return null;
+    final transient = plan.body == null && _ownsClient && _client == null;
+    final client = transient ? HttpClient() : _http();
+    var ok = false;
     try {
-      final req = await _client.getUrl(base.replace(path: '${base.path.replaceAll(RegExp(r'/+$'), '')}/models')).timeout(const Duration(seconds: 3));
-      final res = await req.close().timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return const [];
-      final body = jsonDecode(await res.transform(utf8.decoder).join()) as Map;
-      return [for (final m in body['data'] as List) if (m is Map && m['id'] is String) m['id'] as String];
+      final url = base.replace(path: plan.path);
+      final req = await (plan.body == null ? client.getUrl(url) : client.postUrl(url)).timeout(Duration(milliseconds: plan.connectMs));
+      if (plan.body case final body?) {
+        req.headers.contentType = ContentType.json;
+        req.write(body);
+      }
+      final res = await req.close().timeout(Duration(milliseconds: plan.waitMs));
+      if (!rust.spaceReviewOk(res.statusCode)) {
+        await res.drain<void>();
+        ok = true;
+        return null;
+      }
+      final body = await res.transform(utf8.decoder).join();
+      ok = true;
+      return body;
     } catch (_) {
-      return const [];
+      return null;
+    } finally {
+      if (transient) client.close(force: !ok);
     }
   }
 }
@@ -163,8 +151,11 @@ class LocalServerReviewer implements AutomodReviewer {
 /// answer once asked. Where a space's rules say `act`, it asks of what is held there as it comes, and lets through
 /// what the model calls fine ([watch]).
 class AutomodAssistant extends ChangeNotifier {
-  AutomodAssistant._();
-  static final AutomodAssistant instance = AutomodAssistant._();
+  AutomodAssistant({bool? appleDevice}) : appleDevice = appleDevice ?? LocalAi.appleDevice;
+  static final AutomodAssistant instance = AutomodAssistant();
+
+  /// Which local model providers the device offers.
+  final bool appleDevice;
 
   /// Where the choice is kept: `automod_ai` (off, qwen, server), `automod_ai_url`, `automod_ai_model`.
   String Function(String key, String fallback)? _choice;
@@ -173,7 +164,7 @@ class AutomodAssistant extends ChangeNotifier {
   void start({required String Function(String key, String fallback) choice, required void Function(String key, String value) set}) {
     _choice = choice;
     _set = set;
-    notifyListeners();
+    _changedReviewer();
   }
 
   String get kind => _choice?.call('automod_ai', 'off') ?? 'off';
@@ -183,25 +174,63 @@ class AutomodAssistant extends ChangeNotifier {
   /// Asks nothing, the app's own model, or a server on this computer ([url] and [model]); a server elsewhere is refused.
   bool choose(String kind, {Uri? url, String? model}) {
     final set = _set;
-    if (set == null || !const {'off', 'apple', 'qwen', 'server'}.contains(kind)) return false;
-    if (kind != 'off' && (kind == 'apple') != LocalAi.appleDevice) return false;
-    if (kind == 'server' && (url == null || !LocalServerReviewer.local(url) || (model ?? '').isEmpty)) return false;
+    if (set == null || !rust.spaceReviewChoice(kind: kind, apple: appleDevice, scheme: url?.scheme ?? '', host: url?.host ?? '', model: model ?? '')) return false;
     set('automod_ai', kind);
     if (url != null) set('automod_ai_url', '$url');
     if (model != null) set('automod_ai_model', model);
-    _opinions.clear();
-    notifyListeners();
+    _changedReviewer();
     return true;
   }
 
+  // An answer from a former reviewer must not be displayed or automatically
+  // release a message after changing providers or switching reviews off.
+  int _generation = 0;
+  LocalServerReviewer? _serverReviewer;
+
+  void _closeServerReviewer() {
+    _serverReviewer?.close();
+    _serverReviewer = null;
+  }
+
+  LocalServerReviewer _serverReviewerFor(Uri base, String model) {
+    final cur = _serverReviewer;
+    if (cur != null && cur.base == base && cur.model == model) return cur;
+    _closeServerReviewer();
+    return _serverReviewer = LocalServerReviewer(base, model);
+  }
+
+  void _changedReviewer() {
+    _generation++;
+    _closeServerReviewer();
+    _asking.clear();
+    _opinions = Expando();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _closeServerReviewer();
+    super.dispose();
+  }
+
   /// The model asked; null where none is chosen, or the one chosen isn't on this device.
-  AutomodReviewer? get reviewer => switch (kind) {
-        // Preserve opt-in across upgrades without starting a legacy local server.
-        'apple' || 'qwen' || 'server' when LocalAi.appleDevice => const AppleReviewer(),
-        'qwen' when Qwen.deviceRunsIt => const QwenReviewer(),
-        'server' when model.isNotEmpty && LocalServerReviewer.local(server) => LocalServerReviewer(server, model),
-        _ => null,
-      };
+  AutomodReviewer? get reviewer {
+    final use = rust.spaceReviewer(
+      kind: kind,
+      apple: appleDevice,
+      qwen: Qwen.deviceRunsIt,
+      scheme: server.scheme,
+      host: server.host,
+      model: model,
+    );
+    if (use == 'server') return _serverReviewerFor(server, model);
+    _closeServerReviewer();
+    return switch (use) {
+      'apple' => const AppleReviewer(),
+      'qwen' => const QwenReviewer(),
+      _ => null,
+    };
+  }
 
   /// For a test: the model asked, whatever is chosen.
   @visibleForTesting
@@ -209,30 +238,38 @@ class AutomodAssistant extends ChangeNotifier {
 
   AutomodReviewer? get _asks => debugReviewer ?? reviewer;
 
-  final Map<String, AutomodAiReview?> _opinions = {};
-  final Map<String, Future<AutomodAiReview?>> _asking = {};
-  static String _key(HeldMessage h) => '${h.message.id}@${h.message.edited ?? 0}';
+  // IDs are local to a room. Scope the answer to the actual message version,
+  // and let its answer go when the room lets the message go.
+  var _opinions = Expando<({AutomodAiReview? answer})>();
+  final Map<HangoutMessage, Future<AutomodAiReview?>> _asking = {};
 
   /// What the model made of [h]; null where it hasn't been asked, or couldn't answer.
-  AutomodAiReview? opinionOf(HeldMessage h) => _opinions[_key(h)];
+  AutomodAiReview? opinionOf(HeldMessage h) => _opinions[h.message]?.answer;
 
   /// Whether [h] is being asked of now.
-  bool asking(HeldMessage h) => _asking.containsKey(_key(h));
+  bool asking(HeldMessage h) => _asking.containsKey(h.message);
 
   /// Asks the model of [h], once for each version of it.
   Future<AutomodAiReview?> ask(HeldMessage h) {
-    final k = _key(h), r = _asks;
-    if (_opinions.containsKey(k)) return Future.value(_opinions[k]);
-    if (r == null) return Future.value();
-    return _asking[k] ??= r.review(automodTextOf(h.message), h.verdict).then((a) {
+    final k = h.message, r = _asks;
+    final known = _opinions[k];
+    switch (rust.spaceReviewAction(automatic: false, known: known != null, answered: known?.answer != null, available: r != null, pending: asking(h))) {
+      case 'show': return Future.value(known!.answer);
+      case 'skip': return Future.value();
+      case 'wait': return _asking[k]!;
+    }
+    final generation = _generation;
+    final answer = _asking[k] = r!.review(automodTextOf(h.message), h.verdict).then((a) {
+      if (generation != _generation) return null;
       _asking.remove(k);
-      _opinions[k] = a;
-      while (_opinions.length > 1000) {
-        _opinions.remove(_opinions.keys.first);
-      }
+      // An unavailable model can be retried by hand. Automatic review should
+      // not ask it again on every unrelated change to the room.
+      _opinions[k] = (answer: a);
       notifyListeners();
       return a;
     });
+    notifyListeners();
+    return answer;
   }
 
   /// Where [room]'s rules say `act` and this device may review there: asks of each held message as it comes, and lets
@@ -240,14 +277,27 @@ class AutomodAssistant extends ChangeNotifier {
   void watch(HangoutRoom room) => room.addListener(() => _act(room));
 
   void _act(HangoutRoom room) {
-    if (room.automod.ai != AutomodAi.act || _asks == null || !room.mayReview) return;
+    if (!rust.spaceReviewAsk(held: room.hasHeld, available: room.hasHeld && _asks != null, acting: room.automod.ai == AutomodAi.act, allowed: room.mayReview)) return;
     for (final h in room.reviewable) {
-      if (_opinions.containsKey(_key(h)) || asking(h)) continue;
-      unawaited(ask(h).then((a) {
-        if (a?.call != AutomodAiCall.fine) return;
-        final still = room.reviewable.where((x) => x.message.id == h.message.id && x.message.edited == h.message.edited).firstOrNull;
-        if (still != null) unawaited(room.approve(still));
-      }));
+      if (rust.spaceReviewAction(automatic: true, known: _opinions[h.message] != null, answered: opinionOf(h) != null,
+          available: true, pending: asking(h)) != 'ask') {
+        continue;
+      }
+      unawaited(
+        ask(h).then((a) {
+          final still = room.reviewable.where((x) => identical(x.message, h.message)).firstOrNull;
+          if (!rust.spaceReviewApprove(
+            acting: room.automod.ai == AutomodAi.act,
+            canReview: room.mayReview,
+            current: opinionOf(h) == a,
+            same: still != null,
+            review: a == null ? null : (opinion: rust.Opinion.values.byName(a.answer.name), why: a.why),
+          )) {
+            return;
+          }
+          if (still != null) unawaited(room.approve(still));
+        }),
+      );
     }
   }
 }

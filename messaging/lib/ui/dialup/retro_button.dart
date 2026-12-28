@@ -86,9 +86,14 @@ class RetroButton extends StatelessWidget {
                 if (icon != null && label != null) const SizedBox(width: 6),
                 // Its emoji in square pixels where the look draws them so (a reply that is one: lib/art/pixel_emoji.dart).
                 if (label != null)
-                  pixelEmojiOn(t)
-                      ? Text.rich(TextSpan(children: pixelEmojiSpans([TextSpan(text: label)], style)), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)
-                      : Text(label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                  Flexible(
+                    // GlacierPressable already announces the complete label, including any emoji.
+                    child: ExcludeSemantics(
+                      child: pixelEmojiOn(t)
+                          ? Text.rich(TextSpan(children: pixelEmojiSpans([TextSpan(text: label)], style)), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)
+                          : Text(label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    ),
+                  ),
               ],
             );
         Widget drawn = Bevel(
@@ -129,9 +134,9 @@ class RetroButton extends StatelessWidget {
 }
 
 /// One segment of a segmented toggle under Dial-Up, drawn for the kit through GlacierOverrides (lib/main.dart's
-/// InkOverrides), so every GlacierSegmentedControl in the app turns into a row of push buttons in one place (Matt,
-/// 2026-11-18: "make sure every segmented toggle also has beveled button like apperances"). Each segment is a silver
-/// raised square; the chosen one is held in, its label a pixel right and down, as a [RetroButton] that stays in.
+/// InkOverrides), so every GlacierSegmentedControl in the app turns into a row of push buttons in one place. Each
+/// segment is a silver raised square; the chosen one is held in, its label a pixel right and down, as a [RetroButton]
+/// that stays in.
 class RetroSegment extends StatelessWidget {
   const RetroSegment({super.key, required this.look});
   final GlacierSegmentLook look;

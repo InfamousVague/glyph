@@ -7,17 +7,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/circles/circle_keys.dart';
-import 'package:ghost_messaging/circles/circles.dart' show CircleRoom;
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/circles/circles.dart' show Circles;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/kept_files_io.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/official_relays.dart' show sharedHubFor;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A crowd of test accounts for a private circle made to be broken (Matt, 2026-12-09: "I'll create a new private circle
-/// called "Break Uplink" and we'll spam it with users and messages but it will be private to only these test users
-/// instead of the main alpha", then "Make this script be able to scale up to have thousands of users as well"). Each
+import '../../test/support/circle_records.dart';
+
+/// A crowd of test accounts for a private circle made to be broken. Each
 /// account is a real identity of its own with an ordinary person's name; they are test accounts, kept to that circle,
 /// never put in front of real testers as people. Run as the updates bot is (tool/net/updates_bot.dart):
 ///
@@ -41,9 +42,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 /// - cycle: a few at a time (AT_ONCE, default 5) of USERS accounts from FROM (default 500), taken in turn for SECONDS:
 ///   each signs in, comes into SPACE asking only for HISTORY minutes of what was said (as an app back after a while),
 ///   stays STAY seconds doing 4 to 6 things (a message, an answer to a recent one, a word in a thread going or a new
-///   one, an emoji), and leaves for the next (Matt, 2026-12-09: "join with just a few bots at a time have them talk
-///   reply whatever then login to a different bot and interact with messages reply in open threads etc and cycle
-///   through about 500 users over time"). It stops itself where signing in takes over 5 s, or 5 in a row fail.
+///   one, an emoji), and leaves for the next. It stops itself where signing in takes over 5 s, or 5 in a row fail.
 /// - list: who is kept, and who has joined.
 /// - FROM / TO (with join or chat): only the accounts numbered FROM to TO-1, to spread a big crowd over runs.
 ///
@@ -174,8 +173,9 @@ const _lines = [
 ];
 
 /// Signs in to the relay's hub as [keys], giving it ten seconds to come up.
-Future<HubCarrier> _connect(NetKeys keys) async {
-  final c = HubCarrier(url: hub, signer: KeysSigner(keys));
+/// Each of [rooms] is asked only for what it kept [since].
+Future<HubCarrier> _connect(NetKeys keys, {List<String> rooms = const [], int since = 0}) async {
+  final c = HubCarrier(url: hub, signer: KeysSigner(keys), kept: {for (final room in rooms) 'hub_room_at|${sharedHubFor(hub)}|$room': '$since'});
   await c.start();
   for (var i = 0; i < 400 && c.state.value != CarrierState.up; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -188,25 +188,10 @@ Future<HubCarrier> _connect(NetKeys keys) async {
 }
 
 /// The circle as its room says it now: the newest manifest a member hands over, or what the link said.
-Future<(Circle, CircleRoom)> _circle(HubVoiceRoute route, Circle from, {Duration listen = const Duration(seconds: 3)}) async {
-  var circle = from;
-  final got = Completer<void>();
-  late final CircleRoom room;
-  room = CircleRoom(
-    circle: circle,
-    route: route,
-    onManifest: (c, m) {
-      final next = c.merged(m);
-      if (next != null) {
-        circle = next;
-        room.circle = next;
-      }
-      if (!got.isCompleted) got.complete();
-    },
-  );
+Future<(Circle, RoomByHand)> _circle(HubVoiceRoute route, Circle from, {Duration listen = const Duration(seconds: 3)}) async {
+  final room = RoomByHand(from, route);
   await room.open();
-  await got.future.timeout(const Duration(seconds: 12), onTimeout: () {});
-  await Future<void>.delayed(listen);
+  final circle = await room.read(listen: listen);
   return (circle, room);
 }
 
@@ -458,7 +443,7 @@ void main() {
       final (circle, look) = await _circle(HubVoiceRoute(first), circleOf);
       await look.close();
       await first.stop();
-      stdout.writeln('test-crowd: ${circle.manifest.name}: key epoch ${circle.manifest.keyEpoch}, signed ${circle.manifest.isSigned}, spaces ${circle.spaces.map((s) => s.name).toList()}');
+      stdout.writeln('test-crowd: ${circle.manifest.name}: key epoch ${circle.line.key}, signed ${circle.manifest.isSigned}, spaces ${circle.spaces.map((s) => s.name).toList()}');
       if (doing == 'look') return;
       final space = spaceName.isEmpty ? circle.spaces.firstOrNull : circle.spaces.where((s) => s.name == spaceName).firstOrNull;
       if (space == null) fail('no space "$spaceName" in ${circle.manifest.name}');
@@ -493,24 +478,20 @@ void main() {
           final t = Stopwatch()..start();
           HubCarrier? carrier;
           HangoutRoom? chat;
-          CircleRoom? room;
+          Circles? mine;
           try {
-            carrier = await _connect(p.keys).timeout(const Duration(seconds: 20));
-            signIns.add(t.elapsedMilliseconds);
             final since = DateTime.now().subtract(const Duration(minutes: historyMinutes)).millisecondsSinceEpoch;
-            carrier.recallJoinedAt = (_) => since;
+            carrier = await _connect(p.keys, rooms: [circle.room, circle.channelOf(space).room], since: since).timeout(const Duration(seconds: 20));
+            signIns.add(t.elapsedMilliseconds);
             final joined = DateTime.now().millisecondsSinceEpoch;
             // The circle's newest key, as an app holds it: kept per account, asked for in the circle's room once, handed
             // by a member's device that holds it (Break Uplink has its own key since its owner made one, and an app
             // drops what is sealed under the seed's old key alone).
-            final keys = CircleKeys(secrets: FilesFsStore(Directory('$keysDir/${p.id}')..createSync(recursive: true)), device: p.id.substring(0, 32));
-            await keys.load();
-            keys.hint(circle.seed, circle.manifest.keyEpoch);
+            final kept = FilesFsStore(Directory('$keysDir/${p.id}')..createSync(recursive: true)), route = HubVoiceRoute(carrier);
+            final own = mine = Circles.forTest(signer: KeysSigner(p.keys), route: route, keys: await kept.read(CircleKeys.secretsName) ?? '', name: p.name);
+            final keys = own.keys, k = Stopwatch()..start();
+            await own.fromAccount([circle.toJson()]);
             final hadKey = !keys.lacking(circle.seed);
-            final route = HubVoiceRoute(carrier);
-            final r = room = CircleRoom(circle: circle, route: route, onManifest: (_, _) {}, keys: keys, signerOf: () => KeysSigner(p.keys));
-            final k = Stopwatch()..start();
-            await r.open().timeout(const Duration(seconds: 20));
             while (keys.lacking(circle.seed) && k.elapsed < const Duration(seconds: 30)) {
               await Future<void>.delayed(const Duration(milliseconds: 250));
             }
@@ -518,6 +499,7 @@ void main() {
             if (!hadKey) {
               keyed++;
               keyWaits.add(k.elapsedMilliseconds);
+              await kept.write(CircleKeys.secretsName, own.keptKeys);
             }
             final c = chat = HangoutRoom(channel: circle.channelOf(space), route: route, name: p.name, signer: KeysSigner(p.keys), store: MemoryHangoutStore())..circleKeys = keys;
             c.onFresh = (fresh) {
@@ -572,7 +554,7 @@ void main() {
             if (failedInARow >= 5) stopped = '5 in a row could not take part';
           } finally {
             await chat?.close().timeout(const Duration(seconds: 10), onTimeout: () {});
-            await room?.close().timeout(const Duration(seconds: 10), onTimeout: () {});
+            await mine?.clear().timeout(const Duration(seconds: 10), onTimeout: () {});
             await carrier?.stop().timeout(const Duration(seconds: 10), onTimeout: () {});
           }
           final recentSignIns = last(signIns, 10);

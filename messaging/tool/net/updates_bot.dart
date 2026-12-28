@@ -6,21 +6,22 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
-import 'package:ghost_messaging/circles/circles.dart' show CircleRoom;
-import 'package:ghost_messaging/circles/welcome.dart' show readOnlyRoomOf;
+import 'package:ghost_messaging/circles/welcome.dart' show ReadOnlyRoom;
 import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/files_http.dart' show IoFilesHttp;
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/mentions.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// "Team Uplink" (until 2026-12-12 "Uplink Bugfixes"; Matt: "change ghost bugfixes to Team Uplink"): an identity of its own that posts the progress of bug fixes in the Alpha testers circle's Updates
-/// space (Matt, 2026-11-21: "add a updates channel only admins can post to in the alpha testers and post progerss of
-/// bugfixes there", then "A bot identity"). Run as the live relay checks are:
+import '../../test/support/circle_records.dart';
+
+/// "Team Uplink" (until 2026-12-12 "Uplink Bugfixes"): an identity of its own that posts the progress of bug fixes in
+/// the Alpha testers circle's Updates space. Run as the live relay checks are:
 ///
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=whoami
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=join --dart-define=LINK='https://satellite.im/join/#c.…'
@@ -33,15 +34,14 @@ import 'package:ghost_messaging/voice/voice.dart';
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=delete --dart-define=MATCH='Round two'   (its newest that begins so)
 ///     flutter test tool/net/updates_bot.dart --dart-define=DO=post --dart-define=THREAD='Uplink 0.13.11' --dart-define=TEXT_FILE=…
 ///
-/// THREAD (Matt, 2026-12-04: "make a thread for this for the given update versions each version should have a
-/// thread") posts into the thread of the bot's own newest message in SPACE whose words begin with THREAD, as the app
+/// THREAD posts into the thread of the bot's own newest message in SPACE whose words begin with THREAD, as the app
 /// sends a reply in a thread ([HangoutRoom.sendWith]'s `thread`); with no such message it fails, posting nothing.
 ///
-/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH (Matt, 2026-11-21: "Edit or re post
-/// your messages to credit each person with an @mention"). WHO='kevin=<ghost id>,jerbo=<ghost id>' makes each "@kevin"
+/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH.
+/// `WHO='kevin=<ghost id>,jerbo=<ghost id>'` makes each "@kevin"
 /// in the words a mention of that id, in a post or an edit; an edit changes the words but notifies nobody.
 ///
-/// PICTURES (Matt, 2026-11-25: screenshots in the updates) sends a post with up to [picturesMost] pictures, as the app
+/// PICTURES sends a post with up to [picturesMost] pictures, as the app
 /// sends a picture in a space's chat ([postWithPictures]): each file sealed and put in the space's own storage on the
 /// relay by the app's FilesStore, and the message carrying each one's description (`a`) with its small picture.
 ///
@@ -77,7 +77,7 @@ void _write(Map<String, dynamic> m) {
 const picturesMost = 4;
 
 /// The largest picture a post carries: what the app brings down by itself as it draws a chat (autoFetchMost in
-/// lib/ui/space_chat_files.dart). A bigger one would show only its small picture until pressed.
+/// lib/ui/spaces/space_chat_files.dart). A bigger one would show only its small picture until pressed.
 const pictureMostBytes = 12 << 20;
 
 /// A picture to post: where it is, the name it goes under, and its size.
@@ -188,26 +188,10 @@ Future<HubCarrier> _connect(NetKeys keys) async {
 }
 
 /// The circle as its room says it now: the newest manifest any member hands over, or what the saved link said.
-Future<(Circle, CircleRoom)> _circle(HubVoiceRoute route, Circle from) async {
-  var circle = from;
-  final got = Completer<void>();
-  late final CircleRoom room;
-  room = CircleRoom(
-    circle: circle,
-    route: route,
-    onManifest: (c, m) {
-      final next = c.merged(m);
-      if (next != null) {
-        circle = next;
-        room.circle = next;
-      }
-      if (!got.isCompleted) got.complete();
-    },
-  );
+Future<(Circle, RoomByHand)> _circle(HubVoiceRoute route, Circle from) async {
+  final room = RoomByHand(from, route);
   await room.open();
-  await got.future.timeout(const Duration(seconds: 12), onTimeout: () {});
-  // Every device with a newer one may answer, the lowest id first: listen a while longer and keep the newest.
-  await Future<void>.delayed(const Duration(seconds: 5));
+  final circle = await room.read();
   stdout.writeln('ghost-updates-bot: circle at version ${circle.manifest.version}, admin list ${circle.manifest.grantsVersion} (${circle.manifest.adminGrants.length} admins)');
   return (circle, room);
 }
@@ -263,8 +247,11 @@ void main() {
         await room.close();
         final space = circle.spaces.where((s) => s.name.toLowerCase() == spaceName.toLowerCase()).firstOrNull;
         if (space == null) fail('no space "$spaceName" in ${circle.manifest.name}: ${circle.spaces.map((s) => s.name).join(', ')}');
-        final ro = readOnlyRoomOf(circle.manifest, space);
-        final isAdmin = circle.manifest.adminGrants.containsKey(keys.id) || circle.manifest.owner == NetCrypto.hex(keys.public);
+        final ro = switch (space.said.chat) {
+          (:final room, :final join) => ReadOnlyRoom(room, join),
+          _ => null,
+        };
+        final isAdmin = circle.manifest.canSign(keys.id);
         stdout.writeln('ghost-updates-bot: "${space.name}" is ${ro == null ? 'not read-only' : 'read-only'}; this bot is ${isAdmin ? 'an admin' : 'NOT an admin'}');
         stdout.writeln('ghost-updates-bot: its roles here: ${circle.manifest.rolesOf(keys.id).map((r) => r.name).join(', ')}${circle.manifest.removed.contains(keys.id) ? ' (removed from the circle)' : ''}');
         if (doing == 'check') return;

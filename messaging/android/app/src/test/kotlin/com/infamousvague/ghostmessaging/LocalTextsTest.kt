@@ -1,3 +1,6 @@
+// Drafts and the first words of edited messages stay encrypted on the phone (LocalTexts.kt), and go only once their
+// chat is known to be gone. The last test reads the manifest's backup rules: neither may reach a backup or a new phone,
+// nor may the database of conversations (lib/standalone/overlay.dart).
 package com.infamousvague.ghostmessaging
 
 import java.io.File
@@ -27,6 +30,19 @@ class LocalTextsTest {
     private fun store() = LocalTexts(edits, drafts, { check(unlocked); key }) { kind, number ->
         check(readable)
         messages["$kind:$number"]
+    }
+
+    @Test fun legacyDraftWaitsForAnAtomicWrite() {
+        drafts.rows["-5"] = "pending"
+        drafts.writable = false
+        assertThrows(IllegalStateException::class.java) { store().migrate() }
+        assertEquals(mapOf("-5" to "pending"), drafts.rows)
+        assertTrue(store().hasDraft(-5))
+        drafts.writable = true
+        store().migrate()
+        assertEquals(mapOf("-5" to "pending"), store().drafts())
+        store().setDraft(-5, "\u001c\u00a0")
+        assertFalse(store().hasDraft(-5))
     }
 
     @Test fun firstOriginalAndDraftSurviveRestartOnlyForTheRightThread() {
@@ -93,6 +109,40 @@ class LocalTextsTest {
         assertTrue(drafts.rows.isEmpty())
     }
 
+    @Test fun aFailedQuickReplyAppendsOnlyWhenTheOriginalCanBeRead() {
+        val texts = store()
+        texts.setDraft(1, "earlier")
+        val before = drafts.rows.toMap()
+        unlocked = false
+        assertFalse(texts.keepFailedReply(1, "reply"))
+        assertEquals(before, drafts.rows)
+        unlocked = true
+        drafts.rows["v1:1"] = "unreadable"
+        assertFalse(texts.keepFailedReply(1, "reply"))
+        assertEquals("unreadable", drafts.rows["v1:1"])
+        drafts.rows.putAll(before)
+        assertTrue(texts.keepFailedReply(1, "reply"))
+        assertEquals("earlier\nreply", store().draft(1))
+        drafts.rows["11"] = "older"
+        assertTrue(texts.keepFailedReply(11, "reply"))
+        assertEquals("older\nreply", store().draft(11))
+        assertTrue(texts.keepFailedReply(3, "new"))
+        assertEquals("new", store().draft(3))
+    }
+
+    @Test fun aDraftIsKnownToBeThereAndPutAwayWithoutTheKey() {
+        val texts = store()
+        texts.setDraft(1, "waiting to send")
+        drafts.rows["11"] = "from an older version"
+        unlocked = false
+        drafts.writable = false
+        assertEquals(listOf(true, true, false), listOf(1L, 11L, 3L).map(texts::hasDraft))
+        drafts.writable = true
+        for (thread in listOf(1L, 11L)) texts.setDraft(thread, "")
+        assertTrue(drafts.rows.isEmpty())
+        assertFalse(texts.hasDraft(1) || texts.hasDraft(11))
+    }
+
     @Test fun startupKeepsHiddenAndUnavailableRowsButDropsConfirmedOrphans() {
         val texts = store()
         texts.edit(1, "sms:1", "hidden locally") { true }
@@ -117,7 +167,7 @@ class LocalTextsTest {
         assertEquals("new words", E2eCrypto.open(key.encoded, wire))
     }
 
-    @Test fun legacyAndCurrentBackupRulesExcludeEditsAndDraftsFromEveryDestination() {
+    @Test fun legacyAndCurrentBackupRulesExcludeEditsDraftsAndTheDatabaseFromEveryDestination() {
         val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         val root = File("src/main")
         val app = builder.parse(root.resolve("AndroidManifest.xml")).getElementsByTagName("application").item(0) as Element
@@ -128,8 +178,10 @@ class LocalTextsTest {
             for (section in sections) {
                 val rules = (xml.getElementsByTagName(section).item(0) as Element).getElementsByTagName("exclude")
                 val excluded = (0 until rules.length).map { rules.item(it) as Element }
-                    .filter { it.getAttribute("domain") == "sharedpref" }.map { it.getAttribute("path") }
-                assertTrue(section, excluded.containsAll(listOf("edits.xml", "drafts.xml")))
+                    .map { it.getAttribute("domain") to it.getAttribute("path") }
+                val texts = listOf("edits.xml", "drafts.xml").map { "sharedpref" to it }
+                val database = listOf("", "-wal", "-shm").map { "file" to "username_chats.db$it" }
+                assertTrue(section, excluded.containsAll(texts + database))
             }
         }
     }

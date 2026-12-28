@@ -1,10 +1,13 @@
-/// What the app in a web page asks of the browser it is in (lib/web/main.dart; Matt: "the full web client"):
+/// What the app in a web page asks of the browser it is in (lib/web/main.dart):
 /// somewhere to keep things, being the only tab of itself, a link opened beside it, and starting again. The browser's
 /// own answers are in browser_web.dart, the one file here that speaks to JavaScript; anywhere else there is no
 /// browser to ask (browser_none.dart), and a test stands [MemoryBrowser] in.
 library;
 
+import 'package:uplink_core/uplink_core.dart' show pageInvite, pageNote, browserName;
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'browser_none.dart' if (dart.library.js_interop) 'browser_web.dart' as platform;
 
@@ -12,42 +15,10 @@ import 'browser_none.dart' if (dart.library.js_interop) 'browser_web.dart' as pl
 /// ([userAgent]): "Browser", then which one and on what where it says ("Browser · Safari · Mac"). A page is none of the
 /// five platforms and can't learn the computer's name, so two browsers are told apart by this. Only a few well-known
 /// names are looked for; anything else is "Browser" alone.
-String browserNameOf(String userAgent) {
-  final ua = userAgent;
-  // Each of these says it is the ones after it too, so the order is the test.
-  final which = ua.contains('Firefox/') || ua.contains('FxiOS/')
-      ? 'Firefox'
-      : ua.contains('Edg/') || ua.contains('EdgA/') || ua.contains('EdgiOS/')
-          ? 'Edge'
-          : ua.contains('OPR/')
-              ? 'Opera'
-              : ua.contains('Chrome/') || ua.contains('CriOS/')
-                  ? 'Chrome'
-                  : ua.contains('Safari/')
-                      ? 'Safari'
-                      : null;
-  final on = ua.contains('Android')
-      ? 'Android'
-      : ua.contains('iPhone') || ua.contains('iPad')
-          ? 'iOS'
-          : ua.contains('Windows')
-              ? 'Windows'
-              : ua.contains('CrOS')
-                  ? 'ChromeOS'
-                  : ua.contains('Mac OS X') || ua.contains('Macintosh')
-                      ? 'Mac'
-                      : ua.contains('Linux')
-                          ? 'Linux'
-                          : null;
-  return ['Browser', ?which, ?on].join(' · ');
-}
-
-/// The words a page may be loaded again with ([Browser.reload]), said once on the welcome as it opens
-/// (lib/standalone/welcome.dart): why the account is no longer in this browser.
-const pageNotes = {'signed-out', 'removed', 'lost'};
+String browserNameOf(String userAgent) => browserName(userAgent);
 
 /// What this app keeps in the browser under, and the name its tabs share a lock and speak by: Uplink's own. Another app
-/// built on this one and served from the same address names its own (apps/admin: `uplink-admin`), so the two never
+/// built on this one and served from the same address names its own (UplinkMessenger/admin: `uplink-admin`), so the two never
 /// open one store or take one tab's place.
 String browserKeptName = 'ghost-messaging';
 
@@ -85,7 +56,7 @@ abstract class Browser {
   /// says nothing at all (closed, or put to sleep by the browser).
   Future<TabHold> takeTab({required Future<void> Function() onAsked, void Function()? onTaken});
 
-  /// The page, loaded again from the start; with [note] (one of [pageNotes]) said on the welcome as it opens.
+  /// The page, loaded again from the start; with [note] (one of [pageNote]) said on the welcome as it opens.
   void reload({String? note});
 
   /// The note the page was loaded again with ([reload]), taken off the address so it is said once; null where none.
@@ -98,7 +69,8 @@ abstract class Browser {
   bool openTab(String url);
 
   /// [then] each time the page is looked at again (its tab brought back to the front, the window shown again).
-  void onVisible(void Function() then);
+  /// The returned function removes this tab's listener.
+  void Function() onVisible(void Function() then);
 }
 
 /// Being the one tab of the app. Held until the page goes.
@@ -115,9 +87,9 @@ class BrowserStoreLost implements Exception {
 
 /// Named records that outlast the page, every one sealed: opened only with a key the browser holds for this page.
 abstract class BrowserStore {
-  /// A record kept plain by a build from before every record was sealed (lib/web/store.dart moves it); null where
-  /// there is none, or it is sealed.
-  Future<String?> readPlain(String name);
+  /// What is kept as [name], in one read, and whether it was kept plain, as a build from before every record was sealed
+  /// did (lib/web/store.dart seals it then). Null where nothing is kept; throws as [readSealed] does.
+  Future<({String text, bool plain})?> read(String name);
 
   Future<void> delete(String name);
 
@@ -127,7 +99,13 @@ abstract class BrowserStore {
 
   /// Keeps [value] as [name], whole or not at all, sealed first with a key the browser holds for this page and hands
   /// out to no one, the page included (a script running in the page can still ask it to open what it sealed).
-  Future<void> writeSealed(String name, String value);
+  Future<void> writeSealed(String name, String value) => writeBytes(name, utf8.encode(value));
+
+  /// The same for what is bytes.
+  Future<void> writeBytes(String name, Uint8List value);
+
+  /// Everything kept under a name that begins with [start], opened. Throws as [readSealed] does.
+  Future<Map<String, Uint8List>> readAll(String start);
 
   /// Everything kept for the page deleted, the key with it (the whole database). Nothing is written after, and
   /// nothing more is read.
@@ -144,8 +122,8 @@ abstract class BrowserStore {
 /// A [Browser] in memory, for a test: one store per browser, and tabs that ask each other as real ones do.
 class MemoryBrowser implements Browser {
   MemoryBrowser({Uri? address, this.unfit, MemoryBrowserProfile? profile, this.name = 'Browser', this.note})
-      : address = address ?? Uri.parse('https://relay.example/app/'),
-        profile = profile ?? MemoryBrowserProfile();
+    : address = address ?? Uri.parse('https://relay.example/app/'),
+      profile = profile ?? MemoryBrowserProfile();
 
   @override
   Uri address;
@@ -210,7 +188,7 @@ class MemoryBrowser implements Browser {
   String? takeNote() {
     final n = note;
     note = null;
-    return n != null && pageNotes.contains(n) ? n : null;
+    return n == null ? null : pageNote(n);
   }
 
   @override
@@ -230,7 +208,10 @@ class MemoryBrowser implements Browser {
   final List<void Function()> _visible = [];
 
   @override
-  void onVisible(void Function() then) => _visible.add(then);
+  void Function() onVisible(void Function() then) {
+    _visible.add(then);
+    return () => _visible.remove(then);
+  }
 
   /// The page is looked at again, as a tab brought back to the front is.
   void becomeVisible() {
@@ -257,7 +238,7 @@ class _MemoryHold implements TabHold {
 
 /// A [BrowserStore] in memory, for a test: it "seals" by a marker and the value backwards, so a test can see that
 /// nothing is held as it was written.
-class MemoryBrowserStore implements BrowserStore {
+class MemoryBrowserStore extends BrowserStore {
   /// Records kept plain, as a build from before kept the state: never written by this one.
   final Map<String, String> plain = {};
 
@@ -274,15 +255,21 @@ class MemoryBrowserStore implements BrowserStore {
   /// Set to have every read, or every write, fail as a browser's store can (busy, or full).
   bool failReads = false, failWrites = false;
 
-  @override
-  void Function(String name)? onLost;
+  /// The records read, by name, in order: in a browser each is a request of its own to the store.
+  final List<String> reads = [];
 
-  static String _seal(String value) => 'sealed:${String.fromCharCodes(value.codeUnits.reversed)}';
+  static String _seal(Uint8List value) => 'sealed:${String.fromCharCodes(value.reversed)}';
 
   @override
-  Future<String?> readPlain(String name) async {
+  Future<({String text, bool plain})?> read(String name) async {
+    final asWritten = plain[name];
+    if (asWritten == null) {
+      final text = await readSealed(name);
+      return text == null ? null : (text: text, plain: false);
+    }
+    reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
-    return plain[name];
+    return (text: asWritten, plain: true);
   }
 
   @override
@@ -294,18 +281,31 @@ class MemoryBrowserStore implements BrowserStore {
 
   @override
   Future<String?> readSealed(String name) async {
+    reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
     final kept = sealed[name];
-    if (kept == null) return null;
+    return kept == null ? null : utf8.decode(_opened(name, kept));
+  }
+
+  Uint8List _opened(String name, String kept) {
     if (!kept.startsWith('sealed:')) {
       onLost?.call(name);
       throw BrowserStoreLost(name);
     }
-    return String.fromCharCodes(kept.substring(7).codeUnits.reversed);
+    return Uint8List.fromList([...kept.substring(7).codeUnits.reversed]);
   }
 
   @override
-  Future<void> writeSealed(String name, String value) async {
+  Future<Map<String, Uint8List>> readAll(String start) async {
+    if (failReads) throw StateError('the browser\'s store: busy');
+    return {
+      for (final MapEntry(:key, :value) in sealed.entries)
+        if (key.startsWith(start)) key: _opened(key, value),
+    };
+  }
+
+  @override
+  Future<void> writeBytes(String name, Uint8List value) async {
     if (closed) {
       dropped++;
       return;
@@ -327,13 +327,4 @@ class MemoryBrowserStore implements BrowserStore {
   void close() => closed = true;
 }
 
-String? inviteFromFragment(String fragment) {
-  if (!fragment.startsWith('invite=') || fragment.length > 1536) return null;
-  try {
-    return Uri.decodeComponent(fragment.substring('invite='.length));
-  } on ArgumentError {
-    return null;
-  } on FormatException {
-    return null;
-  }
-}
+String? inviteFromFragment(String fragment) => pageInvite(fragment);

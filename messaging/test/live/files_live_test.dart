@@ -1,12 +1,12 @@
 // ignore_for_file: avoid_print
-/// Files spaces on Uplink's real relays (relay/lib/files.dart, relay/lib/shares.dart; lib/files/), as the app's own
+/// Files spaces on Uplink's real relays (services/relay/lib/files.dart, services/relay/lib/shares.dart; lib/files/), as the app's own
 /// FilesStore, DealRooms and FolderSyncEngine use them: every Files space is kept by the box whichever relay a device is
 /// on (lib/net/official_relays.dart sharedHubFor), and a space's chat room tells its members the list grew.
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/files_live_test.dart
 ///
 /// Folded in from tool/net/live_files_test.dart and tool/net/live_deal_test.dart (which take dart-defines); the end to
-/// end cases of test/files_space_test.dart, test/folder_sync_test.dart and test/my_files_drive_test.dart, on the box.
+/// end cases of test/files/files_space_test.dart, test/files/folder_sync_test.dart and test/files/my_files_drive_test.dart, on the box.
 ///
 /// What it leaves: nothing. The relay counts Files spaces made from one address in a day (FilesConfig.spacesPerAddress,
 /// 20 by default, and the address is Matt's own), so one run makes two: one Files space for every Files and deal-room
@@ -16,7 +16,6 @@
 /// let go at once.
 library;
 
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -25,20 +24,24 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost;
-import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/chunk_seal.dart';
+import '../support/circle_devices.dart';
+import '../support/circle_records.dart';
+import '../support/open_space_fakes.dart' show FakeHub;
+import '../support/website.dart';
 import 'live_kit.dart';
 
 /// Random bytes, the same for the same [seed].
@@ -51,7 +54,7 @@ Uint8List bytesOf(int n, int seed) {
 Uri filesBaseFor(OfficialRelay on) => FilesApi.baseFor(sharedHubFor(on.hub));
 
 /// [method] [path] (with its query) on [base]'s server, signed as the app signs a Files write (FilesApi._headers,
-/// relay/lib/files.dart signedWords) by [by], with [token] as the space's where given: its status and its JSON.
+/// services/relay/lib/files.dart signedWords) by [by], with [token] as the space's where given: its status and its JSON.
 Future<({int status, Map<String, dynamic> json})> signedFiles(Uri base, String method, String path, NetSigner by, {String? token, Object? json}) async {
   final body = json == null ? const <int>[] : utf8.encode(jsonEncode(json));
   final time = DateTime.now().millisecondsSinceEpoch;
@@ -82,7 +85,7 @@ Future<({int status, Map<String, dynamic> json})> signedFiles(Uri base, String m
   }
 }
 
-/// A plain request to [url], as a browser with nothing of the space's sends it (the deal room's viewer, site/d/deal.js):
+/// A plain request to [url], as a browser with nothing of the space's sends it (the deal room's viewer, website/public/d/deal.js):
 /// its status, its bytes, and its JSON where it is JSON.
 Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String method, Uri url, {Object? json, Map<String, String> headers = const {}}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
@@ -111,7 +114,7 @@ Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String
   }
 }
 
-/// The deal room's viewer (site/d/deal.js) in Dart: what the link's `#` holds, and the relay's address it reads from.
+/// The deal room's viewer (website/public/d/deal.js) in Dart: what the link's `#` holds, and the relay's address it reads from.
 ({String id, Uint8List key, Uri base}) openDealUrl(String url) {
   final hash = url.substring(url.indexOf('#'));
   final m = RegExp(r'^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$').firstMatch(hash);
@@ -132,7 +135,7 @@ Uint8List openDealFile(Map f, Uint8List sealed) {
   var at = 0;
   for (var i = 0; i < n; i++) {
     final want = (i < n - 1 ? chunk : total - (n - 1) * chunk) + 16;
-    final opened = FileSeal.openChunk(key, prefix, f['b'] as String, i, i == n - 1, Uint8List.sublistView(sealed, at, at + want));
+    final opened = openChunk(key, prefix, f['b'] as String, i, i == n - 1, Uint8List.sublistView(sealed, at, at + want));
     expect(opened, isNotNull, reason: 'chunk $i of ${f['n']} opens with the key in the link');
     out.add(opened!);
     at += want;
@@ -148,29 +151,6 @@ Future<List<int>> _rest(FilesApi api, String blob, int start, int end) async {
     out.add(piece);
   }
   return out.takeBytes();
-}
-
-/// The hub's rooms in this test alone: for a circle made here, whose keys are what is tested, not its rooms.
-class _LocalRoute implements VoiceRoute {
-  _LocalRoute(this.me);
-  @override
-  final String me;
-  @override
-  Future<List<String>> join(String room, String token) async => const [];
-  @override
-  void leave(String room) {}
-  @override
-  void send(String room, Uint8List bytes) {}
-  @override
-  void look(String room, String token) {}
-  @override
-  void unlook(String room) {}
-  @override
-  Stream<RoomEvent> get events => const Stream.empty();
-  @override
-  Stream<({String room, String from, Uint8List bytes})> get packets => const Stream.empty();
-  @override
-  Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
 class _MemoryVault implements DealKeyVault {
@@ -191,11 +171,17 @@ void main() {
 
   // Keep rollout parity independent so a pending site deploy cannot suppress
   // the functional assertions for reading, revoking and deleting a share.
-  test('the public share viewer matches this checkout byte for byte', () async {
+  // Any version, not only the newest: a change to the website is live only once the site is deployed.
+  test('the public share viewer matches a version in the website repository byte for byte', skip: withoutWebsite, () async {
     final js = await plain('GET', Uri.parse('$siteUrl/d/deal.js'));
     expect(js.status, HttpStatus.ok);
-    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('site/d/deal.js').readAsBytes()),
-        reason: 'the deployed viewer is not site/d/deal.js');
+    final live = crypto.sha256.convert(js.bytes);
+    final versions = await versionsOf('public/d/deal.js');
+    final at = versions.indexWhere((v) => crypto.sha256.convert(v.bytes) == live);
+    expect(at, isNot(-1),
+        reason: 'the deployed viewer ($live) is none of the ${versions.length} versions in the website\'s repository. '
+            'If website/ is old, git -C website pull. If it is a shallow clone, git -C website fetch --unshallow.');
+    print('the deployed viewer is ${versions[at].commit} of ${versions[at].date}${at == 0 ? ', the newest' : ': $at newer, not deployed'}');
   });
 
   // The app in a browser at satellite.im/app/ (lib/web/app.dart): its hub is the page's own address's (hubFor, no
@@ -415,11 +401,11 @@ void main() {
         head.add(piece);
       }
       expect(head.length, 100);
-      expect(FileSeal.openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
+      expect(openChunk(f.key, f.prefix, blob, 1, false, [...head.takeBytes(), ...await _rest(api, blob, FileSeal.chunk + FileSeal.tag + 100, 2 * (FileSeal.chunk + FileSeal.tag) - 1)]), data.sublist(FileSeal.chunk, 2 * FileSeal.chunk));
       expect(await a.delete(space, a.of(space).files[blob] ?? mine), isTrue);
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
-    // A chat space's attachment (Matt, 2026-11-18: "full support for uploading attachements gifs stickers etc"): sealed
+    // A chat space's attachment: sealed
     // into the Files room its seed makes, in no list; the message carries it. Here under this space's own seed, so the
     // relay is asked for no other space.
     test('a chat message\'s file goes up under its space\'s seed, in no list, and comes down whole from the message alone', () async {
@@ -613,30 +599,30 @@ void main() {
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
     // "Unshared": a Files space has no list of who may read it on the relay (its token is its seed's), so taking
-    // someone out is the circle's keys turning over (D10, test/files_space_test.dart 'in a circle, under its keys'):
+    // someone out is the circle's keys turning over (D10, test/files/files_space_test.dart 'in a circle, under its keys'):
     // the one put out still reaches the log on the relay but opens nothing written after.
     test('in a circle, under its keys: a member put out, holding the seed, reads nothing written after', () async {
       final eve = KeysSigner(NetKeys.generate());
-      final circles = Circles.forTest(signer: maya.signer, route: _LocalRoute(maya.id));
-      addTearDown(circles.clear);
-      final c = (await circles.make(name: 'Book club'))!;
+      final town = FakeHub(), mayas = deviceOf(maya.signer, town), sams = deviceOf(sam.signer, town), eves = deviceOf(eve, town);
+      final c = (await mayas.make(name: 'Book club'))!;
       final inCircle = VoiceChannel(seed: space.seed, name: space.name, kind: SpaceKind.files, owner: space.owner, circle: c.seed);
-      final mayaKeys = CircleKeys.fresh(), samKeys = CircleKeys.fresh(), eveKeys = CircleKeys.fresh();
-      Future<CircleInbox> inboxOf(CircleKeys k, NetSigner who) async => CircleKeys.inboxOf(c.seed, who.id, await k.inboxSaid(c.seed, who))!;
-      final one = (await mayaKeys.rotate(c, maya.signer, [await inboxOf(samKeys, sam.signer), await inboxOf(eveKeys, eve)]))!;
-      expect(samKeys.take(c, sam.id, one.single), isTrue);
-      expect(eveKeys.take(c, eve.id, one.single), isTrue);
-      final ma = device(maya, 'Maya')..circleKeys = mayaKeys;
-      final sa = device(sam, 'Sam')..circleKeys = samKeys;
-      final ev = FilesStore.forTest(base: filesBaseFor(relay('ewr')), signer: eve, data: Directory('${dir.path}/Eve'), name: 'Eve')..circleKeys = eveKeys;
+      await sams.join(copyOf(mayas, c.seed));
+      await eves.join(copyOf(mayas, c.seed));
+      await until(() => mayas.presentIn(c).length == 2, () => 'here: ${mayas.presentIn(c)}');
+      expect(await mayas.renewKeyNow(mayas.bySeed(c.seed)!), isTrue);
+      await until(() => sams.keyOf(c) == 1 && eves.keyOf(c) == 1, () => 'the first key is not handed out');
+      final ma = device(maya, 'Maya')..circleKeys = mayas.keys;
+      final sa = device(sam, 'Sam')..circleKeys = sams.keys;
+      final ev = FilesStore.forTest(base: filesBaseFor(relay('ewr')), signer: eve, data: Directory('${dir.path}/Eve'), name: 'Eve')..circleKeys = eves.keys;
       stores.add(ev);
       ma.upload(inCircle, [fileOf('before.txt', bytesOf(3000, 8)).path]);
       final before = await uploaded(ma, inCircle, 'before.txt');
       await ev.open(inCircle);
       expect(ev.of(inCircle).files.containsKey(before.id), isTrue, reason: 'Eve is in');
-      // Eve put out: a new key, handed to Sam only.
-      final two = (await mayaKeys.rotate(c, maya.signer, [await inboxOf(samKeys, sam.signer)]))!;
-      expect(samKeys.take(c, sam.id, two.single), isTrue);
+      // Eve put out, whose device hears nothing of it: a new key, handed to Sam only.
+      town.rooms[c.room]!.removeWhere((route) => route.me == eve.id);
+      expect(await mayas.removeMember(mayas.bySeed(c.seed)!, eve.id), isTrue);
+      await until(() => sams.keyOf(c) == 2, () => 'the second key is not handed to Sam');
       ma.upload(inCircle, [fileOf('after.txt', bytesOf(4000, 9)).path]);
       final after = await uploaded(ma, inCircle, 'after.txt');
       await sa.open(inCircle);

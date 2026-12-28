@@ -3,6 +3,7 @@
 /// name saying which circle someone speaks from; the blend's part of a space's settings; and taking an invite up.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -10,19 +11,17 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
 import '../../voice/channels.dart' show Voice;
 import '../../voice/hangout.dart' show HangoutRoom;
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
-import '../drawer_head.dart';
-import '../shell.dart';
+import '../shell/drawer_head.dart';
+import '../shell/shell.dart';
 import '../../l10n/words.dart';
 import 'blend_invite.dart';
 import 'circle_invite.dart' show showCircleInvite;
@@ -152,16 +151,18 @@ BlendTag? shownTag(String seed, BlendTag? said) {
 
 /// Inviting from inside a blend (its header, its call, its members): people come in with a circle, so the choices are
 /// to add people to the circle this device is in it from, and, for whoever manages the host circle's spaces, to invite
-/// another circle (Matt, 2026-11-29). The space's own link, which Invite people gives out elsewhere, opens nothing
+/// another circle. The space's own link, which Invite people gives out elsewhere, opens nothing
 /// here: everything in a blend is sealed under the blend's key, which the link doesn't hold.
 void showBlendAdd(BuildContext context, VoiceChannel channel, {Circles? circles}) {
   final cs = circles ?? Circles.instance;
   final blends = cs.blends;
   final mine = blends.speaksFrom(channel.seed) ?? cs.circleOf(channel);
   final h = blends.hostOf(channel.seed);
-  final people = mine != null && cs.can(mine, CirclePerm.invite);
-  final circle = h != null && cs.can(h.circle, CirclePerm.spaces) && h.host.roomForMore;
-  if (!people && !circle) {
+  final choices = core.screenBlendActions(
+    invite: mine != null && cs.can(mine, CirclePerm.invite),
+    edit: h != null && cs.can(h.circle, CirclePerm.spaces), room: h?.host.roomForMore ?? false,
+  );
+  if (!choices.available) {
     toast(context, 'People come into a blend with their circle.'.t);
     return;
   }
@@ -176,8 +177,8 @@ void showBlendAdd(BuildContext context, VoiceChannel channel, {Circles? circles}
       );
     }),
     choices: [
-      if (people) Choice('Add people to {circle}'.tf({'circle': mine.name}), Lucide.userPlus, () => showCircleInvite(context, mine), hint: 'They join the circle, and the blend with it'),
-      if (circle) Choice('Invite a circle', Lucide.plus, () => showInviteCircle(context, h.circle, channel.seed), mark: const BlendMark(size: 18), hint: 'Another circle shares this space'),
+      if (choices.people && mine != null) Choice('Add people to {circle}'.tf({'circle': mine.name}), Lucide.userPlus, () => showCircleInvite(context, mine), hint: 'They join the circle, and the blend with it'),
+      if (choices.circle && h != null) Choice('Invite a circle', Lucide.plus, () => showInviteCircle(context, h.circle, channel.seed), mark: const BlendMark(size: 18), hint: 'Another circle shares this space'),
     ],
   );
 }
@@ -185,16 +186,10 @@ void showBlendAdd(BuildContext context, VoiceChannel channel, {Circles? circles}
 /// How many of a blend's people are here now from each of its circles, by the circle's place in the blend: those in
 /// the room as their greetings say, and this device.
 Map<String, int> blendHereByCircle(HangoutRoom room) {
-  final out = <String, int>{};
-  void count(BlendTag? tag) {
-    if (tag != null) out[tag.id] = (out[tag.id] ?? 0) + 1;
-  }
-
-  count(room.blendTag?.call());
-  for (final p in room.present.values) {
-    count(p.circle ?? room.blendTags[p.id]);
-  }
-  return out;
+  final counts = core.blendCounts(room.tag?.id, [
+    for (final p in room.present.values) (id: p.id, current: p.circle?.id, known: room.blendTags[p.id]?.id, mine: false),
+  ]);
+  return {for (final entry in counts) entry.id: entry.count};
 }
 
 /// A blend's people by the circle each is in it from: the host's first, then the others as the blend's list has them,
@@ -203,21 +198,19 @@ Map<String, int> blendHereByCircle(HangoutRoom room) {
 List<({BlendTag? tag, List<String> ids})> blendPeopleByCircle(HangoutRoom room, Iterable<String> ids, {Set<String> mine = const {}, Circles? circles}) {
   final blends = (circles ?? Circles.instance).blends;
   final seed = room.channel.seed;
-  final my = room.blendTag?.call();
-  final by = <String, List<String>>{};
-  final unknown = <String>[];
-  for (final id in ids) {
-    final tag = id == room.me ? my : (room.present[id]?.circle ?? room.blendTags[id] ?? (mine.contains(id) ? my : null));
-    tag == null ? unknown.add(id) : by.putIfAbsent(tag.id, () => []).add(id);
-  }
+  final my = room.tag;
   final members = blends.membersOf(seed);
-  return [
-    for (final m in members)
-      if (by.remove(m.id) case final l?) (tag: m.tag, ids: l),
-    // Said by someone, but not in the list this device holds: as they said it.
-    for (final e in by.entries) (tag: [my, ...room.blendTags.values, for (final p in room.present.values) p.circle].whereType<BlendTag>().where((t) => t.id == e.key).firstOrNull ?? BlendTag(id: e.key, name: 'Circle'.t), ids: e.value),
-    if (unknown.isNotEmpty) (tag: null, ids: unknown),
-  ];
+  final groups = core.blendPeople(me: room.me, own: my?.id, members: [for (final m in members) m.id], people: [
+    for (final id in ids) (id: id, current: room.present[id]?.circle?.id, known: room.blendTags[id]?.id, mine: mine.contains(id)),
+  ]);
+  final tags = [for (final m in members) m.tag, ?my, ...room.blendTags.values, for (final p in room.present.values) ?p.circle];
+  final idsByTag = [for (final t in tags) t.id];
+  BlendTag? tag(String? id) {
+    if (id == null) return null;
+    final i = core.blendRow(id, idsByTag);
+    return i == null ? BlendTag(id: id, name: 'Circle'.t) : tags[i];
+  }
+  return [for (final g in groups) (tag: tag(g.tag), ids: g.ids)];
 }
 
 /// The heading over one circle's people in a blend's members list: the circle's tag and how many.
@@ -251,7 +244,7 @@ class BlendCircleHeading extends StatelessWidget {
 
 /// Who shares a blend, in a strip under its chat's header that is always there: the blend's mark and each circle's tag.
 /// The header's own line gives way to the space's description or who is in voice, and people need to see that other
-/// circles read here (Matt, 2026-11-29: "find ways to make it more intuitive to use"). A press opens the blend's drawer
+/// circles read here. A press opens the blend's drawer
 /// ([showBlendDrawer]).
 ///
 /// A space opened to blend with no other circle in it yet shows nothing to most, and to whoever may invite one, that and
@@ -263,12 +256,9 @@ class BlendStrip extends StatelessWidget {
 
   /// Whether there is anything for it to say of [channel]: where not, it takes no room.
   static bool shownFor(VoiceChannel channel, {Circles? circles}) {
-    if (!channel.blend) return false;
     final cs = circles ?? Circles.instance;
-    final blends = cs.blends;
-    if (blends.blended(channel.seed)) return true;
-    final h = blends.hostOf(channel.seed);
-    return h != null && cs.can(h.circle, CirclePerm.spaces);
+    final blends = cs.blends, h = cs.blends.hostOf(channel.seed);
+    return core.blendStripVisible(blend: channel.blend, shared: blends.blended(channel.seed), manage: h != null && cs.can(h.circle, CirclePerm.spaces));
   }
 
   @override
@@ -299,7 +289,7 @@ class BlendStrip extends StatelessWidget {
           // drop down menu with the rest of the chats its blended with. Ideally the first option in the options shown is
           // the server you are on").
           final mine = blends.tagFor(channel)?.id;
-          final ordered = [...members.where((m) => m.id == mine), ...members.where((m) => m.id != mine)];
+          final ordered = [for (final i in core.blendStripOrder([for (final m in members) m.id], mine)) members[i]];
           final shown = ordered.take(2).toList();
           final rest = ordered.skip(2).toList();
           says = '${'Blend chat with:'.t} ${ordered.map((m) => m.name).join(', ')}';
@@ -325,7 +315,7 @@ class BlendStrip extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1) + 2, t.space(3), t.space(1) + 2),
             decoration: BoxDecoration(
-              color: state.pressed || state.hovered ? t.color('app-paper-2') : null,
+              color: state.pressed ? t.color('app-paper-2') : null,
               border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'))),
             ),
             child: Row(children: [
@@ -364,7 +354,7 @@ class BlendMoreCircles extends StatelessWidget {
         builder: (context, state) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
+            color: state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
             borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -422,7 +412,7 @@ class BlendDrawerList extends StatelessWidget {
         final guests = blends.guestsOf(seed);
         final mine = blends.circlesHere(seed);
         final from = blends.speaksFrom(seed);
-        final myTag = room?.blendTag?.call();
+        final myTag = room?.tag;
         final out = blends.outOf(seed);
         final soft = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
         final raise = this.from ?? context;
@@ -464,7 +454,7 @@ class BlendDrawerList extends StatelessWidget {
               ],
             ),
             // In more than one of its circles: which this device writes from.
-            if (!out && mine.length > 1 && from != null) ...[
+            if (core.screenBlendSwitch(!out, mine.length) && from != null) ...[
               SizedBox(height: t.space(5)),
               PaneSection(children: [
                 SettingRow(
@@ -569,8 +559,8 @@ class BlendWritingAs extends StatelessWidget {
       builder: (context, _) {
         final blends = cs.blends;
         final seed = room.channel.seed;
-        if (!room.channel.blend || blends.circlesHere(seed).length < 2) return const SizedBox.shrink();
-        final tag = room.blendTag?.call();
+        if (!core.screenBlendSwitch(room.channel.blend, blends.circlesHere(seed).length)) return const SizedBox.shrink();
+        final tag = room.tag;
         if (tag == null) return const SizedBox.shrink();
         final t = context.tokens;
         return Padding(
@@ -586,7 +576,7 @@ class BlendWritingAs extends StatelessWidget {
                 SizedBox(width: t.space(1) + 2),
                 CircleTagChip(tag: tag, small: true),
                 SizedBox(width: t.space(1)),
-                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
+                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.pressed ? 'app-ink' : 'app-ink-3')),
               ]),
             ),
           ),
@@ -609,7 +599,7 @@ class BlendOutFoot extends StatelessWidget {
     final cs = circles ?? Circles.instance;
     final blends = cs.blends;
     final circle = blends.speaksFrom(channel.seed) ?? cs.circleOf(channel);
-    final may = circle != null && circle.space(channel.seed)?.blendGuest != null && cs.can(circle, CirclePerm.spaces);
+    final may = circle != null && core.screenBlendManage(circle.space(channel.seed)?.blendGuest != null, cs.can(circle, CirclePerm.spaces));
     return Column(key: const ValueKey('blend-out-foot'), mainAxisSize: MainAxisSize.min, children: [
       Text(
         blendOutWords(circle?.name),
@@ -624,7 +614,7 @@ class BlendOutFoot extends StatelessWidget {
           semanticLabel: 'Remove it from the list'.t,
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-            decoration: BoxDecoration(color: state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
+            decoration: BoxDecoration(color: state.pressed ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
             child: Tr('Remove it from the list', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
           ),
         ),
@@ -793,7 +783,7 @@ class _JoinBlendSectionState extends State<JoinBlendSection> {
   Future<void> _join(BlendInvite inv) async {
     setState(() => _busy = true);
     final c = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
-    final ok = await Circles.instance.blends.accept(c, inv, section: widget.section?.trim().isEmpty ?? true ? null : widget.section!.trim());
+    final ok = await Circles.instance.blends.accept(c, inv, section: core.spaceNonempty(widget.section ?? ''));
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) return toast(context, 'Couldn\'t add the blend', tone: GlacierToastTone.danger);
@@ -818,7 +808,7 @@ class _JoinBlendSectionState extends State<JoinBlendSection> {
             Expanded(child: GlacierInput(key: const ValueKey('join-blend-code'), controller: _code, placeholder: 'Paste a blend invite'.t, ariaLabel: 'Blend invite', size: GlacierFieldSize.md)),
           ]),
         ),
-        if (_code.text.trim().isNotEmpty && inv == null) SettingRowBox(child: Text('That isn\'t a blend invite.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+        if (core.spaceNonempty(_code.text) != null && inv == null) SettingRowBox(child: Text('That isn\'t a blend invite.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
         if (inv != null) ...[
           SettingRow(
             key: const ValueKey('join-blend-what'),

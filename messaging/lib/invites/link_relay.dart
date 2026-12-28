@@ -1,4 +1,4 @@
-import '../net/home_record.dart' show goodRelayHost;
+import 'package:uplink_core/uplink_core.dart';
 
 /// Which relay an invite link's circle or space is on (GMFB-25: "The app works fully against a self-hosted hub";
 /// checked against the code on 2026-11-25: "add-me and invite links know only gogho.st"). A circle and a space are
@@ -10,42 +10,28 @@ import '../net/home_record.dart' show goodRelayHost;
 ///     https://satellite.im/join/#c.<seed>.<name>.<owner>@relay.example.com
 ///     https://satellite.im/join/#<seed>.<name>.<owner>.text@relay.example.com:8443
 ///
-/// Still after `#`, so no server is told it, and still under satellite.im's address, whose page reads it (site/join). A
+/// Still after `#`, so no server is told it, and still under satellite.im's address, whose page reads it (website/public/join). A
 /// link made on Uplink's relay names none, as every link did before, so an older build reads those as it
 /// always has; one that names a relay is no link at all to a build from before, which would only have joined an empty
 /// room with it.
 abstract final class LinkRelay {
   /// The relay the links this app makes name: its host (and port, where it has one of its own) while the app uses a
   /// relay other than Uplink's; null on ours, for a relay no link can name (lib/net/relay_choice.dart,
-  /// relayHostForLinks), and where nothing set this (a test). Set as the routes start (lib/net/net.dart).
+  /// relayForLinks), and where nothing set this (a test). Set as the routes start (lib/net/net.dart).
   static String? Function()? here;
 
-  /// A relay's host at the end of a link, after an `@`: as [goodRelayHost] takes one. As a pattern's end, for whatever
-  /// reads a link out of other words ([Circles.linkIn]): a full stop after the link is not part of it.
-  static const pattern = r'(?:@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::[0-9]{1,5})?)?';
-
   /// [link], naming the relay this app is on where that is not Uplink's own.
-  static String mark(String link) {
-    final host = here?.call()?.toLowerCase();
-    return host == null || !goodRelayHost(host) ? link : '$link@$host';
-  }
+  static String mark(String link) => inviteMark(link, here?.call());
 
-  /// [link] without the relay it names, and that relay: null where it names none, or what follows its last `@` could
-  /// not be a relay's host (then the link is left as it is, for whoever reads it to refuse).
-  static ({String link, String? relay}) split(String link) {
-    final at = link.lastIndexOf('@');
-    final hash = link.indexOf('#');
-    if (at < 0 || (hash >= 0 && at < hash)) return (link: link, relay: null);
-    final host = link.substring(at + 1).toLowerCase();
-    return goodRelayHost(host) ? (link: link.substring(0, at), relay: host) : (link: link, relay: null);
-  }
+  /// Only a valid relay suffix after the fragment names another relay.
+  static ({String link, String? relay}) split(String link) => inviteAddress(link);
 
   /// Where [link] names a relay other than the one this app uses, that relay's host; null where it names none (it is
   /// taken to be here, as every link from before is) or names this one. [mine]: this app's relay as a link names it,
   /// null on Uplink's own; [isHere]: whether a host is this app's relay under another of its names.
   static String? elsewhere(String link, {required String? mine, bool Function(String host)? isHere}) {
-    final theirs = split(link).relay;
-    if (theirs == null || theirs == mine || (isHere?.call(theirs) ?? false)) return null;
+    final theirs = inviteOther(link, mine);
+    if (theirs != null && (isHere?.call(theirs) ?? false)) return null;
     return theirs;
   }
 

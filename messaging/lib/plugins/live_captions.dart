@@ -1,15 +1,16 @@
 /// Live captions: a call's words shown as they are said, each person's written out on their own device and named;
-/// translated into this device's language where Translate is added (Matt, 2026-11-19: "Live captions"). The work is
+/// translated into this device's language where Translate is added. The work is
 /// lib/voice/captions.dart's; this puts the switch in a call's menu and the captions over the call.
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle has it on, for everyone.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../voice/captions.dart';
 import '../voice/channels.dart';
@@ -77,8 +78,8 @@ Future<String?> _translate(String words) async {
   if (!host.canTranslate) return null;
   final prefs = reg.prefsOf(tp, AppStore(app));
   final answer = await host.translate(words, to: TranslatePlugin.targetOf(prefs, host), known: TranslatePlugin.knownOf(prefs), wifiOnly: prefs.flag('wifi'));
-  final said = (answer.text ?? '').trim();
-  return answer.state == 'done' && said.isNotEmpty && said != words ? said : null;
+  final view = core.translationView(original: words, state: answer.state, text: answer.text, asked: false);
+  return view?.note == core.TranslationNote.done ? view?.words : null;
 }
 
 /// The newest lines of the call, each with who said it; a line still being said a little fainter.

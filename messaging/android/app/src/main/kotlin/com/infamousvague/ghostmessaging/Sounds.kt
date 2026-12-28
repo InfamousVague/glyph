@@ -8,7 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 import android.media.MediaDataSource
 
 /**
- * The app's interface sounds on the phone (lib/sounds.dart): a sound's WAV, already at the loudness wanted, played
+ * The app's interface sounds on the phone (lib/app/sounds.dart): a sound's WAV, already at the loudness wanted, played
  * once or over and over (ringing). Played as the sounds of an app's own screen (sonification), so the phone's
  * silent and Do Not Disturb modes and its media volume rule them; a ring plays as a ringtone does.
  */
@@ -54,12 +54,16 @@ object Sounds {
         }
     }
 
-    private fun play(bytes: ByteArray, loop: Boolean, preview: Boolean = false) {
+    private fun play(bytes: ByteArray, loop: Boolean, preview: Boolean = false, message: Boolean = false) {
         if (loop || preview) stop()
         val player = MediaPlayer()
         try {
             player.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(if (loop) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(when {
+                    loop -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+                    message -> AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT
+                    else -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+                })
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build())
             player.setDataSource(Wav(bytes))
@@ -86,15 +90,20 @@ object Sounds {
     }
 
     /**
-     * The new message sound (lib/sounds.dart), played by the phone itself: a text arrived in the conversation
+     * The new message sound (lib/app/sounds.dart), played by the phone itself: a text arrived in the conversation
      * open in front, where no notification is shown (Notifier.incoming).
      */
-    fun messageIn(context: Context) {
+    fun messageIn(context: Context, callsign: ByteArray? = null) {
         if (!enabled(context, Notifier.Tone.MESSAGE)) return
         try {
             // Read whole rather than by file descriptor, which needs the file stored uncompressed in the APK.
-            val bytes = context.assets.open("flutter_assets/assets/sounds/new-message.wav").use { it.readBytes() }
-            play(bytes, loop = false)
+            val folder = when (context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("sound_motion", "")) {
+                "center" -> "center/"
+                "orbit" -> "orbit/"
+                else -> ""
+            }
+            val bytes = callsign ?: context.assets.open("flutter_assets/assets/sounds/${folder}new-message.wav").use { it.readBytes() }
+            play(bytes, loop = false, message = callsign != null)
         } catch (_: Exception) {}
     }
 }

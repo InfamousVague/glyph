@@ -1,8 +1,11 @@
+// The processor time the app has used, for the Performance plugin, and how busy the whole computer is.
+// This is the device's half of lib/perf/cpu_source.dart. lib/desktop/summary_cpu.dart asks the second.
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
 
 import '../platform_info.dart';
 import 'cpu_reading.dart';
@@ -49,7 +52,7 @@ class IoCpuSource implements CpuSource {
   Map<String, Duration>? threads() {
     if (!(PlatformInfo.isAndroid || PlatformInfo.isLinux)) return null;
     try {
-      final out = <String, Duration>{};
+      final tasks = <core.MeterTask>[];
       for (final task in Directory('/proc/self/task').listSync(followLinks: false)) {
         final String line;
         try {
@@ -58,22 +61,17 @@ class IoCpuSource implements CpuSource {
           // A thread that ended between the listing and the reading.
           continue;
         }
-        final timed = threadTime(line);
-        if (timed == null) continue;
-        out[timed.name] = (out[timed.name] ?? Duration.zero) + timed.used;
-        // The programs this thread started and that still run (a network's helper is a program of its own, and what it
-        // spends is not in the app's own count): each as "helper <name>", where the system lists them.
+        final helpers = <String>[];
         try {
-          for (final pid in File('${task.path}/children').readAsStringSync().trim().split(RegExp(r'\s+'))) {
-            if (pid.isEmpty) continue;
-            final helper = threadTime(File('/proc/$pid/stat').readAsStringSync());
-            if (helper != null) out['helper ${helper.name}'] = (out['helper ${helper.name}'] ?? Duration.zero) + helper.used;
+          for (final pid in core.meterChildren(File('${task.path}/children').readAsStringSync())) {
+            helpers.add(File('/proc/$pid/stat').readAsStringSync());
           }
         } catch (_) {
           // This system does not list them, or one ended meanwhile.
         }
+        tasks.add((stat: line, helpers: helpers));
       }
-      return out;
+      return {for (final t in core.meterTasks(tasks)) t.name: Duration(microseconds: t.micros)};
     } catch (_) {
       return null;
     }
@@ -126,10 +124,7 @@ final _times = DynamicLibrary.open('kernel32.dll').lookupFunction<
     }
   }
   if (PlatformInfo.isLinux) {
-    final line = File('/proc/stat').readAsStringSync().split('\n').first;
-    final fields = line.trim().split(RegExp(r'\s+')).skip(1).take(8).map(int.parse).toList();
-    final total = fields.fold<int>(0, (a, b) => a + b);
-    return (busy: total - fields[3] - fields[4], total: total);
+    return core.meterLinux(File('/proc/stat').readAsStringSync());
   }
   return null;
 }

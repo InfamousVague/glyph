@@ -1,5 +1,5 @@
-/// Soundboard: pads in a call that play a short sound on everyone's device (Matt, 2026-11-20: "build a soundboards
-/// plugin for circles"). The work is lib/voice/soundboard.dart's and the pads are lib/ui/soundboard_screen.dart; this
+/// Soundboard: pads in a call that play a short sound on everyone's device. The work is lib/voice/soundboard.dart's
+/// and the pads are lib/ui/calls/soundboard_screen.dart; this
 /// puts Soundboard in a call's menu and in the space's header while in its call, and the line over the call saying who
 /// played what.
 ///
@@ -7,17 +7,18 @@
 /// the circle's own sounds beside the app's (Circle settings › Plugins).
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/lucide.g.dart';
-import '../circles/circles.dart';
+import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
-import '../ui/soundboard_screen.dart';
+import '../ui/motion/motion.dart';
+import '../ui/calls/soundboard_screen.dart';
 import '../voice/channels.dart';
 import '../voice/soundboard.dart';
-import 'registry.dart';
+import 'call_switch.dart';
 
 /// The plugin: what the Marketplace says of it, and where it puts Soundboard in a call.
 class SoundboardPlugin extends UplinkPlugin {
@@ -56,15 +57,7 @@ class SoundboardPlugin extends UplinkPlugin {
       ];
 
   /// Whether it is on in the call there is now.
-  static bool onInCall() {
-    final s = Voice.instance.session;
-    final app = Voice.instance.app;
-    if (s == null || app == null) return false;
-    final reg = PluginRegistry.instance;
-    final p = reg.plugins.whereType<SoundboardPlugin>().firstOrNull;
-    if (p == null) return false;
-    return reg.isOnIn(p, AppStore(app), inCircle: s.channel.circle != null, circleOn: Circles.instance.pluginOnIn(s.channel, p.id));
-  }
+  static bool onInCall() => pluginOnInCall<SoundboardPlugin>();
 
   /// The action that opens the pads for the call there is.
   static PluginAction _open() => PluginAction(label: 'Soundboard', icon: Lucide.megaphone, run: (host) => host.present((context) => SoundboardScreen(space: Voice.instance.session?.channel)));
@@ -72,7 +65,7 @@ class SoundboardPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         // In the space's header while in its call, and in every call's menu.
-        Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? [_open()] : const []),
+        Slots.spaceHeader.fill((place, prefs) => core.pluginVoiceHeader(place.voice, place.inCall) ? [_open()] : const []),
         Slots.callControls.fill((place, prefs) => [_open()]),
         Slots.callBanner.fill((context, place, prefs) => const [SoundPlayedLine()]),
       ];
@@ -89,10 +82,11 @@ class SoundPlayedLine extends StatelessWidget {
       builder: (context, _) {
         final t = context.tokens;
         final p = Soundboard.instance.last;
-        if (p == null) return const SizedBox.shrink();
+        if (p == null) return const Unfold(from: Alignment.topCenter, child: null);
         final who = p.by == 'me' ? 'You' : Voice.instance.nameOf(p.by);
         final unheard = p.by != 'me' && Soundboard.instance.quiet;
-        return Align(
+        // It opens where it stands, and the next sound takes the place of the last in it.
+        return Unfold(from: Alignment.topCenter, onInsert: true, child: Passage(place: Soundboard.instance.shown, at: Soundboard.instance.shown, axis: Axis.vertical, reach: 10, child: Align(
           alignment: AlignmentDirectional.centerStart,
           child: Container(
             key: const ValueKey('sound-played'),
@@ -110,7 +104,7 @@ class SoundPlayedLine extends StatelessWidget {
               ),
             ]),
           ),
-        );
+        )));
       },
     );
   }

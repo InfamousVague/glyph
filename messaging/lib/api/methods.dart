@@ -3,23 +3,28 @@
 library;
 
 import 'dart:convert';
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 
+import '../agents/agents.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../me/me.dart';
 import '../net/net.dart';
-import '../plugins/pack/pack.dart' show DevSource, InstalledPlugins, PackIssue, packAppStoreBuild, parsePack, registryIdOf;
+import '../plugins/pack/pack.dart' show DevSource, InstalledPlugins, PackIssue, packAppStoreBuild, parsePack;
 import '../plugins/plugin.dart';
 import '../plugins/registry.dart';
-import '../presence.dart';
+import '../friends/presence.dart';
 import '../sms.dart';
-import '../ui/common.dart' show toast;
-import '../ui/inbox_ui.dart' show InboxChatScreen;
-import '../ui/settings_panes.dart' show appVersion;
-import '../ui/shell.dart';
+import '../ui/common/common.dart' show toast;
+import '../ui/inbox/inbox_ui.dart' show InboxChatScreen;
+import '../app_version.dart' show appVersion;
+import '../ui/shell/shell.dart';
+import '../voice/channels.dart' show Voice;
+import '../voice/hangout.dart' show HangoutMessage;
 import 'api.dart';
+import 'server.dart' show ApiServer;
 
 // --- what the methods answer with ------------------------------------------------------------------------------------
 
@@ -50,9 +55,9 @@ Map<String, Object?> messageJson(Message m) => {
       'state': m.state,
       'read': m.read,
       'attachments': [for (final a in m.attachments) {'id': a.id, 'type': a.type, 'name': a.name}],
-      if (m.why != null) 'why': m.why,
-      if (m.via != null) 'via': m.via,
-      if (m.reactions.isNotEmpty) 'reactions': m.reactions,
+      'why': m.why,
+      'via': m.via,
+      'reactions': m.reactions,
     };
 
 Map<String, Object?> chatJson(InboxChat c) => {
@@ -77,7 +82,7 @@ Map<String, Object?> inboxMessageJson(InboxMessage m) => {
       'state': m.state,
       'media': [for (final x in m.media) {'kind': x.kind, 'fileId': x.fileId, 'name': x.name}],
       'reactions': [for (final r in m.reactions) {'emoji': r.emoji, 'count': r.count, 'mine': r.mine}],
-      if (m.replyTo != null) 'replyTo': m.replyTo,
+      'replyTo': m.replyTo,
     };
 
 Map<String, Object?>? presenceJson(InboxPresence? p) => p == null ? null : {'network': p.network, 'online': p.online, 'lastSeen': p.lastSeen, 'words': p.words()};
@@ -85,54 +90,57 @@ Map<String, Object?>? presenceJson(InboxPresence? p) => p == null ? null : {'net
 // --- small helpers ---------------------------------------------------------------------------------------------------
 
 // A parameter read as a whole number or as words; one missing, with no fallback, is a bad_params error.
-int _int(Map<String, Object?> p, String k, [int? fallback]) => (p[k] as num?)?.toInt() ?? fallback ?? (throw ApiError('bad_params', '"$k" is needed'));
-String _str(Map<String, Object?> p, String k) => (p[k] as String?) ?? (throw ApiError('bad_params', '"$k" is needed'));
+// Argument types, required fields and defaults have been checked by apiStart.
+int _int(Map<String, Object?> p, String k) => p[k] as int;
+String _str(Map<String, Object?> p, String k) => p[k] as String;
 
 /// The network a call names in "network", which must be signed in: an [ApiError] where it isn't one or isn't.
 InboxNetwork _network(Map<String, Object?> p) {
   final id = _str(p, 'network');
   final n = Inbox.instance.named(id);
-  if (n == null) throw ApiError('not_found', 'No network called "$id". networks.list gives them.');
-  if (n.state != InboxState.ready) throw ApiError('failed', '${n.name} is not signed in.');
-  return n;
+  final refusal = core.apiCheckNetwork(id: id, name: n?.name, ready: n?.state == InboxState.ready);
+  _require(refusal);
+  return n!;
+}
+
+Never _refused(core.ApiRoute response) {
+  final error = jsonDecodeObject(response.answer!)['error'] as Map;
+  throw ApiError(error['code'] as String, error['message'] as String);
 }
 
 /// The app's shell, for the methods that change what is on the screen; fails while no screen is open.
-AppShellState _shell() => AppShellState.live ?? (throw const ApiError('failed', 'The app\'s screens are not open.'));
-
-/// The id a plugin's file gives itself, where it is readable at all: what an answer about a broken one names.
-String? _packIdIn(Object? pack, Object? text) {
-  try {
-    final json = pack ?? jsonDecode(text as String);
-    final id = json is Map ? json['id'] : null;
-    return id is String ? id : null;
-  } catch (_) {
-    return null;
-  }
+AppShellState _shell() {
+  final shell = AppShellState.live;
+  _require(core.apiHostRefusal('shell', shell != null));
+  return shell!;
 }
 
-/// Plugins in development are loaded and removed in developer mode only, as Settings › Developer has them.
-void _devModeOn(AppState app) {
-  if (!app.flag('dev_mode', fallback: false)) throw const ApiError('failed', 'Turn on developer mode first: tap Settings › About › Version twelve times.');
+void _require(core.ApiRoute? refusal) {
+  if (refusal != null) _refused(refusal);
 }
 
-// Parameters that several methods take.
-const _thread = ApiParam('thread', 'int', 'The conversation\'s number (conversations.list gives them).', required: true, example: 4);
-const _netParam = ApiParam('network', 'string', 'telegram or signal.', required: true, example: 'telegram');
-const _chatParam = ApiParam('chat', 'string', 'The chat\'s id on that network (networks.chats gives them).', required: true, example: '123456789');
+/// Marshal only the range the core asked the device to read.
+Iterable<T> _rows<T>(String method, List<T> items, int limit) {
+  final page = core.apiWindow(method: method, count: items.length, limit: limit);
+  _require(page.refusal);
+  return items.getRange(page.start, page.end);
+}
 
 /// Every method, for the app [app].
 List<ApiMethod> appMethods(AppState app) {
   final store = AppStore(app);
   final plugins = PluginRegistry.instance;
-  GhostPlugin plugin(String id) => plugins.plugins.where((x) => x.id == id).firstOrNull ?? (throw ApiError('not_found', 'No plugin called "$id". plugins.list gives them.'));
+  GhostPlugin plugin(String id) {
+    final found = plugins.plugins.where((x) => x.id == id).firstOrNull;
+    final refusal = core.apiCheckPlugin(id: id, dev: false, present: found != null);
+    _require(refusal);
+    return found!;
+  }
 
   return [
     // --- the app -----------------------------------------------------------------------------------------------------
-    ApiMethod(
-      name: 'app.info',
-      summary: 'The app\'s version, the device, whether it is the default texting app, and who is signed in where.',
-      returns: '{"version", "platform", "defaultSms", "username", "networks": [...]}',
+    apiMethod(
+      'app.info',
       run: (_) async {
         final status = await Sms.instance.status();
         return {
@@ -141,48 +149,34 @@ List<ApiMethod> appMethods(AppState app) {
           'osVersion': PlatformInfo.operatingSystemVersion,
           'defaultSms': status.usable,
           'username': Me.instance.username,
-          'networks': [for (final n in Inbox.instance.networks) if (!n.soon) {'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account}],
+          'networks': [for (final n in Inbox.instance.networks) {'soon': n.soon, 'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account}],
         };
       },
     ),
-    ApiMethod(
-      name: 'app.prefs.get',
-      summary: 'The person\'s choices as the app keeps them: one by its key, or all whose keys start with a prefix (all of them with none given).',
-      params: const [ApiParam('key', 'string', 'One choice\'s key.', example: 'theme'), ApiParam('prefix', 'string', 'All choices starting with this.', example: 'plugin_')],
-      returns: '{"key": "value", ...}',
-      example: const {'prefix': 'plugin_spam'},
+    apiMethod(
+      'app.prefs.get',
       run: (p) async {
         final key = p['key'] as String?;
         if (key != null) return {key: app.choice(key, '')};
-        return app.withPrefix((p['prefix'] as String?) ?? '');
+        return app.withPrefix(_str(p, 'prefix'));
       },
     ),
-    ApiMethod(
-      name: 'app.prefs.set',
-      summary: 'Sets one of the person\'s choices, as Settings would. Some take effect only once the screen they belong to is opened again.',
-      params: const [ApiParam('key', 'string', 'The choice\'s key.', required: true, example: 'sounds'), ApiParam('value', 'string', 'Its value: on/off for a switch.', required: true, example: 'on')],
-      danger: true,
-      example: const {'key': 'sounds', 'value': 'on'},
+    apiMethod(
+      'app.prefs.set',
       run: (p) async {
         app.set(_str(p, 'key'), _str(p, 'value'));
         return null;
       },
     ),
-    ApiMethod(
-      name: 'app.log',
-      summary: 'The newest lines of the Developer log (Settings › Developer).',
-      params: const [ApiParam('limit', 'int', 'How many lines, newest first.', example: 50)],
-      returns: '["line", ...]',
+    apiMethod(
+      'app.log',
       run: (p) async {
         final (lines, _) = await Sms.instance.devLogRead(appVersion);
-        final limit = _int(p, 'limit', 100);
-        return lines.reversed.take(limit).toList();
+        return _rows('app.log', lines, _int(p, 'limit'));
       },
     ),
-    ApiMethod(
-      name: 'app.update',
-      summary: 'Where the app\'s own update stands: the version installed, any newer one, and whether it is downloading.',
-      returns: 'object',
+    apiMethod(
+      'app.update',
       run: (_) async {
         final u = await Sms.instance.update();
         return {'phase': u.phase, 'current': u.current, 'available': u.available, 'progress': u.progress, 'error': u.error, 'auto': u.auto, 'source': u.source};
@@ -190,98 +184,71 @@ List<ApiMethod> appMethods(AppState app) {
     ),
 
     // --- conversations of texts --------------------------------------------------------------------------------------
-    ApiMethod(
-      name: 'conversations.list',
-      summary: 'Conversations of texts (and RCS beside Google Messages), newest first, a page at a time.',
-      params: const [ApiParam('limit', 'int', 'How many (default 50).', example: 20), ApiParam('offset', 'int', 'Where to start: the "next" a page gave.', example: 0), ApiParam('archived', 'bool', 'The archived ones instead.')],
-      returns: '{"items": [conversation...], "next": int|null}',
-      example: const {'limit': 10},
+    apiMethod(
+      'conversations.list',
       run: (p) async {
-        final page = await Sms.instance.conversationsPage(limit: _int(p, 'limit', 50), offset: _int(p, 'offset', 0), archived: p['archived'] == true);
+        final page = await Sms.instance.conversationsPage(limit: _int(p, 'limit'), offset: _int(p, 'offset'), archived: p['archived'] as bool);
         return {'items': [for (final c in page.items) conversationJson(c)], 'next': page.next};
       },
     ),
-    ApiMethod(name: 'conversations.get', summary: 'One conversation by its number.', params: const [_thread], returns: 'conversation | null', example: const {'thread': 4}, run: (p) async {
-      final c = await Sms.instance.conversation(_int(p, 'thread'));
-      return c == null ? null : conversationJson(c);
-    }),
-    ApiMethod(
-      name: 'conversations.messages',
-      summary: 'A conversation\'s messages, newest first: texts, picture messages and RCS, with their state and attachments.',
-      params: const [_thread, ApiParam('limit', 'int', 'How many (default 100).', example: 30)],
-      returns: '[message...]',
-      example: const {'thread': 4, 'limit': 20},
-      run: (p) async => [for (final m in await Sms.instance.messages(_int(p, 'thread'), limit: _int(p, 'limit', 100))) messageJson(m)],
-    ),
-    ApiMethod(
-      name: 'conversations.threadFor',
-      summary: 'The conversation\'s number for these people, made if there is none yet.',
-      params: const [ApiParam('addresses', 'list', 'Phone numbers.', required: true, example: ['+15555550100'])],
-      returns: 'int',
-      run: (p) async => Sms.instance.threadFor([for (final a in p['addresses'] as List) '$a']),
-    ),
-    ApiMethod(name: 'conversations.markRead', summary: 'Marks a conversation read (in Google Messages too, beside it).', params: const [_thread], run: (p) async {
-      await Sms.instance.markRead(_int(p, 'thread'));
-      return null;
-    }),
-    ApiMethod(
-      name: 'conversations.archive',
-      summary: 'Archives a conversation, or brings it back.',
-      params: const [_thread, ApiParam('archived', 'bool', 'true to archive, false to bring back.', required: true, example: true)],
+    apiMethod(
+      'conversations.get',
       run: (p) async {
-        await Sms.instance.archive(_int(p, 'thread'), p['archived'] == true);
+        final c = await Sms.instance.conversation(_int(p, 'thread'));
+        return c == null ? null : conversationJson(c);
+      },
+    ),
+    apiMethod('conversations.messages', run: (p) async => [for (final m in await Sms.instance.messages(_int(p, 'thread'), limit: _int(p, 'limit'))) messageJson(m)]),
+    apiMethod('conversations.threadFor', run: (p) async => Sms.instance.threadFor((p['addresses'] as List).cast<String>())),
+    apiMethod(
+      'conversations.markRead',
+      run: (p) async {
+        await Sms.instance.markRead(_int(p, 'thread'));
         return null;
       },
     ),
-    for (final flag in const ['pinned', 'muted'])
-      ApiMethod(
-        name: 'conversations.${flag == 'pinned' ? 'pin' : 'mute'}',
-        summary: flag == 'pinned' ? 'Pins a conversation to the top of the list, or unpins it.' : 'Mutes a conversation\'s notifications, or unmutes them.',
-        params: [_thread, ApiParam('on', 'bool', 'true or false.', required: true, example: true)],
+    apiMethod(
+      'conversations.archive',
+      run: (p) async {
+        await Sms.instance.archive(_int(p, 'thread'), p['archived'] as bool);
+        return null;
+      },
+    ),
+    for (final (name, flag) in const [('pin', 'pinned'), ('mute', 'muted')])
+      apiMethod(
+        'conversations.$name',
         run: (p) async {
-          await Sms.instance.threadFlag(flag, _int(p, 'thread'), p['on'] == true);
+          await Sms.instance.threadFlag(flag, _int(p, 'thread'), p['on'] as bool);
           return null;
         },
       ),
-    ApiMethod(
-      name: 'conversations.rename',
-      summary: 'Names a group conversation here (empty takes the name away).',
-      params: const [_thread, ApiParam('name', 'string', 'The name.', required: true, example: 'Weekend crew')],
+    apiMethod(
+      'conversations.rename',
       run: (p) async {
         await Sms.instance.setThreadName(_int(p, 'thread'), _str(p, 'name'));
         return null;
       },
     ),
-    ApiMethod(
-      name: 'conversations.draft',
-      summary: 'What is half written in a conversation; with "text", sets it.',
-      params: const [_thread, ApiParam('text', 'string', 'A new draft (empty clears it).')],
-      returns: 'string | null',
+    apiMethod(
+      'conversations.draft',
       run: (p) async {
         final thread = _int(p, 'thread');
         if (p['text'] is String) await Sms.instance.setDraft(thread, p['text'] as String);
         return Sms.instance.draft(thread);
       },
     ),
-    ApiMethod(name: 'conversations.delete', summary: 'Deletes a conversation from the phone, for every app. It cannot be undone.', params: const [_thread], danger: true, run: (p) async {
-      await Sms.instance.deleteThread(_int(p, 'thread'));
-      return null;
-    }),
+    apiMethod(
+      'conversations.delete',
+      run: (p) async {
+        await Sms.instance.deleteThread(_int(p, 'thread'));
+        return null;
+      },
+    ),
 
     // --- sending -----------------------------------------------------------------------------------------------------
-    ApiMethod(
-      name: 'messages.send',
-      summary: 'Sends a text to these people, as the app would (RCS beside Google Messages where the conversation is RCS).',
-      params: const [ApiParam('addresses', 'list', 'Phone numbers.', required: true, example: ['+15555550100']), ApiParam('body', 'string', 'The words.', required: true, example: 'Sent from the API')],
-      returns: 'int: the conversation\'s number',
-      danger: true,
-      run: (p) async => Sms.instance.send([for (final a in p['addresses'] as List) '$a'], _str(p, 'body')),
-    ),
-    ApiMethod(
-      name: 'messages.delete',
-      summary: 'Deletes one message from the phone by its kind and id (as conversations.messages gives them).',
-      params: const [ApiParam('kind', 'string', 'sms, mms or rcs.', required: true, example: 'sms'), ApiParam('id', 'int', 'Its id.', required: true, example: 1234)],
-      danger: true,
+    apiMethod('messages.send', run: (p) async => Sms.instance.send((p['addresses'] as List).cast<String>(), _str(p, 'body'))),
+    apiMethod(
+      'messages.delete',
       run: (p) async {
         await Sms.instance.deleteMessage(Message(id: _int(p, 'id'), kind: _str(p, 'kind'), address: '', body: '', date: DateTime.now(), outgoing: false, state: 'sent'));
         return null;
@@ -289,199 +256,187 @@ List<ApiMethod> appMethods(AppState app) {
     ),
 
     // --- contacts ----------------------------------------------------------------------------------------------------
-    ApiMethod(name: 'contacts.get', summary: 'Who a number is, as the phone\'s contacts have them.', params: const [ApiParam('address', 'string', 'A phone number.', required: true, example: '+15555550100')], returns: 'person', run: (p) async => personJson(await Sms.instance.contact(_str(p, 'address')))),
-    ApiMethod(
-      name: 'presence.get',
-      summary: 'Whether someone is on now, and where, or when they were last seen: a number, a friend\'s @username, or network:id (Telegram).',
-      params: const [ApiParam('address', 'string', 'A phone number, @username, or telegram:<user id>.', required: true, example: '@friend')],
-      returns: '{"network", "online", "lastSeen", "words"} | null',
-      run: (p) async => presenceJson(Presence.of(_str(p, 'address'))),
-    ),
+    apiMethod('contacts.get', run: (p) async => personJson(await Sms.instance.contact(_str(p, 'address')))),
+    apiMethod('presence.get', run: (p) async => presenceJson(Presence.of(_str(p, 'address')))),
 
     // --- plugins and the filters -------------------------------------------------------------------------------------
-    ApiMethod(
-      name: 'plugins.list',
-      summary: 'Every plugin, whether it is on, and its own choices: the built-in ones and those from the Marketplace and in development (whose ids start with x).',
-      returns: '[{"id", "name", "description", "on", "prefs", "source": "builtIn"|"reviewed"|"dev", "version"}...]',
+    apiMethod(
+      'plugins.list',
       run: (_) async => [
         for (final x in plugins.plugins) {'id': x.id, 'name': x.name, 'description': x.description, 'on': plugins.isOn(x, store), 'prefs': app.withPrefix('plugin_${x.id}_'), 'source': x.source.name, 'version': x.version},
       ],
     ),
-    ApiMethod(
-      name: 'plugins.set',
-      summary: 'Turns a plugin on or off.',
-      params: const [ApiParam('id', 'string', 'The plugin\'s id.', required: true, example: 'spam'), ApiParam('on', 'bool', 'true or false.', required: true, example: true)],
+    apiMethod(
+      'plugins.set',
       run: (p) async {
-        plugins.setOn(plugin(_str(p, 'id')), store, p['on'] == true);
+        plugins.setOn(plugin(_str(p, 'id')), store, p['on'] as bool);
         return null;
       },
     ),
-    ApiMethod(
-      name: 'plugins.pref',
-      summary: 'One of a plugin\'s own choices (the spam filter\'s strictness, a sign on or off); with "value", sets it.',
-      params: const [ApiParam('id', 'string', 'The plugin\'s id.', required: true, example: 'spam'), ApiParam('key', 'string', 'The choice.', required: true, example: 'level'), ApiParam('value', 'string', 'A new value.')],
-      returns: 'string | null',
-      example: const {'id': 'spam', 'key': 'level'},
+    apiMethod(
+      'plugins.pref',
       run: (p) async {
         final prefs = plugins.prefsOf(plugin(_str(p, 'id')), store);
         if (p['value'] is String) prefs.set(_str(p, 'key'), p['value'] as String);
         return prefs.get(_str(p, 'key'));
       },
     ),
-    ApiMethod(
-      name: 'filters.classify',
-      summary: 'What the filters make of a text from someone: its tags (spam, its kind) and the section it would go to.',
-      params: const [
-        ApiParam('text', 'string', 'The words.', required: true, example: 'Your package could not be delivered. Reschedule: bit.ly/3xYz'),
-        ApiParam('from', 'string', 'Who sent it.', example: '+15555550100'),
-        ApiParam('contact', 'bool', 'Whether they are in your contacts.'),
-      ],
-      returns: '{"tags": {"name": "detail"}, "section": string|null}',
-      example: const {'text': 'Congratulations! You\'ve won a gift card. Claim now: http://prize.example/win'},
+    apiMethod(
+      'filters.classify',
       run: (p) async {
         // A text someone sent (outgoing: false), so plugins from other developers see it as they would theirs.
-        final facts = MessageFacts(thread: 0, senders: [(p['from'] as String?) ?? '+15555550100'], text: _str(p, 'text'), contact: p['contact'] == true, outgoing: false);
+        final facts = MessageFacts(thread: 0, senders: [_str(p, 'from')], text: _str(p, 'text'), contact: p['contact'] as bool, outgoing: false);
         final tags = plugins.classify(facts, store);
         return {'tags': {for (final n in tags.names) n: tags.detail(n)}, 'section': plugins.sectionOf(facts, tags, store)?.id};
       },
     ),
-    // Loading a plugin being made, as Settings › Developer › Plugins in development does (Matt, 2026-11-20: "please add a
-    // developer setting for users to be able to manually upload plugins for development testing"). Never in an App
+    // Loading a plugin being made, as Settings › Developer › Plugins in development does. Never in an App
     // Store build, which has no plugins in development.
-    if (!packAppStoreBuild) ...[
-      ApiMethod(
-        name: 'plugins.devInstall',
-        summary: 'Loads a plugin you are making (an .uplinkplugin file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.',
-        params: const [
-          ApiParam('pack', 'object', 'The plugin file\'s JSON. Give this or text.'),
-          ApiParam('text', 'string', 'The plugin file\'s words, as they are on disk. Give this or pack.'),
-          ApiParam('on', 'bool', 'Switch it on once loaded: only where you agreed on the phone to everything it can do already (false where not given).'),
-          ApiParam('dryRun', 'bool', 'Only check it: what is wrong with it, if anything.'),
-        ],
-        returns: '{"ok": bool, "id": "bills", "plugin": "xbills", "on": bool, "needs": "consent on the phone" (where on was asked and could not be), "issues": [{"code", "path", "message", "severity"}...]}',
-        danger: true,
+    if (core.apiPluginPlan(packAppStoreBuild, '{}').available) ...[
+      apiMethod(
+        'plugins.devInstall',
         run: (p) async {
-          _devModeOn(app);
-          final pack = p['pack'], text = p['text'];
-          if (pack == null && text == null) throw const ApiError('bad_params', 'Give the plugin as pack (its JSON) or text (its words).');
-          final bytes = text is String ? utf8.encode(text) : utf8.encode(jsonEncode(pack));
+          final plan = core.apiDevPack(
+            developer: app.flag('dev_mode', fallback: false),
+            remove: false,
+            pack: p['pack'] == null ? null : jsonEncode(p['pack']),
+            text: p['text'] as String?,
+          );
+          if (plan.status != 200) _refused(plan);
+          final input = jsonDecodeObject(plan.answer!)['result'] as Map;
+          final bytes = utf8.encode(input['text'] as String);
           List<Map<String, Object?>> issues(List<PackIssue> all) => [for (final i in all) i.toJson()];
-          if (p['dryRun'] == true) {
+          final options = core.apiPluginPlan(packAppStoreBuild, jsonEncode({'on': p['on'], 'dryRun': p['dryRun']}));
+          if (options.dry) {
             final parse = parsePack(bytes, appVersion: appVersion);
             final id = parse.pack?.id;
-            return {'ok': parse.ok, 'id': id, 'plugin': id == null ? null : registryIdOf(id), 'on': false, 'issues': issues(parse.issues)};
+            return {'ok': parse.ok, 'id': id, 'issues': issues(parse.issues)};
           }
-          final wanted = p['on'] == true;
           final installed = InstalledPlugins.instance;
-          final outcome = await installed.loadDev(bytes, const DevSource('api'), on: wanted);
-          // An invalid pack is not an error: what is wrong with it is the answer. Refused outright (developer mode,
-          // the caps), it is.
-          if (!outcome.ok && outcome.code != 'invalid') throw ApiError('failed', outcome.message);
+          final outcome = await installed.loadDev(bytes, const DevSource('api'), on: options.enabled);
+          final refusal = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: false);
+          _require(refusal);
           final plugin = outcome.plugin;
-          final on = plugin != null && plugins.isOn(plugin, store);
-          final id = plugin?.id.substring(1) ?? _packIdIn(pack, text);
           return {
             'ok': outcome.ok,
-            'id': id,
-            'plugin': id == null ? null : registryIdOf(id),
-            'on': on,
-            if (wanted && plugin != null && !on) 'needs': 'consent on the phone',
+            'id': input['id'],
+            'loaded': plugin?.id,
+            'on': plugin != null && plugins.isOn(plugin, store),
             'issues': issues(outcome.issues),
           };
         },
       ),
-      ApiMethod(
-        name: 'plugins.devRemove',
-        summary: 'Removes a plugin in development from this phone.',
-        params: const [ApiParam('id', 'string', 'Its id, as in its file.', required: true, example: 'bills')],
-        danger: true,
+      apiMethod(
+        'plugins.devRemove',
         run: (p) async {
-          _devModeOn(app);
+          final plan = core.apiDevPack(developer: app.flag('dev_mode', fallback: false), remove: true);
+          if (plan.status != 200) _refused(plan);
           final id = _str(p, 'id');
           final installed = InstalledPlugins.instance;
-          if (installed.devOf(id) == null) throw ApiError('not_found', 'No plugin in development called "$id". plugins.list gives them, without their x.');
+          final refusal = core.apiCheckPlugin(id: id, dev: true, present: installed.devOf(id) != null);
+          _require(refusal);
           final outcome = await installed.removeDev(id);
-          if (!outcome.ok) throw ApiError('failed', outcome.message);
+          final failed = core.apiPackError(ok: outcome.ok, code: outcome.code ?? '', message: outcome.message, remove: true);
+          _require(failed);
           return null;
         },
       ),
     ],
 
     // --- Telegram, Signal and the rest -------------------------------------------------------------------------------
-    ApiMethod(name: 'networks.list', summary: 'The other networks: whether each is signed in, and as whom.', returns: '[{"id", "name", "state", "account", "chats"}...]', run: (_) async => [
-          for (final n in Inbox.instance.networks) if (!n.soon) {'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account, 'chats': n.state == InboxState.ready ? n.chats.length : 0},
-        ]),
-    ApiMethod(name: 'networks.chats', summary: 'A network\'s chats, newest first.', params: const [_netParam, ApiParam('limit', 'int', 'How many (default 50).')], returns: '[chat...]', example: const {'network': 'telegram', 'limit': 10}, run: (p) async {
-      final n = _network(p);
-      return [for (final c in n.shownChats.take(_int(p, 'limit', 50))) chatJson(c)];
-    }),
-    ApiMethod(name: 'networks.messages', summary: 'A chat\'s messages as held, oldest first; loaded from the network first.', params: const [_netParam, _chatParam], returns: '[message...]', run: (p) async {
-      final n = _network(p);
-      final chat = _str(p, 'chat');
-      await n.load(chat);
-      return [for (final m in n.messagesOf(chat)) inboxMessageJson(m)];
-    }),
-    ApiMethod(name: 'networks.send', summary: 'Sends words in a chat on that network.', params: const [_netParam, _chatParam, ApiParam('text', 'string', 'The words.', required: true, example: 'Sent from the API')], danger: true, run: (p) async {
-      await _network(p).send(_str(p, 'chat'), _str(p, 'text'));
-      return null;
-    }),
-    ApiMethod(
-      name: 'networks.reply',
-      summary: 'Sends words as a reply quoting one of the chat\'s messages.',
-      params: const [_netParam, _chatParam, ApiParam('message', 'string', 'The id of the message answered.', required: true), ApiParam('text', 'string', 'The words.', required: true)],
-      danger: true,
+    apiMethod(
+      'networks.list',
+      run: (_) async => [
+        for (final n in Inbox.instance.networks)
+          {'soon': n.soon, 'id': n.id, 'name': n.name, 'state': n.state.name, 'account': n.account, 'chats': n.chats.length},
+      ],
+    ),
+    apiMethod(
+      'networks.chats',
+      run: (p) async {
+        final n = _network(p);
+        return [for (final c in _rows('networks.chats', n.shownChats, _int(p, 'limit'))) chatJson(c)];
+      },
+    ),
+    apiMethod(
+      'networks.messages',
+      run: (p) async {
+        final n = _network(p);
+        final chat = _str(p, 'chat');
+        await n.load(chat);
+        return [for (final m in await n.heldMessages(chat)) inboxMessageJson(m)];
+      },
+    ),
+    apiMethod(
+      'networks.send',
+      run: (p) async {
+        await _network(p).send(_str(p, 'chat'), _str(p, 'text'));
+        return null;
+      },
+    ),
+    apiMethod(
+      'networks.reply',
       run: (p) async {
         await _network(p).reply(_str(p, 'chat'), _str(p, 'message'), _str(p, 'text'));
         return null;
       },
     ),
-    ApiMethod(
-      name: 'networks.react',
-      summary: 'Puts a reaction on a message, or takes it off.',
-      params: const [_netParam, _chatParam, ApiParam('message', 'string', 'The message\'s id.', required: true), ApiParam('emoji', 'string', 'The reaction.', required: true, example: '👍'), ApiParam('remove', 'bool', 'Take it off instead.')],
+    apiMethod(
+      'networks.react',
       run: (p) async {
-        await _network(p).react(_str(p, 'chat'), _str(p, 'message'), _str(p, 'emoji'), remove: p['remove'] == true);
+        await _network(p).react(_str(p, 'chat'), _str(p, 'message'), _str(p, 'emoji'), remove: p['remove'] as bool);
         return null;
       },
     ),
-    ApiMethod(name: 'networks.markRead', summary: 'Marks a chat read on its network.', params: const [_netParam, _chatParam], run: (p) async {
-      await _network(p).markRead(_str(p, 'chat'));
-      return null;
-    }),
-    ApiMethod(name: 'networks.group', summary: 'A group in full: its name, description, timer, people and rules, and what you may change.', params: const [_netParam, _chatParam], returns: 'object | null', run: (p) async {
-      final g = await _network(p).groupDetails(_str(p, 'chat'));
-      if (g == null) return null;
-      return {
-        'title': g.title,
-        'description': g.description,
-        'timer': g.timer,
-        'people': [for (final x in g.people) {'id': x.id, 'name': x.name, 'number': x.number, 'admin': x.admin, 'owner': x.owner, 'me': x.me}],
-        'admin': g.admin,
-        'announcementsOnly': g.announcementsOnly,
-        'editInfoAdminsOnly': g.editInfoAdminsOnly,
-        'addPeopleAdminsOnly': g.addPeopleAdminsOnly,
-        'inviteLink': g.inviteLink,
-        'can': {'editInfo': g.canEditInfo, 'addPeople': g.canAddPeople, 'removePeople': g.canRemovePeople, 'setAdmins': g.canSetAdmins, 'changeRules': g.canChangeRules},
-      };
-    }),
-    ApiMethod(
-      name: 'networks.changeGroup',
-      summary: 'Changes a group on its network: any of title, description, timer (seconds), add, remove, admin, unadmin (lists of ids), announcementsOnly.',
-      params: const [_netParam, _chatParam, ApiParam('change', 'object', 'What to change.', required: true, example: {'title': 'New name'})],
-      danger: true,
+    apiMethod(
+      'networks.markRead',
+      run: (p) async {
+        await _network(p).markRead(_str(p, 'chat'));
+        return null;
+      },
+    ),
+    apiMethod(
+      'networks.group',
+      run: (p) async {
+        final g = await _network(p).groupDetails(_str(p, 'chat'));
+        if (g == null) return null;
+        return {
+          'title': g.title,
+          'description': g.description,
+          'timer': g.timer,
+          'people': [
+            for (final x in g.people) {'id': x.id, 'name': x.name, 'number': x.number, 'admin': x.admin, 'owner': x.owner, 'me': x.me},
+          ],
+          'admin': g.admin,
+          'announcementsOnly': g.announcementsOnly,
+          'editInfoAdminsOnly': g.editInfoAdminsOnly,
+          'addPeopleAdminsOnly': g.addPeopleAdminsOnly,
+          'inviteLink': g.inviteLink,
+          'can': {'editInfo': g.canEditInfo, 'addPeople': g.canAddPeople, 'removePeople': g.canRemovePeople, 'setAdmins': g.canSetAdmins, 'changeRules': g.canChangeRules},
+        };
+      },
+    ),
+    apiMethod(
+      'networks.changeGroup',
       run: (p) async {
         final c = (p['change'] as Map).cast<String, Object?>();
-        List<String> ids(String k) => [for (final x in (c[k] as List?) ?? const []) '$x'];
+        final edits = core.apiGroupEdits(jsonEncode({
+          'timer': c['timer'] as num?,
+          'add': c['add'] as List?,
+          'remove': c['remove'] as List?,
+          'admin': c['admin'] as List?,
+          'unadmin': c['unadmin'] as List?,
+        }));
         await _network(p).changeGroup(
           _str(p, 'chat'),
           GroupChange(
             title: c['title'] as String?,
             description: c['description'] as String?,
-            timer: (c['timer'] as num?)?.toInt(),
-            add: ids('add'),
-            remove: ids('remove'),
-            admin: ids('admin'),
-            unadmin: ids('unadmin'),
+            timer: edits.timer,
+            add: edits.add,
+            remove: edits.remove,
+            admin: edits.admin,
+            unadmin: edits.unadmin,
             announcementsOnly: c['announcementsOnly'] as bool?,
           ),
         );
@@ -490,14 +445,15 @@ List<ApiMethod> appMethods(AppState app) {
     ),
 
     // --- our own system: friends and the relay server's hub ----------------------------------------------------------
-    ApiMethod(name: 'friends.list', summary: 'Friends by username, those who asked you, and those you asked; with whether each is on.', returns: '[{"username", "name", "state", "presence"}...]', run: (_) async => [
-          // Each by its own install's name: never another entry under the same username (found in review, 2026-11-23).
-          for (final b in Buddies.instance.all) {'username': b.username, 'name': b.name, 'state': b.state, 'presence': presenceJson(Presence.ofId(b.id))},
-        ]),
-    ApiMethod(
-      name: 'net.status',
-      summary: 'The app\'s routes to other installs: this install\'s name, the relay server it uses, how each route stands, and who it can reach.',
-      returns: 'object',
+    apiMethod(
+      'friends.list',
+      run: (_) async => [
+        // Each by its own install's name: never another entry under the same username (found in review, 2026-11-23).
+        for (final b in Buddies.instance.all) {'username': b.username, 'name': b.name, 'state': b.state, 'presence': presenceJson(Presence.ofId(b.id))},
+      ],
+    ),
+    apiMethod(
+      'net.status',
       run: (_) async {
         final net = Net.instance;
         return {
@@ -514,42 +470,310 @@ List<ApiMethod> appMethods(AppState app) {
     ),
 
     // --- what is on the screen ---------------------------------------------------------------------------------------
-    ApiMethod(name: 'ui.openConversation', summary: 'Opens a conversation of texts on the screen.', params: const [_thread], run: (p) async {
-      final thread = _int(p, 'thread');
-      final c = await Sms.instance.conversation(thread);
-      _shell().openThread(thread, c?.people ?? const []);
-      return null;
-    }),
-    ApiMethod(name: 'ui.openChat', summary: 'Opens a Telegram or Signal chat on the screen.', params: const [_netParam, _chatParam], run: (p) async {
-      final n = _network(p);
-      final chat = _str(p, 'chat');
-      _shell().show(InboxChatScreen(network: n, chatId: chat), showing: 'inbox:${n.id}:$chat');
-      return null;
-    }),
-    ApiMethod(
-      name: 'ui.openSettings',
-      summary: 'Opens Settings, at one of its sections where given (messages, sounds, developer, api, plugins, ...). plugin-<id> opens Discover in Plugins at that plugin.',
-      params: const [ApiParam('section', 'string', 'A section\'s id.', example: 'api')],
+    apiMethod(
+      'ui.openConversation',
+      run: (p) async {
+        final thread = _int(p, 'thread');
+        final c = await Sms.instance.conversation(thread);
+        _shell().openThread(thread, c?.people ?? const []);
+        return null;
+      },
+    ),
+    apiMethod(
+      'ui.openChat',
+      run: (p) async {
+        final n = _network(p);
+        final chat = _str(p, 'chat');
+        _shell().show(
+          InboxChatScreen(network: n, chatId: chat),
+          showing: 'inbox:${n.id}:$chat',
+        );
+        return null;
+      },
+    ),
+    apiMethod(
+      'ui.openSettings',
       run: (p) async {
         _shell().settings(p['section'] as String?);
         return null;
       },
     ),
-    ApiMethod(name: 'ui.compose', summary: 'Opens New message, with words already written where given.', params: const [ApiParam('body', 'string', 'Words to start with.')], run: (p) async {
-      _shell().compose(body: p['body'] as String?);
-      return null;
-    }),
-    ApiMethod(name: 'ui.home', summary: 'Closes what is open and goes back to the list of conversations.', run: (_) async {
-      final s = _shell();
-      s.close();
-      s.go('messages');
-      return null;
-    }),
-    ApiMethod(name: 'ui.toast', summary: 'Shows a short note at the foot of the screen.', params: const [ApiParam('text', 'string', 'The words.', required: true, example: 'Hello from the API')], run: (p) async {
-      final s = _shell();
-      if (!s.mounted) throw const ApiError('failed', 'The app\'s screens are not open.');
-      toast(s.context, _str(p, 'text'));
-      return null;
-    }),
+    apiMethod(
+      'ui.compose',
+      run: (p) async {
+        _shell().compose(body: p['body'] as String?);
+        return null;
+      },
+    ),
+    apiMethod(
+      'ui.home',
+      run: (_) async {
+        final s = _shell();
+        s.close();
+        s.go('messages');
+        return null;
+      },
+    ),
+    apiMethod(
+      'ui.toast',
+      run: (p) async {
+        final s = _shell();
+        _require(core.apiHostRefusal('shell', s.mounted));
+        toast(s.context, _str(p, 'text'));
+        return null;
+      },
+    ),
+
+    // --- delegated agents & Circle space sync (core) -----------------------------------------------------------------
+    ...agentApiMethods(),
+  ];
+}
+
+/// Shared bootstrap for mobile and desktop (lib/main.dart & lib/desktop/main.dart):
+/// loads persisted delegated agents & tokens from secure storage, ensures
+/// `agent.*` / `agents.*` / `circles.*` API methods are registered, and applies
+/// the local HTTP gateway state.
+Future<void> startAgentsGateway(AppState state, {bool applyServer = true}) async {
+  await AgentsManager.instance.start(state);
+  for (final m in agentApiMethods()) {
+    if (Api.instance.method(m.name) == null) Api.instance.register(m);
+  }
+  if (applyServer) await ApiServer.instance.apply(state);
+}
+
+Map<String, Object?> _agentRecordJson(LocalAgentRecord r) => {
+      'id': r.id,
+      'name': r.name,
+      'kind': r.kind,
+      'hue': r.hue,
+      'principalId': r.delegation.principalId,
+      'principalName': r.delegation.principalName,
+      'allCircles': r.delegation.allCircles,
+      'circles': r.delegation.circles,
+      'spaces': r.delegation.spaces,
+      'issuedAt': r.delegation.issuedAt,
+      'expiresAt': r.delegation.expiresAt,
+      'revoked': r.revoked,
+      'revokedAt': r.revokedAt,
+      'lastUsedAt': r.lastUsedAt,
+    };
+
+Map<String, Object?> _spaceMessageJson(HangoutMessage m, {required String circleSeed, required String spaceSeed, required String chatRoom}) => {
+      'id': m.id,
+      'from': m.from,
+      'name': m.name,
+      'text': m.text,
+      'at': m.at,
+      'thread': m.thread,
+      'replyTo': m.reply?.id,
+      'edited': m.edited,
+      if (m.agent != null)
+        'agent': {
+          'agentId': m.agent!.agentId,
+          'agentName': m.agent!.agentName,
+          'kind': m.agent!.kind,
+          'hue': m.agent!.hue,
+          'principalId': m.agent!.principalId,
+          'principalName': m.agent!.principalName,
+          'verified': m.agent!.verifiedFor(m.from, circleSeed: circleSeed, spaceSeed: spaceSeed, at: m.at, chatRoom: chatRoom, messageId: m.id),
+        },
+    };
+
+/// Resolves the active [LocalAgentRecord] for an `agent.*` API call: uses the
+/// server-authenticated agent when called with an agent token, or looks up
+/// `agentId` when called with the master API token.
+LocalAgentRecord _resolveAgent(Map<String, Object?> p, AgentsManager mgr) {
+  final authed = p[Api.authenticatedAgentParam];
+  if (authed is LocalAgentRecord) return authed;
+  final id = p['agentId'] as String?;
+  final rec = id == null ? null : mgr.byId(id);
+  final refusal = core.apiCheckAgent(id, rec?.activeAt() ?? false);
+  _require(refusal);
+  return rec!;
+}
+
+/// Core API methods for delegated agents (`agent.*`) and Circle agent management (`agents.*`, `circles.*`).
+///
+/// Agent-facing endpoints (`agent.*`) expose and accept ONLY opaque 32-hex
+/// `circleId` and `spaceId` handles, never secret Circle or Space seeds.
+List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
+  AgentsManager mgr() => manager ?? AgentsManager.instance;
+  return [
+    apiMethod(
+      'agent.me',
+      run: (p) async {
+        final rec = _resolveAgent(p, mgr());
+        final spaces = mgr().accessibleSpaces(rec);
+        return {..._agentRecordJson(rec), 'accessibleSpaces': spaces.length};
+      },
+    ),
+    apiMethod(
+      'agent.spaces.list',
+      run: (p) async {
+        final rec = _resolveAgent(p, mgr());
+        return [
+          for (final entry in mgr().accessibleSpaces(rec))
+            {
+              'circleId': AgentDelegation.circleHandle(entry.circle.seed),
+              'circleName': entry.circle.name,
+              'spaceId': AgentDelegation.spaceHandle(entry.space.seed),
+              'spaceName': entry.space.name,
+              'kind': entry.space.kind.name,
+              'mode': entry.space.agentMode.name,
+              'section': entry.space.section,
+            },
+        ];
+      },
+    ),
+    apiMethod(
+      'agent.spaces.messages',
+      run: (p) async {
+        final rec = _resolveAgent(p, mgr());
+        final spaceId = _str(p, 'spaceId');
+        final circleId = p['circleId'] as String?;
+        final resolved = mgr().resolveSpace(rec, spaceId: spaceId, circleId: circleId);
+        _require(core.apiHostRefusal('space', resolved != null));
+        final msgs = mgr().readMessages(
+          rec,
+          resolved!,
+          limit: _int(p, 'limit'),
+          after: p['after'] as int?,
+          afterId: p['afterId'] as String?,
+          thread: p['thread'] as String?,
+        );
+        final chatRoom = resolved.circle.channelOf(resolved.space).chatRoom;
+        return [
+          for (final m in msgs)
+            _spaceMessageJson(m, circleSeed: resolved.circle.seed, spaceSeed: resolved.space.seed, chatRoom: chatRoom),
+        ];
+      },
+    ),
+    apiMethod(
+      'agent.spaces.poll',
+      run: (p) async {
+        final rec = _resolveAgent(p, mgr());
+        final after = _int(p, 'after');
+        final afterId = p['afterId'] as String?;
+        final cap = _int(p, 'limit');
+        final excludeSelf = p['excludeSelf'] as bool;
+        final onlySpace = p['spaceId'] as String?;
+        final space = core.apiPollTarget(onlySpace, true).space;
+        final targets = space == null ? mgr().accessibleSpaces(rec) : [?mgr().resolveSpace(rec, spaceId: space)];
+        _require(core.apiPollTarget(space, targets.isNotEmpty).refusal);
+        final combined = <Map<String, Object?>>[];
+        // Nothing may be awaited from here to the last read: that [targets] may be read was settled just now.
+        for (final entry in targets) {
+          final sId = AgentDelegation.spaceHandle(entry.space.seed);
+          final cId = AgentDelegation.circleHandle(entry.circle.seed);
+          final chatRoom = entry.circle.channelOf(entry.space).chatRoom;
+          // Fetch cap + 1 per space oldest-first so we can detect hasMore accurately.
+          final msgs = mgr().readMessages(
+            rec,
+            entry,
+            limit: cap,
+            after: after,
+            afterId: afterId,
+            excludeSelf: excludeSelf,
+            lookAhead: true,
+          );
+          for (final m in msgs) {
+            combined.add({
+              'circleId': cId,
+              'circleName': entry.circle.name,
+              'spaceId': sId,
+              'spaceName': entry.space.name,
+              'mode': entry.space.agentMode.name,
+              ..._spaceMessageJson(m, circleSeed: entry.circle.seed, spaceSeed: entry.space.seed, chatRoom: chatRoom),
+            });
+          }
+        }
+        return combined;
+      },
+    ),
+    apiMethod(
+      'agent.spaces.send',
+      run: (p) async {
+        final rec = _resolveAgent(p, mgr());
+        final spaceId = _str(p, 'spaceId');
+        final circleId = p['circleId'] as String?;
+        final cards = p['cards'] as List<Object?>;
+        final outcome = await mgr().sendAsAgent(
+          rec,
+          spaceId: spaceId,
+          circleId: circleId,
+          text: _str(p, 'text'),
+          replyTo: p['replyTo'] as String?,
+          thread: p['thread'] as String?,
+          cards: cards,
+        );
+        _require(core.apiSendResult(outcome.error, outcome.message != null));
+        final resolved = mgr().resolveSpace(rec, spaceId: spaceId, circleId: circleId);
+        final cSeed = resolved?.circle.seed ?? '';
+        final sSeed = resolved?.space.seed ?? '';
+        final chatRoom = resolved == null ? '' : resolved.circle.channelOf(resolved.space).chatRoom;
+        return _spaceMessageJson(outcome.message!, circleSeed: cSeed, spaceSeed: sSeed, chatRoom: chatRoom);
+      },
+    ),
+
+    // --- master-only management methods ------------------------------------------------------------------------------
+    apiMethod('agents.list', run: (_) async => [for (final r in mgr().all) _agentRecordJson(r)]),
+    apiMethod(
+      'agents.create',
+      run: (p) async {
+        final ttlHours = p['ttlHours'] as int?;
+        final circlesScope = (p['circles'] as List).cast<String>();
+        final spacesScope = (p['spaces'] as List).cast<String>();
+        final allCircles = p['allCircles'] as bool?;
+        try {
+          final rec = await mgr().create(
+            name: _str(p, 'name'),
+            kind: _str(p, 'kind'),
+            hue: _str(p, 'hue'),
+            allCircles: allCircles,
+            circlesScope: circlesScope,
+            spacesScope: spacesScope,
+            ttl: ttlHours != null ? Duration(hours: ttlHours) : null,
+          );
+          return {..._agentRecordJson(rec), 'token': rec.token};
+        } on ArgumentError catch (e) {
+          throw ApiError('bad_params', '${e.message ?? e}');
+        }
+      },
+    ),
+    apiMethod('agents.revoke', run: (p) async => {'revoked': await mgr().revoke(_str(p, 'agentId'))}),
+    apiMethod(
+      'circles.list',
+      run: (_) async => [
+        for (final c in mgr().circles.all)
+          {
+            'seed': c.seed,
+            'circleId': AgentDelegation.circleHandle(c.seed),
+            'name': c.name,
+            'spaces': [
+              for (final s in c.spaces)
+                {
+                  'seed': s.seed,
+                  'spaceId': AgentDelegation.spaceHandle(s.seed),
+                  'name': s.name,
+                  'kind': s.kind.name,
+                  'mode': s.agentMode.name,
+                  'section': s.section,
+                  'roomOpen': Voice.instance.hangoutFor(c.channelOf(s)) != null,
+                },
+            ],
+          },
+      ],
+    ),
+    apiMethod(
+      'circles.setAgentMode',
+      run: (p) async {
+        final c = mgr().circles.bySeed(_str(p, 'circleSeed'));
+        _require(core.apiHostRefusal('circle', c != null));
+        final mode = SpaceAgentMode.of(_str(p, 'mode'));
+        final ok = await mgr().circles.setAgentMode(c!, _str(p, 'spaceSeed'), mode);
+        _require(core.apiHostRefusal('mode', ok));
+        return {'ok': true, 'mode': mode.name};
+      },
+    ),
   ];
 }

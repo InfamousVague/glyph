@@ -1,29 +1,32 @@
-/// A network's workspace laid out as a circle is (Matt, 2026-12-08: "replicate a slack workspace as a circle layout so we
-/// can browse users and channels in a slack community from within the app"; lib/inbox/workspaces.dart): its face and name
+/// A network's workspace laid out as a circle is (lib/inbox/workspaces.dart): its face and name
 /// over a banner of its colour, then its channels and direct messages under their headings, each row as a circle's space
 /// is (lib/ui/circles/circle_list.dart CircleSpaceTile), with what plugins put under them (Slots.workspaceSidebar). A
 /// press opens the chat in the pane, as a circle's space opens; the name's menu has the rest: browse and join channels,
 /// make one, the people, search, sign the workspace out.
 library;
 
-import '../../chat_map_warmup.dart';
-import '../sidebar_typing.dart';
+import '../motion/fold.dart' show FoldMark;
+import '../motion/motion.dart';
+import '../../topics/chat_map_warmup.dart';
+import '../shell/sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_core/uplink_core.dart' as core;
+import 'package:uplink_core/uplink_core.dart' show ChannelGroup, PlacedChannel;
 
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
-import '../boned.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../common/boned.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../app_state.dart';
 import '../../plugins/workspace_collections.dart';
 import 'workspace_collections.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
-import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/discord_voice.dart' show DiscordVoiceChannel;
@@ -37,15 +40,16 @@ import '../../plugins/registry.dart';
 import '../../sms.dart' show Person, Sms;
 import '../circles/circle_drag.dart';
 import '../circles/new_circle.dart' show askCircleWords, circleHueInk;
-import '../common.dart';
-import '../community_dashboard.dart';
+import '../common/common.dart';
+import '../spaces/community_dashboard.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
-import '../screen_share.dart' show discordGoLiveChoice;
-import '../shell.dart';
-import '../sidebar_group_folding.dart';
-import '../sidebar_thread.dart';
-import '../sidebar_space.dart';
+import '../inbox/inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
+import '../calls/screen_share.dart' show discordGoLiveChoice;
+import '../shell/shell.dart';
+import '../shell/sidebar_group_folding.dart';
+import '../shell/sidebar_thread.dart';
+import '../spaces/sidebar_space.dart';
+import '../shell/sidebar_voice.dart' show SidebarVoicePeople;
 import '../../voice/channels.dart' show Voice;
 import 'arrange_channels.dart';
 import 'discord_voice_rows.dart';
@@ -62,7 +66,9 @@ Color workspaceInk(Tokens t, [String network = 'slack']) => circleHueInk(t, work
 /// Opens [ws]'s chat [chatId] in the pane beside the list, or over it on a phone: the network's own chat page, with the
 /// workspace's bar over it (lib/ui/workspace/workspace_pages.dart WorkspaceChatBar).
 void openWorkspaceChat(BuildContext context, InboxNetwork n, String chatId, {String? title, String? message, String? root}) {
-  final chat = n.chats.where((c) => c.id == chatId).firstOrNull ??
+  final chats = n.chats;
+  final index = core.threadIndex([for (final c in chats) c.id], chatId);
+  final chat = index != null ? chats[index] :
       InboxChat(network: n.id, id: chatId, title: title ?? chatId, date: DateTime.fromMillisecondsSinceEpoch(0), group: workspacesOf(n)?.kindOf(chatId) != WorkspaceChatKind.dm);
   openInboxChat(context, n, chat, message:message,root:root);
 }
@@ -87,7 +93,7 @@ class WorkspaceFace extends StatelessWidget {
     final icon = workspace.icon;
     final radius = BorderRadius.circular(size * 0.26);
     Widget letters() => DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: GradientBox(
             borderRadius: radius,
             gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [workspaceInk(t, workspace.network), Color.lerp(workspaceInk(t, workspace.network), const Color(0xFF000000), 0.25)!]),
           ),
@@ -104,6 +110,11 @@ class WorkspaceFace extends StatelessWidget {
     );
   }
 }
+
+/// How many times a workspace's list has been worked out from what its network says, counted in a test
+/// (test/ui/workspace/perf_audit6_workspace_test.dart).
+@visibleForTesting
+int workspaceListsMade = 0;
 
 /// The workspace's page in the list's place: its header, then its channels and direct messages.
 class WorkspaceScreen extends StatefulWidget implements UsagePage {
@@ -131,22 +142,31 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// The service has answered for this workspace's channels (or failed to): until then none is not said of it.
   bool _read = false;
   String? _error;
+  int _listRequest = 0;
+  Object? _owner;
+  WorkspaceLayouts? _layouts;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_list());
+    _hear();
+    _directory();
   }
 
   @override
   void didUpdateWidget(WorkspaceScreen old) {
     super.didUpdateWidget(old);
-    if (old.workspace != widget.workspace) {
-      _joined = const [];
-      _read = false;
-      _error = null;
-      unawaited(_list());
+    if (old.workspace != widget.workspace || old.network != widget.network) {
+      _heard.removeListener(_look);
+      _hear();
+      _directory();
     }
+  }
+
+  @override
+  void dispose() {
+    _heard.removeListener(_look);
+    super.dispose();
   }
 
   /// The network as Discord's helper, where its servers have voice channels (lib/inbox/discord_voice.dart).
@@ -155,19 +175,34 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return n is AccountHelper && n.hasVoiceChannels ? n : null;
   }
 
-  Future<void> _list() async {
-    final of = widget.workspace;
+  // The same workspace can be opened by a different account without replacing this widget.
+  void _directory() {
+    final ws = _ws;
+    final owner = ws == null ? null : (_n, _n.account, ws.key, ws.me);
+    if (_owner == owner) return;
+    _owner = owner;
+    _joined = const [];
+    _read = false;
+    _error = null;
+    _listed = null;
+    _listedFrom = null;
+    // Ignore late replies even if the user has switched back to the same workspace.
+    final request = ++_listRequest;
+    if (ws != null) unawaited(_list(request, ws.id));
+  }
+
+  Future<void> _list(int request, String of) async {
     unawaited(_voiceHelper?.readVoiceChannels(of));
     try {
-      final list = await _w.channels(widget.workspace);
-      if (!mounted || of != widget.workspace) return;
+      final list = await _w.channels(of);
+      if (!mounted || request != _listRequest) return;
       ChatMapWarmup.instance.workspace(_n, of, list);
       setState(() {
         _joined = list;
         _read = true;
       });
     } catch (e) {
-      if (!mounted || of != widget.workspace) return;
+      if (!mounted || request != _listRequest) return;
       setState(() {
         _error = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError): '), '');
         _read = true;
@@ -175,86 +210,185 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
-  InboxWorkspace? get _ws => _w.workspaces.where((w) => w.id == widget.workspace).firstOrNull;
+  InboxWorkspace? get _ws {
+    final spaces = _w.workspaces;
+    final index = core.threadIndex([for (final w in spaces) w.id], widget.workspace);
+    return index == null ? null : spaces[index];
+  }
 
   /// The workspace's chats the network lists.
-  List<InboxChat> _chats() => [for (final c in _n.shownChats) if (_w.workspaceOf(c.id)?.id == widget.workspace) c];
+  List<InboxChat> _chats() {
+    final chats = _n.shownChats;
+    final rows = core.screenWorkspaceRows([for (final c in chats) _w.workspaceOf(c.id)?.id], widget.workspace);
+    return [for (final i in rows) chats[i]];
+  }
+
+  /// Everything the network says, and every other one, and with voice channels Uplink's own rooms: its lists of what is
+  /// archived, deleted or blocked, and a mute that has run out, show with the next word from any of them.
+  late Listenable _heard;
+  void _hear() => _heard = Listenable.merge([_n, Inbox.instance.changes, if (_voiceHelper != null) Voice.instance])..addListener(_look);
+
+  /// What the page showed of all that when it was last drawn ([_shown]): none once it is to be drawn again.
+  List<Object?>? _drawn;
+  void _look() {
+    _directory();
+    if (_drawn == null || listEquals(_drawn, _shown())) return;
+    setState(() => _drawn = null);
+    // Ask as the update arrives. A group of simultaneous notifications needs only one projection,
+    // and when the answer is in by the next frame the rows never disappear between updates.
+    scheduleMicrotask(() {
+      if (!mounted || _drawn != null) return;
+      final layouts = _layouts, ws = _ws;
+      if (layouts != null && ws != null) _listNow(ws, layouts).ignore();
+    });
+  }
+
+  /// What the page shows of all that, so it is drawn again for this alone: not for someone typing (each row's mark
+  /// listens by itself), nor for what is said elsewhere. The count of the network's changes covers its messages, rows
+  /// and channels; the rest of it may change without that count moving.
+  List<Object?> _shown() {
+    final n = _n, ws = _ws, voice = _voiceHelper;
+    return [
+      n.state,
+      _owner,
+      if (n is AccountHelper) n.accessEpoch,
+      if (ws != null) _w.hidden(ws.id),
+      n.changeCount,
+      n.heldIds,
+      for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list),
+      ws,
+      ws?.mutedNow,
+      ..._mutedChats(),
+      PluginRegistry.instance.version,
+      if (n is AccountHelper && ws != null) n.sources.forOwner(n.id, ws.me, ws.id).isNotEmpty,
+      if (voice != null && ws != null) ...[
+        voice.voiceChannels(ws.id),
+        for (final c in voice.voiceChannels(ws.id))
+          for (final p in c.people.take(SidebarVoicePeople.most)) voice.faceOf(p.id) ?? p.avatar,
+      ],
+    ];
+  }
+
+  /// The chats muted as of the network's last word, for a mute for a while runs out by itself and shows with the next
+  /// one, as it does in [_listNow]. Those left out of the chats shown are among them: a channel the service lists is a
+  /// row though it is archived in Uplink.
+  List<String> _mutedChats() {
+    final n = _n, at = (n, n.stamp);
+    if (_mutedAt == at) return _muted;
+    _mutedAt = at;
+    return _muted = [
+      for (final c in n.shownChats)
+        if (c.muted) c.id,
+      for (final left in [n.heldIds, for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list)])
+        for (final id in left)
+          if (n.chatById(id)?.muted ?? false) id,
+    ];
+  }
+
+  List<String> _muted = const [];
+  (InboxNetwork, int)? _mutedAt;
 
   @override
   Widget build(BuildContext context) {
+    final layouts = WorkspaceLayouts.of(AppState.of(context));
+    _layouts = layouts;
     return ListenableBuilder(
-      listenable: Listenable.merge([_n, Inbox.instance.changes, AppShell.paneShown, WorkspaceLayouts.of(AppState.of(context)), if (_voiceHelper != null) Voice.instance]),
+      listenable: Listenable.merge([AppShell.paneShown, layouts, if (_voiceHelper != null) Voice.instance.shape]),
       builder: (context, _) {
+        _drawn = _shown();
         final ws = _ws;
         if (ws == null) {
           return GhostPage(title: _n.name, onBack: widget.onBack, body: Center(child: Text('Not signed in to this workspace'.t, style: pageText(context.tokens, context.tokens.fontSize('sm'), color: context.tokens.color('app-ink-3')))));
         }
-        return _page(context, ws);
+        return _page(ws, layouts);
       },
     );
   }
 
-  Widget _page(BuildContext context, InboxWorkspace ws) {
-    final t = context.tokens;
+  /// The list [_page] draws, as last worked out, and what it was worked out from.
+  Future<_Listed>? _listed;
+  List<Object?>? _listedFrom;
+
+  /// The workspace's channels as they are arranged, and its direct messages: worked out again only where something it
+  /// comes from is another, so the chat beside the list chosen, or a call joined, draws the page again from the same
+  /// list. A new participant picture raises [InboxNetwork.stamp] and redraws the voice row but changes no channel.
+  /// Use [InboxNetwork.changeCount] and the local visibility sets so getting a face never blanks the whole list.
+  Future<_Listed> _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
+    final voiced = _voiceHelper?.voiceChannels(ws.id);
+    final n = _n;
+    final epoch = n is AccountHelper ? n.accessEpoch : null;
+    final from = <Object?>[
+      _owner, n.state, epoch, _w.hidden(ws.id), n.changeCount, n.heldIds,
+      for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list),
+      _joined, voiced, ws.mutedNow, layouts, layouts.version, ..._mutedChats(),
+    ];
+    if (_listed case final kept? when listEquals(_listedFrom, from)) return kept;
+    _listedFrom = from;
+    late final Future<_Listed> pending;
+    pending = _arranged(ws, layouts, voiced).then((page) {
+      // A superseded answer must never replace the current workspace's page.
+      if (mounted && identical(_listed, pending)) _listed = SynchronousFuture(page);
+      return page;
+    });
+    return _listed = pending;
+  }
+
+  Future<_Listed> _arranged(InboxWorkspace ws, WorkspaceLayouts layouts, List<DiscordVoiceChannel>? voiced) async {
+    workspaceListsMade++;
+    final network = _n;
     final chats = _chats();
-    final shown = AppShell.maybeOf(context)?.paneShowing;
-    bool selected(String chatId) => shown == 'inbox:${_n.id}:$chatId';
 
     // Channels: those listed as chats, and those the service says this account is in that are not yet (no message has
     // come since signing in). By name, as Slack's own sidebar has them; Discord's under their categories, in its order.
-    final channelIds = <String>{};
-    final channels = <({String id, String name, bool private, int unread, int mentions, bool muted, WorkspaceChannel? ch})>[];
+    final rows = <core.WorkspaceRow>[];
+    final candidates = <String, _Chan>{};
     for (final c in chats) {
-      final kind = _w.kindOf(c.id);
-      if (kind != WorkspaceChatKind.channel && kind != WorkspaceChatKind.private) continue;
       final ch = _w.channelOf(c.id);
-      if (ch != null && !ch.member) continue;
-      channelIds.add(c.id);
-      channels.add((id: c.id, name: ch?.name ?? c.title.replaceFirst('#', ''), private: kind == WorkspaceChatKind.private, unread: c.unread, mentions: ch?.mentions ?? 0, muted: c.muted || (ch?.muted ?? false), ch: ch));
+      final kind = _w.kindOf(c.id);
+      final name = ch?.name ?? c.title.replaceFirst('#', '');
+      rows.add((
+        id: c.id, name: name, at: c.date.millisecondsSinceEpoch, directory: false, revoked: false,
+        channel: ch == null ? null : linkedWorkspaceChannel(ch),
+        kind: switch (kind) {
+          WorkspaceChatKind.dm => core.LinkedKind.direct,
+          WorkspaceChatKind.group => core.LinkedKind.group,
+          WorkspaceChatKind.private => core.LinkedKind.private,
+          _ => core.LinkedKind.channel,
+        },
+      ));
+      candidates[c.id] = (id: c.id, name: name, private: kind == WorkspaceChatKind.private, unread: c.unread, mentions: ch?.mentions ?? 0,
+          muted: c.muted || (ch?.muted ?? false), ch: ch);
     }
     for (final ch in _joined) {
-      if (channelIds.contains(ch.chatId) || ch.archived) continue;
-      if (_n case final AccountHelper helper when helper.accessRevoked(ch.chatId)) continue;
-      // Whether it is muted as the network last listed it: muted or unmuted in the service since this list was taken,
-      // it is listed again there (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
-      final muted = (_w.channelOf(ch.chatId) ?? ch).muted || ws.mutedNow;
-      channels.add((id: ch.chatId, name: ch.name, private: ch.private, unread: ch.unread, mentions: ch.mentions, muted: muted, ch: ch));
+      final current = _w.channelOf(ch.chatId) ?? ch;
+      rows.add((
+        id: ch.chatId, name: current.name, at: current.last?.millisecondsSinceEpoch ?? 0, directory: true,
+        revoked: network is AccountHelper && network.accessRevoked(ch.chatId),
+        channel: linkedWorkspaceChannel(current), kind: current.private ? core.LinkedKind.private : core.LinkedKind.channel,
+      ));
+      candidates.putIfAbsent(ch.chatId, () => (id: current.chatId, name: current.name, private: current.private, unread: current.unread,
+          mentions: current.mentions, muted: current.muted || ws.mutedNow, ch: current));
     }
-    final categorised = WorkspaceChannel.categorised([for (final c in channels) if (c.ch != null) c.ch!]);
-    if (categorised) {
-      // A chat said before the server's list came has no place yet: it goes after those that have.
-      const none = WorkspaceChannel(chatId: '', name: '', categoryPosition: 1 << 30);
-      channels.sort((a, b) => WorkspaceChannel.channelOrder(a.ch ?? none, b.ch ?? none));
-    } else {
-      channels.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    }
-    final listed = {for (final c in channels) c.id};
-    // Arranged as the person put them, over the service's order (lib/inbox/workspace_layout.dart): a thread stays under
-    // its channel, so it is not arranged itself where its channel is listed.
-    final threads = <String, List<_Chan>>{};
-    final arranged = <String, _Chan>{};
-    for (final c in channels) {
-      if (c.ch?.thread == true && listed.contains(c.ch!.parent)) {
-        threads.putIfAbsent(c.ch!.parent, () => []).add(c);
-      } else {
-        arranged[c.id] = c;
-      }
-    }
-    final voice = {for (final v in _voiceHelper?.voiceChannels(ws.id) ?? const <DiscordVoiceChannel>[]) v.id: v};
-    final app = AppState.of(context);
-    final layouts = WorkspaceLayouts.of(app);
-    final folding = SidebarGroupFolding.workspace(app, ws.key);
+    final voice = {for (final v in voiced ?? const <DiscordVoiceChannel>[]) v.id: v};
     final layout = layouts.layoutOf(ws.key);
+    final page = await core.workspacePage(
+      layout: layout.kept, rows: rows,
+      voice: [for (final v in voice.values)
+        (id: v.id, name: v.name, category: v.category, categoryId: v.categoryId, categoryPosition: v.categoryPosition, position: v.position)],
+    );
+    final threads = {for (final entry in page.children) entry.parent: [for (final id in entry.threads) candidates[id]! ]};
+    final List<ChannelGroup> drawn = page.groups;
+    final arranged = {for (final group in drawn) for (final id in group.channels) id: ?candidates[id]};
+    final categorised = WorkspaceChannel.categorised([for (final c in arranged.values) ?c.ch]);
     final items = [
       for (final c in arranged.values)
-        LayoutItem(id: c.id, group: categorised ? (c.ch?.categoryId ?? '') : '', groupName: c.ch?.category ?? '', groupPosition: c.ch?.categoryPosition ?? -1, position: c.ch?.position ?? (1 << 30), name: c.name),
-      for (final v in voice.values) LayoutItem(id: v.id, group: v.categoryId, groupName: v.category, groupPosition: v.categoryPosition, position: v.position, name: v.name, voice: true),
+        (id: c.id, group: categorised ? (c.ch?.categoryId ?? '') : '', groupName: c.ch?.category ?? '', groupPosition: c.ch?.categoryPosition ?? -1, position: c.ch?.position ?? (1 << 30), name: c.name, voice: false),
+      for (final v in voice.values) (id: v.id, group: v.categoryId, groupName: v.category, groupPosition: v.categoryPosition, position: v.position, name: v.name, voice: true),
     ];
-    final drawn = layout.arrange(items);
     final arrange = _Arrangement(
       items: items,
       workspace: ws.key,
-      network: _n.id,
+      network: network.id,
       layouts: layouts,
       drawn: drawn,
       names: {for (final c in arranged.values) c.id: c.name, for (final v in voice.values) v.id: v.name},
@@ -263,10 +397,29 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         for (final v in voice.values) v.id: v.stage ? Lucide.megaphone : Lucide.volume2,
       },
     );
-    final dms = [
-      for (final c in chats)
-        if (_w.kindOf(c.id) == WorkspaceChatKind.dm || _w.kindOf(c.id) == WorkspaceChatKind.group) c,
-    ]..sort((a, b) => b.date.compareTo(a.date));
+    final byId = {for (final c in chats) c.id: c};
+    final dms = [for (final id in page.direct) ?byId[id]];
+    return (arranged: arranged, threads: threads, voice: voice, arrange: arrange, dms: dms);
+  }
+
+  Widget _page(InboxWorkspace ws, WorkspaceLayouts layouts) => FutureBuilder<_Listed>(
+    key: ValueKey(_owner),
+    future: _listNow(ws, layouts),
+    builder: (context, result) {
+      final listed = result.data;
+      if (listed == null || result.connectionState != ConnectionState.done) return const SizedBox.shrink();
+      return _workspace(context, ws, listed);
+    },
+  );
+
+  Widget _workspace(BuildContext context, InboxWorkspace ws, _Listed listed) {
+    final t = context.tokens;
+    final shown = AppShell.maybeOf(context)?.paneShowing;
+    bool selected(String chatId) => shown == 'inbox:${_n.id}:$chatId';
+    final app = AppState.of(context);
+    final folding = SidebarGroupFolding.workspace(app, ws.key);
+    final (:arranged, :threads, :voice, :arrange, :dms) = listed;
+    final drawn = arrange.drawn;
     final place = WorkspacePlace(network: _n.id, workspace: ws.id, name: ws.name, url: ws.url, me: ws.me);
     final plugins = PluginRegistry.instance.widgetsIn(Slots.workspaceSidebar, context, place, AppStore(app));
     final foot = AppShell.pillRoom(context) + MediaQuery.paddingOf(context).bottom;
@@ -290,7 +443,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onLongPress: menu,
         semanticLabel: '${ws.name}, $line, options',
         builder: (context, state) => t.spaceTree
-            ? TreeTitle(ws.name, ws.mutedNow ? '${_n.name} · ${'Muted'.t}' : _n.name, highlighted: state.hovered || state.pressed)
+            ? TreeTitle(ws.name, ws.mutedNow ? '${_n.name} · ${'Muted'.t}' : _n.name, highlighted: state.pressed)
             : Row(children: [
           Stack(clipBehavior: Clip.none, children: [
             WorkspaceFace(workspace: ws, size: t.lenOf('2.75rem')),
@@ -302,7 +455,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               Row(children: [
                 Flexible(child: Text(ws.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink')))),
                 SizedBox(width: t.space(1) + 2),
-                AppIcon(Lucide.chevronDown, size: 16, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-2')),
+                AppIcon(Lucide.chevronDown, size: 16, color: t.color(state.pressed ? 'app-ink' : 'app-ink-2')),
               ]),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ]),
@@ -311,15 +464,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
       headerBackground: t.spaceTree || isBevelChrome(t) ? null : MenuTarget(open: menu, child: _WorkspaceBanner(network: _n.id)),
       headerExtra: t.space(2) * 2,
-      body: ListView(
+      body: TravelScope(child: ListView(
           key: PageStorageKey('workspace-${ws.key}'),
           padding: EdgeInsets.only(bottom: foot + t.space(4)),
           children: [
             SizedBox(height: t.space(1)),
             CommunityDashboardRow(scope: TldrScope.workspace(_n, ws)),
-            if (_n case final AccountHelper helper when helper.workspaceMessaging)
-              WorkspaceQuickRow(key:const ValueKey('workspace-activity'),icon:Lucide.messageSquare,label:'Mentions & replies',
-                onPress:()=>openWorkspacePage(context,WorkspaceActivity(network:helper,team:ws),'activity:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.search))
               WorkspaceQuickRow(key: const ValueKey('workspace-search'), icon: Lucide.search, label: 'Search'.t, onPress: () => openWorkspacePage(context, WorkspaceSearchPage(network: _n, workspace: ws.id), 'search:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.browse))
@@ -328,7 +478,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               WorkspaceQuickRow(key: const ValueKey('workspace-people'), icon: Lucide.users, label: 'People'.t, onPress: () => openWorkspacePage(context, WorkspaceMembersPage(network: _n, workspace: ws.id), 'people:${ws.key}')),
             if (_n case final AccountHelper helper)
               if (helper.sources.forOwner(helper.id, ws.me, ws.id).isNotEmpty)
-                WorkspaceQuickRow(icon: Lucide.bookmark, label: 'Saved sources',
+                WorkspaceQuickRow(icon: Lucide.bookmark, label: 'Saved messages'.t,
                     onPress: () => push<void>(context, (_) => SavedSources(network: helper, team: ws))),
             for (final p in spacePacks(app))
               WorkspaceQuickRow(icon: p.icon, label: p.name, onPress: () {
@@ -345,12 +495,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               key: const ValueKey('workspace-drop-top'),
               halves: false,
               takes: (d) => d is CircleSpaceDrag && d.grouping == ws.key,
-              onDrop: (d, {required after}) => arrange.move((d as CircleSpaceDrag).seed, '', before: drawn.where((g) => g.id == '').firstOrNull?.items.where((i) => i != d.seed).firstOrNull),
+              onDrop: (d, {required after}) {
+                final seed = (d as CircleSpaceDrag).seed;
+                final index = core.threadIndex([for (final g in drawn) g.id], '');
+                arrange.move(seed, '', before: core.workspaceMoveBefore(index == null ? const [] : drawn[index].channels, seed));
+              },
               child: SizedBox(height: t.space(1)),
             ),
             // One heading per section, including the ungrouped channels. A
             // category folds both kinds of channel and keeps active rows visible.
-            for (final g in drawn.isEmpty ? const [LayoutGroup(id: '', name: '', items: [])] : drawn) ...[
+            for (final g in drawn.isEmpty ? const [noChannelGroup] : drawn) ...[
               if (g.id.isEmpty)
                 _Heading(
                   key: const ValueKey('workspace-heading-channels'),
@@ -363,7 +517,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 )
               else
                 arrange.heading(context, g, folded: folding.isFolded('category:${g.id}'), onFold: () => folding.toggle('category:${g.id}')),
-              for (final id in g.items)
+              for (final id in g.channels)
                 if (arranged[id] case final c?)
                   ..._textRows(context, arrange, g, c, threads[id] ?? const [], selected, folded: folding.isFolded('category:${g.id}'))
                 else if (voice[id] case final v?)
@@ -371,8 +525,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     _voiceRow(context, ws, arrange, g, v),
             ],
             if (channelCount == 0 && !_read)
-              BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: () {}))
-            else if (channelCount == 0 && _joined.isEmpty && !folding.isFolded('category:'))
+              BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: null))
+            else if (_error == null && channelCount == 0 && !folding.isFolded('category:'))
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
@@ -388,12 +542,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
             if (!folding.isFolded('dms') && !_read && dms.isEmpty)
               BonedList(label: 'Loading your conversations…', count: 4, row: (context, i) => WorkspaceChatTile(
-                network: _n.id, name: boneWords(13, i), line: boneWords(26, i), onPress: () {},
+                network: _n.id, name: boneWords(13, i), line: boneWords(26, i), onPress: null,
                 face: Avatar(people: [Person(address: '', name: boneWords(8, i))], size: t.lenOf('1.875rem'), presence: false),
               )),
-            if (!folding.isFolded('dms'))
               for (final c in dms)
-                WorkspaceChatTile(
+                Unfold(key: ValueKey('workspace-fold-${c.id}'), from: Alignment.topCenter, rise: 0, child: folding.isFolded('dms') ? null : WorkspaceChatTile(
                   key: ValueKey('workspace-chat-${c.id}'),
                   network: _n.id,
                   chatId: c.id,
@@ -410,10 +563,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   muted: c.muted,
                   selected: selected(c.id),
                   onPress: () => openWorkspaceChat(context, _n, c.id, title: c.title),
-                ),
+                )),
             ],
           ],
-        ),
+        )),
     );
   }
 }
@@ -421,11 +574,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 /// One of the workspace's channels as listed.
 typedef _Chan = ({String id, String name, bool private, int unread, int mentions, bool muted, WorkspaceChannel? ch});
 
+/// The workspace's list as worked out from what its network says: its channels but for the threads under them, those
+/// threads by their channel, its voice channels, where each stands, and its direct messages.
+typedef _Listed = ({Map<String, _Chan> arranged, Map<String, List<_Chan>> threads, Map<String, DiscordVoiceChannel> voice, _Arrangement arrange, List<InboxChat> dms});
+
 extension on _WorkspaceScreenState {
-  Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {
-    bool visible(_Chan item) => !folded || (item.unread > 0 && !item.muted) || selected(item.id);
-    final children = folded ? threads.where(visible).toList() : threads;
-    if (!visible(c) && children.isEmpty) return;
+  Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, ChannelGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {
+    core.WorkspaceFoldRow row(_Chan item) => (unread: item.unread, muted: item.muted, selected: selected(item.id));
+    final group = core.workspaceFold(folded: folded, parent: row(c), rows: threads.map(row).toList());
+    final children = [for (final i in group.children) threads[i]];
+    yield Unfold(
+      key: ValueKey('workspace-fold-${c.id}'),
+      from: Alignment.topCenter,
+      rise: 0,
+      child: !group.shown ? null : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _shownRows(context, arrange, g, c, children, selected).toList()),
+    );
+  }
+
+  Iterable<Widget> _shownRows(BuildContext context, _Arrangement arrange, ChannelGroup g, _Chan c, List<_Chan> children, bool Function(String) selected) sync* {
     yield arrange.row(g, c.id, WorkspaceChatTile(
       key: ValueKey('workspace-chat-${c.id}'),
       typing: SidebarTyping.workspace(_n, c.id),
@@ -459,11 +625,11 @@ extension on _WorkspaceScreenState {
     }
   }
 
-  Widget _voiceRow(BuildContext context, InboxWorkspace ws, _Arrangement arrange, LayoutGroup g, DiscordVoiceChannel c) {
+  Widget _voiceRow(BuildContext context, InboxWorkspace ws, _Arrangement arrange, ChannelGroup g, DiscordVoiceChannel c) {
     final session = discordCallIn(ws.id, c.id);
     void open() => joinDiscordVoice(context, _voiceHelper!, ws.id, c);
     void menu() => showChoices(context, title: c.name, choices: [
-      if (!c.stage && c.canConnect) discordGoLiveChoice(context, ws.id, c.id),
+      if (core.workspaceStream(c.stage, c.canConnect)) discordGoLiveChoice(context, ws.id, c.id),
       arrange.moveChoice(context, c.id),
     ]);
     return arrange.row(g, c.id, Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -473,7 +639,7 @@ extension on _WorkspaceScreenState {
         onLongPress: menu,
         child: DiscordVoiceTile(channel: c, here: session != null, onPress: open),
       ),
-      if (c.people.isNotEmpty) DiscordVoicePeople(channel: c, helper: _voiceHelper!, session: session, onPress: open),
+      Unfold(from: Alignment.topCenter, child: c.people.isEmpty ? null : DiscordVoicePeople(channel: c, helper: _voiceHelper!, session: session, onPress: open)),
     ]));
   }
 }
@@ -484,17 +650,17 @@ class _Arrangement {
   final String workspace;
   final String network;
   final WorkspaceLayouts layouts;
-  final List<LayoutGroup> drawn;
+  final List<ChannelGroup> drawn;
 
   /// The channels as the service places them, which [drawn] is arranged from.
-  final List<LayoutItem> items;
+  final List<PlacedChannel> items;
   final Map<String, String> names;
   final Map<String, LucideIcon> icons;
 
   WorkspaceLayout get _layout => layouts.layoutOf(workspace);
 
   /// What a group is called here: none ('') is "No category" in Discord, "No section" in Slack.
-  String nameOf(LayoutGroup g) => g.id.isEmpty ? (network == 'discord' ? 'No category'.t : 'No section'.t) : g.name;
+  String nameOf(ChannelGroup g) => g.id.isEmpty ? (network == 'discord' ? 'No category'.t : 'No section'.t) : g.name;
 
   void move(String id, String group, {String? before}) {
     _layout.move(drawn, id, group, before: before);
@@ -507,16 +673,15 @@ class _Arrangement {
   }
 
   /// Channel [id]'s row in group [g] of the workspace ([child]), dragged and dropped on with a mouse.
-  Widget row(LayoutGroup g, String id, Widget child) => CircleDraggable(
+  Widget row(ChannelGroup g, String id, Widget child) => CircleDraggable(
         data: CircleSpaceDrag(id, workspace),
         label: names[id] ?? id,
         child: CircleDropZone(
           takes: (d) => d is CircleSpaceDrag && d.grouping == workspace && d.seed != id,
           onDrop: (d, {required after}) {
             final moved = (d as CircleSpaceDrag).seed;
-            final rest = [for (final i in g.items) if (i != moved) i];
-            final at = rest.indexOf(id);
-            move(moved, g.id, before: after ? (at + 1 < rest.length ? rest[at + 1] : null) : id);
+            final target = core.threadIndex(g.channels, id);
+            move(moved, g.id, before: core.circleSpaceDrop(rows: g.channels, source: moved, target: target, after: after));
           },
           child: child,
         ),
@@ -524,7 +689,7 @@ class _Arrangement {
 
   /// Group [g]'s heading in the workspace: dragged with a mouse it moves the group; a channel dropped on it goes in
   /// at its top; a group dropped on it goes above or below it.
-  Widget heading(BuildContext context, LayoutGroup g, {required bool folded, required VoidCallback onFold}) => CircleDraggable(
+  Widget heading(BuildContext context, ChannelGroup g, {required bool folded, required VoidCallback onFold}) => CircleDraggable(
         data: CircleGroupingDrag(g.id),
         label: nameOf(g),
         child: CircleDropZone(
@@ -533,11 +698,10 @@ class _Arrangement {
           onDrop: (d, {required after}) {
             switch (d) {
               case CircleSpaceDrag():
-                move(d.seed, g.id, before: g.items.where((i) => i != d.seed).firstOrNull);
+                move(d.seed, g.id, before: core.workspaceMoveBefore(g.channels, d.seed));
               case CircleGroupingDrag():
-                final rest = [for (final x in drawn) if (x.id != d.name) x.id];
-                final at = rest.indexOf(g.id);
-                if (at >= 0) moveGroup(d.name, at + (after ? 1 : 0));
+                final at = core.circleGroupDrop(groups: [for (final x in drawn) x.id], source: d.name, target: g.id, after: after);
+                if (at != null) moveGroup(d.name, at);
             }
           },
           child: _Heading(
@@ -552,11 +716,12 @@ class _Arrangement {
 
   /// Move to: the groups it may go into, and a new section for it.
   Choice moveChoice(BuildContext context, String id) => Choice('Move to…'.t, Lucide.folderInput, () {
-        final now = drawn.where((g) => g.items.contains(id)).firstOrNull?.id;
+        final targets = core.workspaceMoves(drawn, id);
+        final groups = [for (final i in targets.groups) drawn[i]];
         showChoices(context, title: 'Move {name} to'.tf({'name': names[id] ?? id}), choices: [
-          for (final g in drawn)
-            if (g.id != now) Choice(nameOf(g), g.own ? Lucide.folder : Lucide.listTree, () => move(id, g.id)),
-          if (now != '' && !drawn.any((g) => g.id == '')) Choice(nameOf(const LayoutGroup(id: '', name: '', items: [])), Lucide.listTree, () => move(id, '')),
+          for (final g in groups)
+            Choice(nameOf(g), g.own ? Lucide.folder : Lucide.listTree, () => move(id, g.id)),
+          if (targets.ungrouped) Choice(nameOf(noChannelGroup), Lucide.listTree, () => move(id, '')),
           Choice('New section…'.t, Lucide.plus, () => newSection(context, then: (g) => move(id, g))),
         ]);
       });
@@ -569,7 +734,7 @@ class _Arrangement {
         then?.call(id);
       });
 
-  void groupMenu(BuildContext context, LayoutGroup g) => showChoices(context, title: nameOf(g), choices: [
+  void groupMenu(BuildContext context, ChannelGroup g) => showChoices(context, title: nameOf(g), choices: [
         if (g.own) Choice('Rename'.t, Lucide.pencil, () => askCircleWords(context, title: 'Rename {name}'.tf({'name': g.name}), initial: g.name, then: (name) {
               if (name.trim().isEmpty) return;
               _layout.renameGroup(g.id, name.trim());
@@ -612,11 +777,7 @@ class _WorkspaceBanner extends StatelessWidget {
       padding: EdgeInsets.all(t.space(2)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(t.radius('lg')),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hue.withValues(alpha: 0.42), hue.withValues(alpha: 0.1)]),
-          ),
-        ),
+        child: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hue.withValues(alpha: 0.42), hue.withValues(alpha: 0.1)])),
       ),
     );
   }
@@ -648,7 +809,7 @@ class _Heading extends StatelessWidget {
             semanticLabel: '$name, ${folded ? 'folded' : 'open'}',
             builder: (context, state) => Container(
               decoration: BoxDecoration(
-                color: state.hovered || state.pressed ? t.color('glacier-hover') : null,
+                color: state.pressed ? t.color('glacier-hover') : null,
                 borderRadius: BorderRadius.circular(t.radius('sm')),
               ),
               padding: EdgeInsets.symmetric(horizontal: t.spaceTree ? 13 : t.space(2), vertical: t.space(1)),
@@ -658,7 +819,7 @@ class _Heading extends StatelessWidget {
                 SizedBox.square(
                   dimension: 14,
                   child: !t.spaceTree || folded || state.hovered || state.focused
-                      ? AppIcon(folded ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: t.color('app-ink-3'))
+                      ? FoldMark(folded: folded, size: 14, color: t.color('app-ink-3'))
                       : null,
                 ),
               ]),
@@ -691,7 +852,7 @@ class WorkspaceQuickRow extends StatelessWidget {
       builder: (context, state) => Container(
         margin: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-        decoration: BoxDecoration(color: state.pressed || state.hovered ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
         child: Row(children: [
           AppIcon(icon, size: 18, color: t.color('app-ink-2')),
           SizedBox(width: t.space(3)),
@@ -725,8 +886,7 @@ class WorkspaceChatTile extends StatelessWidget {
   final int mentions;
   final bool muted;
   final bool selected;
-  final VoidCallback onPress;
-  final VoidCallback? onMenu;
+  final VoidCallback? onPress, onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -740,12 +900,13 @@ class WorkspaceChatTile extends StatelessWidget {
       onPressed: onPress,
       onLongPress: onMenu,
       semanticLabel: [name, if (unread > 0) '$unread unread', if (mentions > 0) '$mentions mentions'].join(', '),
-      builder: (context, state) => Container(
+      builder: (context, state) => Padding(
+        padding: t.spaceTree ? t.treeRowMargin : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
+        child: TravelMark(on: selected, color: t.spaceTree ? t.selection : t.color('app-paper-3'), radius: t.radius('md'), child: Container(
         constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight - t.treeRowMargin.vertical) : null,
-        margin: t.spaceTree ? t.treeRowMargin : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
         decoration: BoxDecoration(
-          color: selected ? (t.spaceTree ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
+          color: !selected && state.pressed ? t.color('app-paper-2') : null,
           borderRadius: BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
@@ -772,7 +933,7 @@ class WorkspaceChatTile extends StatelessWidget {
             badge,
           ],
         ]),
-      ),
+      ))),
     );
     final tile = face == null ? SidebarSpaceRow(child: row) : row;
     return onMenu == null ? tile : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: tile);
@@ -790,24 +951,30 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
   final place = WorkspacePlace(network: n.id, workspace: ws.id, name: ws.name, url: ws.url, me: ws.me);
   final reg = PluginRegistry.instance;
   final shell = AppShell.maybeOf(context);
+  final actions = core.workspaceActions(
+    provider: n is AccountHelper ? n.id : null, threads: n is AccountHelper && n.conversationV2,
+    allowsHide: w.offers(WorkspaceFeature.chooseSynced), hidden: w.hidden(ws.id), url: ws.url,
+  );
   showChoices(context, title: ws.name, choices: [
+    if (n is AccountHelper && actions.read)
+      Choice('Mark all as read', Lucide.checkCheck, () => n.markWorkspaceRead(ws.id)),
     ?dashboardChoice(context, TldrScope.workspace(n, ws)),
     if (w.offers(WorkspaceFeature.browse)) Choice('Browse channels', Lucide.hash, () => openWorkspacePage(context, WorkspaceChannelsPage(network: n, workspace: ws.id), 'channels:${ws.key}')),
     if (w.offers(WorkspaceFeature.newChannel)) Choice('New channel', Lucide.plus, () => askNewChannel(context, n, ws.id)),
     if (w.offers(WorkspaceFeature.people)) Choice('People', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws.id), 'people:${ws.key}')),
-    if(n is AccountHelper && n.id=='discord' && n.conversationV2)
+    if (n is AccountHelper && actions.directory)
       Choice('Threads & forums', Lucide.messageSquare, ()=>openWorkspacePage(context,DiscordThreadDirectory(network:n,team:ws),'directory:${ws.key}')),
     if (w.offers(WorkspaceFeature.search)) Choice('Search', Lucide.search, () => openWorkspacePage(context, WorkspaceSearchPage(network: n, workspace: ws.id), 'search:${ws.key}')),
     if (arrange != null) Choice('Arrange channels', Lucide.gripVertical, arrange),
     if (w.offers(WorkspaceFeature.emoji)) Choice('Custom emoji', LucideMore.smile, () => openWorkspacePage(context, WorkspaceEmojiPage(network: n, workspace: ws.id), 'emoji:${ws.key}')),
     ...folders,
-    if (ws.url.isNotEmpty) Choice('Open in the browser', Lucide.externalLink, () => Sms.instance.openLink(ws.url)),
-    if (ws.url.isNotEmpty) Choice('Copy its address', Lucide.link, () => copyText(context, ws.url, 'Address copied')),
+    if (actions.address) Choice('Open in the browser', Lucide.externalLink, () => Sms.instance.openLink(ws.url)),
+    if (actions.address) Choice('Copy its address', Lucide.link, () => copyText(context, ws.url, 'Address copied')),
     for (final b in reg.actionsIn(Slots.workspaceMenu, place, AppStore(app)))
       Choice(b.action.label, b.action.icon, () => b.action.run(WorkspacePluginHost(reg, b.plugin, context)), danger: b.action.danger),
     // Off the rail and nothing else, where the network's settings list its workspaces to bring it back from
-    // (workspacesSyncSection, lib/ui/inbox_ui.dart): Discord's servers, not Slack's (GMFB-171).
-    if (w.offers(WorkspaceFeature.chooseSynced) && !w.hidden(ws.id))
+    // (workspacesSyncSection, lib/ui/inbox/inbox_ui.dart): Discord's servers, not Slack's (GMFB-171).
+    if (actions.hide)
       Choice('Hide server', Lucide.eyeOff, () {
         w.setHidden(ws.id, true);
         toast(context, '{name} is hidden. Show it again in {network}\'s settings.'.tf({'name': ws.name, 'network': n.name}),
@@ -815,7 +982,7 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
         shell?.closeWorkspace(ws.key);
       }),
     if (w.offers(WorkspaceFeature.signInEach)) ...[
-      Choice('Add another workspace', LucideMore.circlePlus, () => openInboxSignIn(context, n)),
+      Choice('Add another workspace', LucideMore.circlePlus, () => unawaited(openInboxSignIn(context, n))),
       Choice('Sign out of ${ws.name}', Lucide.logOut, () async {
         try {
           await w.removeWorkspace(ws.id);

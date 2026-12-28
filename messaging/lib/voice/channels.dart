@@ -1,32 +1,33 @@
-import '../automod/automod.dart' show AutomodRules;
 import '../automod/automod_ai.dart' show AutomodAssistant;
-import 'space_history.dart';
-import '../circles/circles.dart' show Circles, CirclePerm;
+import 'package:uplink_core/uplink_core.dart' as rust;
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_core/uplink_core.dart' show Core, Turns;
+import '../app_core.dart';
 
+import '../app/change_signal.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
 import '../friends/groups.dart';
-import '../inbox/discord_voice.dart' show DiscordVoiceRoute, isDiscordVoice;
+import '../inbox/discord_voice.dart' show DiscordVoiceRoute;
 import '../me/me.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
-import '../net/relay_choice.dart' show tidyRelayAddress;
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../keys.dart';
-import '../sounds.dart';
+import '../wallet/wallet.dart' show Wallet;
+import '../app/keys.dart';
+import '../app/sounds.dart';
 import '../circles/circles.dart';
 import '../circles/claude.dart' show ClaudeHost;
 import '../circles/sms_space.dart';
 import '../circles/gathering_alerts.dart';
-import '../desk_stamp.dart';
 import 'captions.dart';
 import 'friend_calls.dart';
 import 'remote_call.dart';
@@ -40,24 +41,25 @@ import '../plugins/pack/call_media.dart';
 import 'soundboard.dart';
 import 'spotify.dart';
 import 'watch_together.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'open_space.dart';
 import 'voice.dart';
-import 'voice_settings.dart';
+import 'package:uplink_voice/voice_settings.dart';
 import 'whisper_audio.dart';
+import '../agents/agent_voice.dart' show wireAgentRoomPolicies;
 import '../analytics/analytics.dart';
 
 /// Someone calling a group: its channel, and who. Or, with [invite], a friend who invited this phone into a space.
 @immutable
 class VoiceRing {
-  const VoiceRing(this.channel, this.from, this.at, {this.invite = false, this.offer = false, this.call, this.video = false, this.caller});
+  const VoiceRing(this.channel, this.from, this.at, {this.invite = false, this.offer = false, String? call, this.video = false, this.caller}) : callId = call;
   final VoiceChannel channel;
   final String from;
   final DateTime at;
 
   /// A friend calling this device alone (lib/voice/friend_calls.dart, GMFB-28): the call's id, whether it is a video
   /// call, and the caller's install name.
-  final String? call;
+  final String? callId;
   final bool video;
   final String? caller;
 
@@ -67,15 +69,6 @@ class VoiceRing {
   /// An invite that waited on the relay for this phone's number ([Voice.offers]): not among the spaces until Join is
   /// pressed, since anyone who knows a number can leave one.
   final bool offer;
-
-  Map<String, Object> toJson() => {'c': channel.toJson(), 'f': from, 'at': at.millisecondsSinceEpoch};
-
-  /// A kept offer read back ([Voice.offers]); always an invite and an offer.
-  static VoiceRing? offerFromJson(Object? j) {
-    if (j is! Map || j['f'] is! String || j['at'] is! int) return null;
-    final c = VoiceChannel.fromJson(j['c']);
-    return c == null ? null : VoiceRing(c, j['f'] as String, DateTime.fromMillisecondsSinceEpoch(j['at'] as int), invite: true, offer: true);
-  }
 }
 
 /// The voice channels this device can see and the one it is in (lib/voice/voice.dart says what a channel is).
@@ -95,19 +88,19 @@ class Voice extends ChangeNotifier {
   /// Everything Voice says but a room's own news (a message, a reaction, someone typing, who is here): the calls, the
   /// session, the channels and the route. For what shows or follows a call and reads nothing a room holds: a busy
   /// space says something of itself many times a second, and all of Voice's listeners were told each time, the call's
-  /// cards and the circles' wiring among them (docs/performance-audit-2.md, finding 2). Whatever shows a room's words
+  /// cards and the circles' wiring among them (docs/reports/performance-audit-2.md, finding 2). Whatever shows a room's words
   /// or people listens to the room, or to Voice itself, which says both as it always has.
   Listenable get shape => _shape;
-  final _Said _shape = _Said();
+  final _shape = ChangeSignal();
 
   /// [shape], and each room's own (HangoutRoom.shape): who is in the spaces and what they say of themselves, and not a
   /// word of what is written in them or that it was read. For what lists people.
   Listenable get people => _people;
-  final _Said _people = _Said();
+  final _people = ChangeSignal();
 
   /// Text changes and read marks, without presence and typing updates.
   Listenable get messageChanges => _messageChanges;
-  final _Said _messageChanges = _Said();
+  final _messageChanges = ChangeSignal();
 
   @override
   void notifyListeners() {
@@ -125,6 +118,7 @@ class Voice extends ChangeNotifier {
 
   /// The person's choices, once the app has started Voice: for what a call's plugins read.
   AppState? get app => _app;
+
   /// A paired computer's own connection to the hub, while it speaks under a key of its own ([separateKey]).
   HubCarrier? _ownHub;
   VoiceRoute? _route;
@@ -138,7 +132,7 @@ class Voice extends ChangeNotifier {
   RtcMedia? media;
 
   /// The call that went from this device to another of the person's, until it is brought back or put away (GMFB-50).
-  late final MovedAway movedAway = MovedAway(bring: join);
+  late final MovedAway movedAway = MovedAway(bring: join, host: () => FriendCalls.instance.host);
 
   /// Someone calling a group, or a friend's invite into a space, until it is answered or put away.
   VoiceRing? ringing;
@@ -153,13 +147,13 @@ class Voice extends ChangeNotifier {
 
   /// Sets [circled] and looks again at what is held.
   void setCircled(List<VoiceChannel> spaces) {
-    final before = circled.map((c) => '${c.seed}${c.kind.wire}${c.name}${c.blend}').join();
+    final changed = rust.spaceCirclesChanged([for (final c in circled) c.wire], [for (final c in spaces) c.wire]);
     circled = spaces;
-    if (spaces.map((c) => '${c.seed}${c.kind.wire}${c.name}${c.blend}').join() != before) _look();
+    if (changed) _look();
     // A space made read-only or opened again, or its circle's admins changed: its chat follows (into the room bound to
     // the owner's key, or out of it; lib/circles/welcome.dart).
     for (final c in spaces) {
-      final held = _hangouts[c.seed];
+      final held = _made(c.seed);
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
   }
@@ -168,12 +162,89 @@ class Voice extends ChangeNotifier {
   VoiceRoute? get route => _route;
 
   /// The seeds of channels removed on this device or its phone or computer, kept so that neither gives one back to
-  /// the other (Matt, 2026-11-15: "Removing a hangout channel doesn't remove it for all devices": the computer still
-  /// had it and, every few seconds, handed the phone it again). The newest [_goneKept].
+  /// the other. The newest removals.
+  /// A mirror of the running list, including the removals other devices should hear.
   final List<String> _gone = [];
-  static const _goneKept = 300;
+  ({Map<String, int> said}) standings = (said: {});
+  final Map<String, int> _cameAt = {};
+  int cameAt(String seed) => _cameAt[seed] ?? 0;
+  // Shared account records must never publish empty choices while the first
+  // snapshot of the device's saved spaces and silenced people is still pending.
+  bool get started => _choicesReady;
+  bool _choicesReady = false;
+  Core? _spaces, _standaloneSpaces;
+  Core get _list => _spaces ??= _openSpaces(_app);
 
-  /// Whether the space with [seed] was removed here (or on this device's phone or computer).
+  Core _openSpaces(AppState? app) {
+    final core = app == null ? (_standaloneSpaces = AppCore().running) : AppCore.of(app).running;
+    core.add(
+      rust.CorePart(
+        kept: {for (final key in rust.personalSpaceKeys()) key: app?.choice(key, '') ?? ''},
+        keep: (name, value) {
+          if (rust.spaceVisibleChoice(name)) {
+            app?.set(name, value);
+          } else {
+            app?.keep(name, value);
+          }
+        },
+        begin: (c) => c.personalSpacesBegin().ignore(),
+      ),
+    );
+    core.personalSpaces().listen((it) {
+      if (!identical(core, _spaces)) return;
+      final old = {..._readAt};
+      final change = rust.spaceListChange(before: [for (final c in own) c.seed], after: [for (final c in it.own) c.seed],
+          old: [for (final m in old.entries) (seed: m.key, at: m.value)], incoming: it.read);
+      own = it.own.map(VoiceChannel.of).toList();
+      _gone
+        ..clear()
+        ..addAll(it.gone);
+      standings = (said: {for (final m in it.left) m.seed: m.at});
+      _cameAt
+        ..clear()
+        ..addEntries(it.came.map((m) => MapEntry(m.seed, m.at)));
+      _seen
+        ..clear()
+        ..addEntries(it.seen.map((m) => MapEntry(m.seed, m.at)));
+      _archived
+        ..clear()
+        ..addAll(it.archived);
+      _silenced
+        ..clear()
+        ..addAll(it.silenced);
+      _volumes
+        ..clear()
+        ..addEntries(it.volumes.map((v) => MapEntry(v.id, v.volume)));
+      unread
+        ..clear()
+        ..addAll(it.unread);
+      _choicesReady = app != null;
+      for (final m in change.forward) {
+        _readAt[m.seed] = m.at;
+      }
+      if (change.changed) _look();
+      if (!mapEquals(old, _readAt)) {
+        for (final c in channels) {
+          if (old[c.seed] != _readAt[c.seed] && unreadIn(c) == 0) MentionAlerts.instance?.read(c);
+        }
+        _messageChanges.say();
+        _roomSaid();
+      }
+    });
+    return core;
+  }
+
+  Future<void> takeStandings({Map<String, int> left = const {}, List<({VoiceChannel space, int at})> held = const []}) async {
+    final before = {for (final c in own) c.seed: c};
+    final gone = await _list.spacesTakeStandings([for (final e in left.entries) (seed: e.key, at: e.value)], [for (final it in held) (space: it.space.wire, at: it.at)]);
+    for (final seed in gone) {
+      if (session?.channel.seed == seed) await leave();
+      final c = before[seed];
+      if (c != null) _route?.unlook(c.room);
+    }
+    notifyListeners();
+  }
+
   bool removed(String seed) => _gone.contains(seed);
 
   /// Spaces offered by invites that waited on the relay for this phone's number (lib/invites/pending_invites.dart),
@@ -182,80 +253,47 @@ class Voice extends ChangeNotifier {
   /// named or held until the person presses Join on its ring ([acceptOffer]).
   List<VoiceRing> offers = [];
 
-  /// How long an offer waits, as the relay keeps its copy.
-  static const offerLife = Duration(days: 30);
-
-  /// Offers put off with Not now while the app has been open: raised again the next time it opens.
-  final Set<String> _putOff = {};
-
-  /// Keeps [c] as an offer from [from] and raises its ring where nothing else is ringing. True once it is held here,
-  /// so the relay's copy can go: offered, or already among the spaces, or removed here.
-  bool offerSpace(VoiceChannel c, String from) {
-    if (own.any((o) => o.seed == c.seed) || circled.any((o) => o.seed == c.seed) || removed(c.seed)) return true;
-    offers = [for (final o in offers) if (o.channel.seed != c.seed) o, VoiceRing(c, from, DateTime.now(), invite: true, offer: true)];
-    _keepOffers();
-    _putOff.remove(c.seed);
-    _raiseOffer();
+  Future<bool> offerSpace(VoiceChannel c, String from) async {
+    if (!rust.spaceOfferNew(seed: c.seed, own: [for (final s in own) s.seed], circled: [for (final s in circled) s.seed], gone: _gone)) return true;
+    await FriendCalls.instance.offer(c, from);
     return true;
   }
 
-  void _keepOffers() => _app?.set('voice_offers', jsonEncode([for (final o in offers) o.toJson()]));
-
-  /// The next offer not put off, on the ring, where nothing rings and its call is not the one this device is in.
-  void _raiseOffer() {
-    if (ringing != null) return;
-    final next = offers.where((o) => !_putOff.contains(o.channel.seed) && session?.channel.room != o.channel.room && !own.any((c) => c.seed == o.channel.seed)).firstOrNull;
-    if (next == null) return;
+  void showRing(VoiceRing? next) {
     ringing = next;
     notifyListeners();
   }
 
-  /// Join on an offer's ring: the space goes among the spaces as a friend's share does, then its call is joined where
-  /// it has one.
+  Future<void> takeShared(VoiceChannel c) async {
+    await _list.spaceTake(c.wire, false);
+    notifyListeners();
+  }
+
+  /// Keep the offer and join its call where calls are available.
   Future<void> acceptOffer(VoiceRing r) async {
     final c = r.channel;
-    offers = [for (final o in offers) if (o.channel.seed != c.seed) o];
-    _keepOffers();
-    if (identical(ringing, r)) ringing = null;
-    // Pressed Join after it was removed: wanted again.
-    _unmarkGone(c.seed);
-    if (!own.any((o) => o.seed == c.seed)) {
-      own = [...own, c];
-      await _keep();
-    }
-    notifyListeners();
-    // Its call is joined with it, where calls are (not in a browser yet: Sms.callsHere); its chat is there either way.
-    if (c.hasVoice && Sms.callsHere) await join(c);
-    _raiseOffer();
+    await FriendCalls.instance.taken(c.seed);
+    await takeShared(c);
+    if (rust.spaceAfterInvite(c.wire, Sms.callsHere)) await join(c);
   }
 
   /// Notes [seed] as removed, newest last, and saves the list.
-  void _markGone(String seed) {
-    _gone.remove(seed);
-    _gone.add(seed);
-    if (_gone.length > _goneKept) _gone.removeRange(0, _gone.length - _goneKept);
-    _app?.set('voice_gone', jsonEncode(_gone));
-  }
-
-  void _unmarkGone(String seed) {
-    if (_gone.remove(seed)) _app?.set('voice_gone', jsonEncode(_gone));
-  }
-
-  /// The seeds of spaces archived here: out of Messages, in Archive with the archived conversations (Matt, 2026-11-17:
-  /// "spaces outside of servers move to the main chat list and can be swiped to leave a space or delete / archive").
   final Set<String> _archived = {};
 
   bool archived(VoiceChannel c) => _archived.contains(c.seed);
+  Set<String> get archivedSeeds => Set.unmodifiable(_archived);
+  Set<String> get silencedIds => Set.unmodifiable(_silenced);
 
-  /// Archives [c] here, or brings it back to Messages.
-  void archive(VoiceChannel c, bool on) {
-    if (on ? !_archived.add(c.seed) : !_archived.remove(c.seed)) return;
-    _app?.set('voice_archived', jsonEncode([..._archived]));
+  /// Archives [c], or brings it back to Messages.
+  void archive(VoiceChannel c, bool on) => archiveSeed(c.seed, on);
+  void archiveSeed(String seed, bool on) {
+    if (on ? !_archived.add(seed) : !_archived.remove(seed)) return;
+    _spaces?.spaceArchive(seed, on).ignore();
     notifyListeners();
   }
 
   /// How loud each person is played here, and who is silenced here, by their id: kept, and applied in every call with
-  /// them (Matt, 2026-11-15: "press and hold on a user to habe options like muting changing volume levels").
+  /// them.
   final Map<String, double> _volumes = {};
   final Set<String> _silenced = {};
 
@@ -264,28 +302,28 @@ class Voice extends ChangeNotifier {
 
   /// Sets how loud [id] is played here, 0 to 2 (1 as they send it): kept, and used at once in a call there is.
   void setVolume(String id, double v) {
-    _volumes[id] = v.clamp(0.0, 2.0);
+    _volumes[id] = rust.spacePeerVolume(v);
     media?.setPeerVolume(id, _volumes[id]!);
     session?.whispers.check();
-    _keepPeople();
+    _spaces?.spaceVolume(id, v).ignore();
+    // Only the person's own page draws a loudness, and it hears Voice itself.
+    _roomSaid();
   }
 
-  /// Silences [id] for this device alone, or hears them again.
+  /// Silences [id] for this person alone, on every device of the account (lib/account/shared_parts.dart), or hears them
+  /// again. How loud they are is each device's own.
   void setSilenced(String id, bool on) {
-    on ? _silenced.add(id) : _silenced.remove(id);
+    if (on ? !_silenced.add(id) : !_silenced.remove(id)) return;
     media?.setPeerMuted(id, on);
     // And what the hangout's roster says on top (someone muted for everyone stays silent).
     _enforce();
-    _keepPeople();
-  }
-
-  void _keepPeople() {
-    _app?.set('voice_people', jsonEncode({'v': _volumes, 'm': _silenced.toList()}));
+    _spaces?.spaceSilence(id, on).ignore();
     notifyListeners();
   }
 
-  /// When each channel (by room) last had someone in it, as this device saw: what the list sorts channels by among
-  /// conversations (Matt, 2026-11-15: "a mixed view that shows them all intertwined sorted by recency").
+  /// Kept without telling the whole app (AppState.keep): nothing reads these from the choices but [start], and
+  /// whatever draws a loudness or a mute hears Voice. A volume slider dragged built every screen again at each step of
+  /// it (the sixth performance audit, shell2).
   final Map<String, int> _seen = {};
 
   /// Someone is in [c] now (this device among them).
@@ -301,7 +339,31 @@ class Voice extends ChangeNotifier {
   /// Notes that [room] has someone in it now.
   void _saw(String room) {
     _seen[room] = DateTime.now().millisecondsSinceEpoch;
-    _app?.keep('voice_seen', jsonEncode(_seen));
+    _spaces?.spaceSeen(room).ignore();
+  }
+
+  /// Which of them could not be read as the app started ([start]), so that what is missing was taken away by nobody.
+  final Set<String> unread = {};
+
+  @visibleForTesting
+  static Future<void> listenForCalls(
+    Future<void> spaces,
+    void Function(void Function(Received)) listen,
+    void Function(Received) receive,
+  ) async {
+    // Routes are active and do not replay missed packets. A first call
+    // starts the rings with this device's own spaces, so wait to handle it.
+    var opening = true;
+    listen((packet) {
+      if (packet.envelope.kind != 'voice') return;
+      if (opening) {
+        unawaited(spaces.then((_) => receive(packet)));
+      } else {
+        receive(packet);
+      }
+    });
+    await spaces;
+    opening = false;
   }
 
   /// Loads what was kept in [app]'s choices (spaces, read marks, removals, offers, volumes) and begins following the
@@ -315,31 +377,16 @@ class Voice extends ChangeNotifier {
     AutomodAssistant.instance.start(choice: app.choice, set: app.set);
     // How a call here stands, said to this account's other devices, and theirs heard (GMFB-67).
     RemoteCall.instance.watch();
-    try {
-      own = [for (final j in jsonDecode(app.choice('voice_channels', '[]')) as List) ?VoiceChannel.fromJson(j)];
-      _seen.addAll((jsonDecode(app.choice('voice_seen', '{}')) as Map).cast<String, int>());
-      _readAt.addAll((jsonDecode(app.choice('voice_read', '{}')) as Map).map((k, v) => MapEntry('$k', (v as num).toInt())));
-      _gone.addAll((jsonDecode(app.choice('voice_gone', '[]')) as List).whereType<String>());
-      _archived.addAll((jsonDecode(app.choice('voice_archived', '[]')) as List).whereType<String>());
-      final cutoff = DateTime.now().subtract(offerLife);
-      offers = [for (final j in jsonDecode(app.choice('voice_offers', '[]')) as List) ?VoiceRing.offerFromJson(j)].where((o) => o.at.isAfter(cutoff) && !own.any((c) => c.seed == o.channel.seed)).toList();
-      final people = jsonDecode(app.choice('voice_people', '{}')) as Map;
-      _volumes.addAll(((people['v'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as num).toDouble())));
-      _silenced.addAll(((people['m'] as List?) ?? const []).cast<String>());
-    } catch (_) {}
-    // The relay its phone last said it uses, on a computer paired with one.
+    // Each by itself: one that can't be read says nothing of the others.
+    _spaces = _openSpaces(app);
+    await listenForCalls(_list.settled, Net.instance.listen, _received);
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);
-    // A computer paired with a phone asks it for its spaces now and every 8 seconds.
-    if (Sms.paired) {
-      unawaited(Circles.instance.readInitialList(syncNow));
-      _sync?.cancel();
-      _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
-    }
+    // A computer paired with a phone asks it for its spaces now and, while its window can be seen, every 8 seconds.
+    if (Sms.paired) askPhone();
     Groups.instance.addListener(_look);
-    Net.instance.listen(_received);
     _follow();
-    _raiseOffer();
+    await FriendCalls.instance.start();
   }
 
   /// Every channel: each group's, then those made or shared; on a computer, the phone's too.
@@ -351,12 +398,10 @@ class Voice extends ChangeNotifier {
       ...own,
       ...circled,
     ];
-    final seen = <String>{};
-    return [for (final c in out) if (seen.add(c.seed)) c];
+    return [for (final i in rust.spaceOrder(out.map((c) => c.seed).toList())) out[i]];
   }
 
-  // --- the phone and its computer, in step (Matt, 2026-11-15: "make sure voice chats are kept actively in sync
-  // between mobile and desktop clients") ---------------------------------------------------------------------------
+  // --- the phone and its computer, in step
 
   /// On a computer: the phone's channels (its groups' and its own), as it last said, and its name and username, which
   /// the computer goes by in a call.
@@ -367,106 +412,127 @@ class Voice extends ChangeNotifier {
   /// On the phone: what a paired computer asks (android DartAsk "voice"): every channel, the name to go by, and a
   /// channel the computer made, to keep here too.
   Future<Object?> answerDesk(Map<String, Object?> what) async {
-    switch (what['op']) {
-      case 'add':
-        final c = VoiceChannel.fromJson({'s': what['s'], 'n': what['n'], 'o': what['o'], 'k': what['k']});
-        // One removed here is not given back by a computer that had not heard yet.
-        if (c != null && removed(c.seed)) return {'ok': false, 'gone': true};
-        if (c != null && !own.any((o) => o.seed == c.seed)) {
-          own = [...own, c.copyWith(mine: true)];
-          await _keep();
+    final request = rust.spacePairRequest(jsonEncode(what));
+    switch (request.task) {
+      case rust.SpacePairTask.add:
+        final channel = request.channel;
+        return jsonDecode(rust.spacePairAck(channel == null || await _list.spaceTake(channel, true)));
+      case rust.SpacePairTask.forget:
+        final seed = request.seed;
+        if (seed != null) {
+          if (session?.channel.seed == seed) await leave();
+          await _list.spaceForget(seed, true);
         }
-        return {'ok': true};
-      case 'forget':
-        if (what['s'] is String) _markGone(what['s'] as String);
-        if (session != null && session!.channel.seed == what['s']) await leave();
-        own = [for (final o in own) if (o.seed != what['s']) o];
-        await _keep();
-        return {'ok': true};
-      case 'circle' || 'circle-join' || 'circle-forget':
-        // A circle the computer made or changed, or left (lib/circles/circles.dart).
+        return jsonDecode(rust.spacePairAck(true));
+      case rust.SpacePairTask.circle:
         return Circles.instance.answerDesk(what);
-      default:
+      case rust.SpacePairTask.list:
         final me = Me.instance;
-        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds.
-        return stampedFor(what['have'], {
-          // A circle's spaces go with their circle ('circles'), not one by one.
-          'channels': [
-            for (final c in channels)
-              if (c.circle == null) {'s': c.seed, 'n': c.name, if (c.group != null) 'g': c.group, if (c.mine) 'm': 1, if (c.owner.isNotEmpty) 'o': c.owner, if (c.kind != SpaceKind.voice) 'k': c.kind.wire},
-          ],
-          ...Circles.instance.forDesk(),
-          // What was removed, here or from a computer, for every computer to take away too.
-          'gone': _gone,
-          'name': me.shownName,
-          if (me.username != null) 'u': me.username,
-          // The relay this phone uses, where it is not Uplink's own: its computer's own connection for spaces
-          // goes to the same one (GMFB-25; [takePhoneHub]). Never one hosted from an app, which only this phone's
-          // routes can dial.
-          if (!Net.instance.onDefaultHub && Net.instance.hubUrl.startsWith('ws')) 'hub': Net.instance.hubUrl,
-        });
+        return jsonDecode(rust.spacePairAnswer((
+          have: request.have,
+          channels: [for (final c in channels) c.wire],
+          circles: jsonEncode(await Circles.instance.forDesk()),
+          gone: _gone,
+          name: me.shownName,
+          username: me.username,
+          hub: Net.instance.hubUrl,
+          home: Net.defaultHub,
+        )));
     }
   }
 
-  /// On a computer: the mark the phone gave its list last ([stampedFor]), said back so that an unchanged list comes as
-  /// a word; and when the whole list was last had. Null: from a phone that gives no marks, asked in full each time.
-  String? _phoneStamp;
-  DateTime? _phoneFullAt;
+  // The pictures in a complete answer stay here until a newer one replaces them.
+  Map<String, dynamic>? _full;
+  late rust.SpacePairClock _pair = rust.spacePairStart();
+  int? _newsFrom;
 
-  /// The whole list is asked for at least this often whatever the mark says: taking it in is also what hands the
-  /// phone a channel made here that it never heard of, and tells it again of one removed here while it was away.
-  static const deskFullEvery = Duration(minutes: 2);
+  @visibleForTesting
+  DateTime Function() deskClock = DateTime.now;
 
-  /// On a computer: asks the phone for its channels now, and every few seconds while the app is open.
-  Future<void> syncNow() async {
+  @visibleForTesting
+  void askPhone() {
+    unawaited(Circles.instance.readInitialList(syncNow));
+    stopAsking();
+    _sync = Timer.periodic(Duration(microseconds: rust.spacePairInterval()), (_) => _turn());
+    AppSeen.follow();
+    AppSeen.now.addListener(_windowSeen);
+  }
+
+  @visibleForTesting
+  void stopAsking() {
+    _sync?.cancel();
+    AppSeen.now.removeListener(_windowSeen);
+  }
+
+  void _turn() {
+    final turn = rust.spacePairTurn(clock: _pair, now: deskClock().microsecondsSinceEpoch, visible: AppSeen.now.value, calling: session != null);
+    _pair = turn.clock;
+    if (turn.ask case final missed?) unawaited(syncNow(missed: missed));
+  }
+
+  void _windowSeen() {
+    if (_pair.missed > 0) _turn();
+  }
+
+  void _tellPhone(String request) {
+    unawaited(Sms.instance.voiceSync(jsonDecode(request) as Map<String, Object?>).catchError((_) => <String, dynamic>{}));
+  }
+
+  Future<void> syncNow({int missed = 0}) async {
     if (!Sms.paired) return;
     try {
-      final now = DateTime.now();
-      final full = _phoneStamp == null || _phoneFullAt == null || now.difference(_phoneFullAt!) >= deskFullEvery;
-      final got = await Sms.instance.voiceSync({'op': 'list', if (!full) 'have': _phoneStamp});
-      // Nothing has changed on the phone since the list this computer has.
-      if (got['same'] == 1) return;
-      _phoneStamp = got['stamp'] is String ? got['stamp'] as String : null;
-      _phoneFullAt = now;
-      // Removed on the phone: removed here too, and never handed back to it.
-      final phoneGone = (got['gone'] as List? ?? const []).whereType<String>().toSet();
-      var dropped = false;
-      for (final s in phoneGone) {
-        if (!removed(s)) _markGone(s);
-        if (own.any((o) => o.seed == s)) {
-          own = [for (final o in own) if (o.seed != s) o];
-          dropped = true;
-          if (session?.channel.seed == s) unawaited(leave());
-        }
+      final now = deskClock().microsecondsSinceEpoch, stamp = _pair.stamp;
+      final cached = _full;
+      final got = await Sms.instance.voiceSync(jsonDecode(rust.spacePairList(_pair, now)) as Map<String, Object?>);
+      final receipt = rust.spacePairReceived(
+        clock: _pair, before: stamp, now: now, missed: missed,
+        answer: jsonEncode({'stamp': got['stamp'], 'same': got['same']}),
+      );
+      _pair = receipt.clock;
+      if (!receipt.take) return;
+      final list = receipt.cached ? cached! : got;
+      if (!receipt.cached) _full = receipt.clock.stamp == null ? null : list;
+      _newsFrom = receipt.newsFrom;
+      final departures = rust.spacePairDepartures(
+        answer: jsonEncode({'gone': list['gone']}),
+        own: [for (final c in own) c.seed],
+        removed: _gone,
+        active: session?.channel.seed,
+      );
+      if (departures == null) {
+        _pair = rust.spacePairFailed(_pair);
+        return;
       }
-      if (dropped) _app?.set('voice_channels', jsonEncode([for (final c in own) c.toJson()]));
-      final list = <VoiceChannel>[];
-      for (final j in (got['channels'] as List? ?? const [])) {
-        if (j is! Map || j['s'] is! String || j['n'] is! String || (j['s'] as String).length != 64) continue;
-        // Removed here while the phone was away: it is told again, and not shown meanwhile.
-        if (removed(j['s'] as String)) {
-          unawaited(Sms.instance.voiceSync({'op': 'forget', 's': j['s']}).catchError((_) => <String, dynamic>{}));
-          continue;
-        }
-        final c = VoiceChannel.fromJson(j);
-        if (c == null) continue;
-        list.add(VoiceChannel(seed: c.seed, name: c.name, group: j['g'] as String?, mine: c.mine, owner: c.owner, kind: c.kind));
+      if (departures.leave) unawaited(leave());
+      for (final seed in departures.remove) {
+        await _list.spaceForget(seed, false);
       }
-      final name = got['name'] is String ? got['name'] as String : null;
-      final changed = dropped || list.map((c) => '${c.seed}${c.name}${c.kind.wire}').join() != _phone.map((c) => '${c.seed}${c.name}${c.kind.wire}').join() || name != _deskName;
-      _phone = list;
-      _deskName = name;
-      _deskUsername = got['u'] as String?;
-      takePhoneHub(got['hub']);
-      // Channels made here that the phone does not have yet go to it.
-      for (final c in own) {
-        if (!list.any((p) => p.seed == c.seed) && !removed(c.seed)) unawaited(Sms.instance.voiceSync(_deskAdd(c)).catchError((_) => <String, dynamic>{}));
+      // Each removal can publish a new personal list. Offer only spaces that are still here.
+      final changes = rust.spacePairChanges(
+        answer: jsonEncode({for (final k in ['channels', 'name', 'u']) k: list[k]}),
+        own: [for (final c in own) c.wire],
+        gone: _gone,
+        previous: [for (final c in _phone) c.wire],
+        previousName: _deskName,
+        dropped: departures.dropped,
+      );
+      if (changes == null) {
+        _pair = rust.spacePairFailed(_pair);
+        return;
       }
-      // And the phone's circles, each kept at its newest list of spaces (lib/circles/circles.dart).
-      Circles.instance.fromPhone(got);
-      if (changed) _look();
+      _phone = changes.channels.map(VoiceChannel.of).toList();
+      _deskName = changes.name;
+      _deskUsername = changes.username;
+      takePhoneHub(list['hub']);
+      for (final packet in changes.send) {
+        _tellPhone(packet);
+      }
+      await Circles.instance.fromPhone(list);
+      if (changes.changed) _look();
     } catch (_) {
-      // The phone is away or older: the computer keeps what it last heard.
+      _pair = rust.spacePairFailed(_pair);
+    } finally {
+      _newsFrom = null;
     }
   }
 
@@ -483,11 +549,7 @@ class Voice extends ChangeNotifier {
   /// What a phone's answer names as its relay, as a hub's address this computer can dial; null where it names none, or
   /// what it says is no such address (then Uplink's is used, as it always was). Uplink's own under a name it had
   /// before (a phone from before 2026-12-05 says satellite.im) is Uplink's.
-  static String? hubFromPhone(Object? said) {
-    if (said is! String || said.length > 300) return null;
-    final url = tidyRelayAddress(said);
-    return url == null || url.isEmpty || url == Net.defaultHub || Net.isFormerDefaultHub(url) || !url.startsWith('ws') ? null : url;
-  }
+  static String? hubFromPhone(Object? said) => rust.spacePairHub(said is String ? said : null, Net.defaultHub);
 
   /// The phone said which relay it uses ([said], its answer's `hub`): a computer's spaces were on Uplink's
   /// relay whatever relay its phone used, so the two were in different rooms under the same names (GMFB-25). Where it
@@ -500,12 +562,9 @@ class Voice extends ChangeNotifier {
     final had = _ownHub;
     if (had == null || had.url == pairedHubUrl) return;
     _ownHub = null;
-    unawaited(had.stop());
+    unawaited(had.dispose());
     _follow();
   }
-
-  /// What the phone is told of a space made on a computer.
-  static Map<String, Object?> _deskAdd(VoiceChannel c) => {'op': 'add', 's': c.seed, 'n': c.name, if (c.owner.isNotEmpty) 'o': c.owner, if (c.kind != SpaceKind.voice) 'k': c.kind.wire};
 
   /// Who is in [channel] now, as the hub says.
   List<String> inChannel(VoiceChannel channel) {
@@ -521,9 +580,7 @@ class Voice extends ChangeNotifier {
   /// Whether this device's spaces and circles stand on a key of its own rather than on the identity its friends and its
   /// Uplink account know it by: only on a computer paired with a phone that has not yet taken on the phone's identity
   /// (lib/desktop/own_calls.dart), which has no other to speak as until the handover. Everywhere else, a paired
-  /// computer that has taken it on or signed in to an account included, they are that identity's (Matt, 2026-11-19:
-  /// "when i join a server on my other logged in machines it's joining as a new matt every time instead of reusing my
-  /// existing keys and owner account, when I login on ghost i should have the same identity across all devices"):
+  /// computer that has taken it on or signed in to an account included, they are that identity's:
   /// every paired computer used to be in each circle and space as someone new, under a key made for it alone
   /// (`voice_key`), and never their owner.
   static bool get separateKey => Sms.followsPhone;
@@ -578,17 +635,28 @@ class Voice extends ChangeNotifier {
     final route = _route = HubVoiceRoute(hub);
     // Every chat made already, on the new relay too: kept for as long as the app runs ([hangoutFor]), each held the
     // route it was made with, over a relay left behind.
-    for (final room in _hangouts.values) {
+    for (final room in [..._hangouts.values, ..._left.values]) {
       unawaited(room.useRoute(route));
     }
-    _subs.add(route.looks.listen((l) {
-      _in[l.room] = l.members;
-      movedAway.looked(l.room, l.members);
-      if (l.members.isNotEmpty) _saw(l.room);
-      notifyListeners();
-    }));
+    _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members, signedInAt: route.hub.signedInAt)));
     _look();
   }
+
+  /// Who is in [room]'s call now, as the hub says, which this device signed in to at [signedInAt]. That a call is
+  /// empty as it was is no news: as it signs in the hub answers for every space there is, and most are. But the first
+  /// answer since is told whatever it says, to those who wait for the relay to be back (FilesStore).
+  @visibleForTesting
+  void lookAnswered(String room, List<String> members, {int signedInAt = 0}) {
+    final changed = rust.spaceLookChanged(previous: _looksSince, signedIn: signedInAt, nonempty: members.isNotEmpty, occupied: _in[room]?.isNotEmpty ?? false);
+    _in[room] = members;
+    _looksSince = signedInAt;
+    movedAway.looked(room, members);
+    if (members.isNotEmpty) _saw(room);
+    if (changed) notifyListeners();
+  }
+
+  /// When this device had signed in to the hub as it last answered who is in a call.
+  int _looksSince = -1;
 
   /// A paired computer's key of its own for the hub while it has no identity to speak as ([separateKey]), kept with its
   /// choices (and kept after, for [carryOver]).
@@ -609,8 +677,8 @@ class Voice extends ChangeNotifier {
   /// [carryOver] is running: a second asking meanwhile does nothing.
   bool _carrying = false;
 
-  /// What this install was under another key is this identity's (Matt, 2026-11-19: "I should have the same identity
-  /// across all devices"). Two such keys: a paired computer's own (`voice_key`, from when it spoke under a key of its own:
+  /// What this install was under another key is this identity's. Two such keys: a paired computer's own (`voice_key`,
+  /// from when it spoke under a key of its own:
   /// [separateKey]), and the identity an install had before signing in to an account (`was_key`, kept beside the words by
   /// Account.finish). A circle or space made under one is owned by it, and every circle it was in lists it as someone
   /// else. So, once for each, that key makes this identity an admin of what it owns, signed as their owner, and says in
@@ -643,11 +711,12 @@ class Voice extends ChangeNotifier {
   /// [carryOver] for one old key; true once it is done everywhere.
   Future<bool> _carry(NetSigner old, String now) async {
     // Each circle, and its members told the old id is this identity's (lib/circles/circles.dart).
-    var done = await Circles.instance.carryOver(old, now);
+    var done = await Circles.instance.carryOver(old);
     // And each space of its own (not a circle's) made under it: its chat held while its roster is signed and said.
     final oldKey = NetCrypto.hex(old.publicKey);
-    for (final c in [...own]) {
-      if (c.circle != null || c.owner != oldKey) continue;
+    final rooms = [...own];
+    for (final i in rust.spaceCarry([for (final c in rooms) c.wire], oldKey)) {
+      final c = rooms[i];
       final room = await hold(c);
       if (room == null) {
         done = false;
@@ -664,24 +733,29 @@ class Voice extends ChangeNotifier {
 
   /// The channels changed: asks the hub who is in each one with a call, and holds each space's chat ([_listenAll]).
   void _look() {
-    if (separateKey && _ownHub == null && channels.isNotEmpty) return _follow();
+    final all = channels;
+    _spaces?.spacesPresent([for (final c in all) c.seed]).ignore();
+    if (separateKey && _ownHub == null && all.isNotEmpty) return _follow();
     final route = _route;
     if (route == null) return;
-    // The install's own hub dialled for the channels too while there are any (a key of its own dials its own, above).
-    if (!separateKey) unawaited(Net.instance.want('voice', channels.isNotEmpty));
-    // Only a space with a call is looked at: a texting or Files space has no call room to ask about.
-    for (final c in channels) {
-      if (c.hasVoice) route.look(c.room, c.token);
+    if (!separateKey) unawaited(Net.instance.want('voice', all.isNotEmpty));
+    rust.SpaceRoomState state(VoiceChannel c) {
+      final held = c.hangout ? _made(c.seed)?.channel : null;
+      return (space: c.wire, web: c.web, held: held?.wire, heldWeb: held?.web);
     }
-    _listenAll();
-    // Spaces' read marks, from and for this account's other devices (Friends.readKind).
+    final plan = rust.spaceFollow(all.map(state).toList(), _listening.toList());
+    for (final i in plan.look) {
+      final c = all[i];
+      route.look(c.room, c.token);
+    }
+    _listenAll(all, plan);
+    // Spaces' read marks, from and for this account's other devices (Friends.noteRead).
     Friends.spaceRead = readUpTo;
     Friends.spaceMarks = () => readMarks;
     notifyListeners();
   }
 
-  // --- every space's chat, listened to while the app runs (Matt, 2026-11-17: spaces in the chats list "with a preview
-  // of the last message sent in the space"; he chose staying connected over a preview of what this device last saw) ---
+  // --- every space's chat, listened to while the app runs ---
 
   /// The spaces whose chat rooms this device stays in for the list: held once each ([hold]).
   final Set<String> _listening = {};
@@ -690,25 +764,26 @@ class Voice extends ChangeNotifier {
   final Map<String, int> _readAt = {};
 
   /// Holds the chat of every space there is and lets go of those that are gone.
-  void _listenAll() {
-    if (_route == null) return;
-    final want = {for (final c in channels) if (c.hangout) c.seed: c};
-    for (final seed in [..._listening]) {
-      if (want.containsKey(seed)) continue;
+  void _listenAll(List<VoiceChannel> all, rust.SpaceListen plan) {
+    for (final seed in plan.release) {
       _listening.remove(seed);
       final room = _hangouts[seed];
-      if (room != null) unawaited(release(room.channel));
+      if (room == null) continue;
+      _lease(seed, rust.SpaceLeaseEvent.retire);
+      unawaited(release(room.channel));
     }
-    for (final c in want.values) {
-      // A circle's space made another kind (or renamed): its room, held already, follows, so its roles and its
-      // call match what it now is (HangoutRoom.updateChannel).
-      final held = _hangouts[c.seed];
-      if (held != null && (held.channel.kind != c.kind || held.channel.name != c.name || held.channel.blend != c.blend || held.channel.owner != c.owner || held.channel.web != c.web)) held.updateChannel(c);
-      if (!_listening.add(c.seed)) continue;
+    for (final i in plan.update) {
+      final c = all[i];
+      _made(c.seed)?.updateChannel(c);
+    }
+    for (final i in plan.hold) {
+      final c = all[i];
+      _listening.add(c.seed);
+      _lease(c.seed, rust.SpaceLeaseEvent.rejoin);
       // A space first listened to starts read: what was said in it before is not news.
       if (!_readAt.containsKey(c.seed)) {
-        _readAt[c.seed] = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
-        _app?.keep('voice_read', jsonEncode(_readAt));
+        _readAt[c.seed] = rust.spaceInitialMark(newest: _newestAt(c), from: _newsFrom, now: DateTime.now().millisecondsSinceEpoch);
+        _spaces?.spaceListen(c.seed, _readAt[c.seed]).ignore();
       }
       unawaited(hold(c).catchError((_) => null));
     }
@@ -718,36 +793,48 @@ class Voice extends ChangeNotifier {
   /// A thread's replies are left out (GMFB-102): they are in their thread, listed apart.
   HangoutMessage? lastMessage(VoiceChannel c) {
     final messages = _messagesOf(c);
-    for (var i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].thread == null) return messages[i];
-    }
-    return null;
+    final last = HangoutRoom.layout(messages).main.lastOrNull;
+    return last == null ? null : messages[last];
   }
 
   /// [c]'s messages as this device holds them, the oldest first, its threads' replies among them: what the TL;DR
-  /// dashboard reads a day of (lib/tldr.dart) without making a room for a space that has none open.
+  /// dashboard reads a day of (lib/tldr/tldr.dart) without making a room for a space that has none open.
   List<HangoutMessage> messagesIn(VoiceChannel c) => _messagesOf(c);
 
   /// When the newest message in [c]'s chat came, a reply in one of its threads among them: what [unreadIn] counts, so
   /// what reading the space reads up to. Read up to [lastMessage], which leaves the threads' replies out (GMFB-102), a
   /// reply newer than the chat's own newest message stayed unread for good, and on every device, the mark they were
-  /// told being the same (Matt, 2026-12-04: "One of the pings from the threads I can't mark as read it's always showing
-  /// as unread on all devices").
-  int? _newestAt(VoiceChannel c) {
-    int? at;
-    for (final m in _messagesOf(c)) {
-      if (at == null || m.at > at) at = m.at;
+  /// told being the same.
+  int? _newestAt(VoiceChannel c) => HangoutRoom.layout(_messagesOf(c)).newest;
+
+  /// [c]'s messages as held here: its room's, and until that is there and has them the last that are kept.
+  List<HangoutMessage> _messagesOf(VoiceChannel c) {
+    final room = _hangouts[c.seed] ?? _left[c.seed], app = _app;
+    switch (rust.spaceMessagesFrom(hangout: c.hangout, read: room?.isRead, app: app != null, cached: c.hangout && _last.containsKey(c.chatRoom))) {
+      case rust.SpaceMessagesFrom.room:
+        _last.remove(c.chatRoom);
+        return room!.messages;
+      case rust.SpaceMessagesFrom.last:
+        return _last[c.chatRoom]!;
+      case rust.SpaceMessagesFrom.load:
+        unawaited(_readLast(c.chatRoom, app!));
+        return const [];
+      case rust.SpaceMessagesFrom.empty:
+        return const [];
     }
-    return at;
   }
 
-  /// [c]'s messages as held here: its room's while it is open, else as kept.
-  List<HangoutMessage> _messagesOf(VoiceChannel c) {
-    if (!c.hangout) return const [];
-    final room = _hangouts[c.seed];
-    if (room != null) return room.messages;
-    final app = _app;
-    return app == null ? const [] : AppHangoutStore(app).messages(c.chatRoom);
+  /// The last messages kept of spaces whose rooms are not there yet, by chat room.
+  final _last = <String, List<HangoutMessage>>{};
+
+  Future<void> _readLast(String chat, AppState app) async {
+    final pending = _last[chat] = List<HangoutMessage>.unmodifiable(const []);
+    final last = await AppHangoutStore(app).last(chat).catchError((_) => const <HangoutMessage>[]);
+    // A room may already have taken over, or this account may have closed during the read.
+    if (!identical(_last[chat], pending) || last.isEmpty) return;
+    _last[chat] = last;
+    _messageChanges.say();
+    _roomSaid();
   }
 
   /// [c]'s threads (GMFB-102, tintin: "it should only display the main message"; listed under the space as Discord
@@ -755,51 +842,110 @@ class Voice extends ChangeNotifier {
   /// newest first. A thread whose first message isn't held here is left out, having nothing to be named by.
   List<SpaceThreadEntry> threadsIn(VoiceChannel c) {
     final messages = _messagesOf(c);
-    final byId = {for (final m in messages) m.id: m};
-    final out = <String, SpaceThreadEntry>{};
-    for (final m in messages) {
-      final root = m.thread == null ? null : byId[m.thread];
-      if (root == null) continue;
-      final had = out[root.id];
-      out[root.id] = SpaceThreadEntry(root: root, count: (had?.count ?? 0) + 1, lastAt: m.at > (had?.lastAt ?? 0) ? m.at : had!.lastAt);
-    }
-    return out.values.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
+    if (_hangouts[c.seed] == null) return _findThreads(messages);
+    final kept = _threads[messages];
+    if (kept != null && kept.length == messages.length) return kept.threads;
+    final threads = List<SpaceThreadEntry>.unmodifiable(_findThreads(messages));
+    _threads[messages] = (length: messages.length, threads: threads);
+    return threads;
   }
+
+  /// The threads found in each room's messages, by the list of them it holds: it makes a new list for every change. A
+  /// circle's list asks for every space's at each word said anywhere, and went through all their messages for it.
+  static final _threads = Expando<({int length, List<SpaceThreadEntry> threads})>();
+
+  static List<SpaceThreadEntry> _findThreads(List<HangoutMessage> messages) {
+    threadMessagesVisited += messages.length;
+    // Most spaces have none, and of the others only a thread's messages and the ones they hang from are asked about.
+    final roots = {for (final m in messages) ?m.thread};
+    if (roots.isEmpty) return const [];
+    final told = [for (final m in messages) if (m.thread != null || roots.contains(m.id)) m];
+    final byId = {for (final m in told) m.id: m};
+    final counts = rust.spaceCounts(lines: [for (final m in told) _line(m, false)], me: '', since: 0, except: const []);
+    return [for (final it in counts.threads) SpaceThreadEntry(root: byId[it.root]!, count: it.count, lastAt: it.lastAt)];
+  }
+
+  static rust.SpaceLine _line(HangoutMessage m, bool mentions) => (id: m.id, author: m.from, at: m.at, thread: m.thread, mentionsMe: mentions);
+  rust.SpaceUnreadRows _filtered(VoiceChannel channel, HangoutRoom room, bool Function(String) but) {
+    final fresh = _since(channel, room);
+    return rust.spaceUnreadRows([
+      for (final m in fresh) (author: m.from, naming: room.mentionsMe(m), excluded: but(m.from)),
+    ], room.me);
+  }
+
+  /// How many messages [threadsIn] went through (test/ui/circles/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int threadMessagesVisited = 0;
+
+  /// How many messages [unreadIn] and [mentionsIn] went through (test/circles/perf_audit6_circles3_test.dart).
+  @visibleForTesting
+  static int unreadMessagesVisited = 0;
 
   /// How many of [c]'s messages from others came after this device last read it; those from someone [but] names are
   /// not counted.
   int unreadIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && !(but?.call(m.from) ?? false)).length;
+    if (room == null) return 0;
+    return but == null ? _unreadOf(c, room).count : _filtered(c, room, but).count;
   }
+
+  /// [room]'s unread messages from others, counted once for each list of its messages (it makes a new one for every
+  /// change), read mark and [HangoutRoom.me]: every circle's ring, every folder and the Mac's dock icon ask at each word
+  /// said anywhere, and went through all that is unread for it.
+  _Unread _unreadOf(VoiceChannel c, HangoutRoom room) {
+    final all = room.messages, since = _readAt[c.seed] ?? 0, me = room.me;
+    // Not kept: one empty list may be several rooms'.
+    if (all.isEmpty) return (length: 0, since: since, me: me, count: 0, naming: const []);
+    final kept = _unread[all];
+    if (kept != null && kept.length == all.length && kept.since == since && kept.me == me) return kept;
+    final fresh = _since(c, room);
+    final counts = rust.spaceUnreadRows([
+      for (final m in fresh) (author: m.from, naming: m.mentions.isNotEmpty, excluded: false),
+    ], me);
+    final naming = [for (final i in counts.naming) fresh[i]];
+    return _unread[all] = (length: all.length, since: since, me: me, count: counts.count, naming: naming);
+  }
+
+  static final _unread = Expando<_Unread>();
 
   /// [room]'s messages since this device last read it, the newest first: from the end of what it holds (oldest first)
-  /// back to the first already read, and not the month behind it. Counted for every circle's ring and every space's row
-  /// at each message that comes.
-  Iterable<HangoutMessage> _since(VoiceChannel c, HangoutRoom room) sync* {
+  /// back to the first already read, and not the month behind it.
+  List<HangoutMessage> _since(VoiceChannel c, HangoutRoom room) {
     final since = _readAt[c.seed] ?? 0, all = room.messages;
-    for (var i = all.length - 1; i >= 0 && all[i].at > since; i--) {
-      yield all[i];
+    final fresh = <HangoutMessage>[];
+    var end = all.length, size = all.isEmpty ? 0 : 1;
+    while (size != 0) {
+      final page = rust.spaceReadPage(times: [for (var i = 1; i <= size; i++) all[end - i].at],
+          since: since, remaining: end - size);
+      for (var i = 1; i <= page.take; i++) {
+        assert(++unreadMessagesVisited > 0);
+        fresh.add(all[end - i]);
+      }
+      end -= size;
+      size = page.next;
     }
+    return fresh;
   }
 
-  /// How many of [c]'s unread messages ([unreadIn]) mention this device (Matt, 2026-11-19: "Add mentions support to
-  /// spaces and circles with the @user prefix"): what an "@" on its unread mark counts.
+  /// How many of [c]'s unread messages ([unreadIn]) mention this device: what an "@" on its unread mark counts.
   int mentionsIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !(but?.call(m.from) ?? false)).length;
+    if (room == null) return 0;
+    // Asked of those that mention anyone each time: the usernames it hangs on are learned as they are said.
+    if (but == null) return room.mentionsIn(_unreadOf(c, room).naming);
+    return _filtered(c, room, but).naming.length;
   }
 
   /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other
-  /// devices are told (Friends.readKind): a space read on the phone was unread on the computer until it was opened
+  /// devices are told (Friends.noteRead): a space read on the phone was unread on the computer until it was opened
   /// there too.
   void markRead(VoiceChannel c) {
     final at = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
-    if ((_readAt[c.seed] ?? 0) >= at) return;
+    if (!rust.spaceMarkForward(held: true, previous: _readAt[c.seed] ?? 0, at: at)) return;
     _readAt[c.seed] = at;
-    _app?.keep('voice_read', jsonEncode(_readAt));
+    _spaces?.spaceMarkRead(seed: c.seed, newest: at, local: true).ignore();
     MentionAlerts.instance?.read(c);
-    Friends.ifStarted?.noteRead('s:${c.seed}', at);
+
     // What is read is news of a room, as what is said in it is: an open space is read again at every message, and
     // [shape]'s listeners (the call's cards, the circles' wiring) have nothing to do with it.
     _messageChanges.say();
@@ -810,13 +956,14 @@ class Voice extends ChangeNotifier {
   /// never back. True where it moved. Only for a space this device holds.
   bool readUpTo(String seed, int at) {
     final c = channels.where((c) => c.seed == seed).firstOrNull;
-    if (c == null || (_readAt[seed] ?? 0) >= at) return false;
+    if (!rust.spaceMarkForward(held: c != null, previous: _readAt[seed] ?? 0, at: at)) return false;
     _readAt[seed] = at;
-    _app?.keep('voice_read', jsonEncode(_readAt));
+    _spaces?.spaceMarkRead(seed: seed, newest: at, local: false).ignore();
     // A mention it notified here is read with it, where nothing newer is unread.
-    if (unreadIn(c) == 0) MentionAlerts.instance?.read(c);
+    if (c != null && unreadIn(c) == 0) MentionAlerts.instance?.read(c);
+    // News of a room, as being read here is ([markRead]).
     _messageChanges.say();
-    notifyListeners();
+    _roomSaid();
     return true;
   }
 
@@ -824,19 +971,9 @@ class Voice extends ChangeNotifier {
   Map<String, int> get readMarks => Map.unmodifiable(_readAt);
 
   /// Saves [own] and looks again at what is held.
-  Future<void> _keep() async {
-    _app?.set('voice_channels', jsonEncode([for (final c in own) c.toJson()]));
-    _look();
-  }
-
-  /// Makes a channel of this phone's, named [name], for chat and voice, texting or files ([kind]).
   Future<VoiceChannel> make(String name, {SpaceKind kind = SpaceKind.voice}) async {
-    // This install owns it: its key is in the hangout, so everyone with the link knows whose roles to believe.
-    final c = VoiceChannel.make(name.trim().isEmpty ? (kind == SpaceKind.voice ? 'Voice' : kind.label) : name.trim(), owner: ownerKey ?? '', kind: kind);
-    own = [...own, c];
-    await _keep();
-    // Made on a computer: the phone keeps it too.
-    if (Sms.paired) unawaited(Sms.instance.voiceSync(_deskAdd(c)).catchError((_) => <String, dynamic>{}));
+    final c = VoiceChannel.of(await _list.spaceMake(name: name, owner: ownerKey ?? '', kind: rust.SpaceKind.values.byName(kind.name)));
+    if (Sms.paired) _tellPhone(rust.spacePairAdd(c.wire));
     return c;
   }
 
@@ -844,20 +981,20 @@ class Voice extends ChangeNotifier {
   /// neither hands it back.
   Future<void> forget(VoiceChannel c) async {
     if (session?.channel.room == c.room) await leave();
-    _markGone(c.seed);
-    own = [for (final o in own) if (o.seed != c.seed) o];
-    _phone = [for (final o in _phone) if (o.seed != c.seed) o];
-    if (Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
+    await _list.spaceForget(c.seed, true);
+    _phone = [for (final i in rust.spacePhoneKept([for (final o in _phone) o.seed], c.seed)) _phone[i]];
+    if (Sms.paired) _tellPhone(rust.spacePairForget(c.seed));
     _route?.unlook(c.room);
-    await _keep();
+    _look();
   }
 
   /// Gives [c] to [friends]: they can see who is in it and hop in, and their app says who invited them (`by`, this
   /// phone's name). Gives back those it could not reach (no way to them now, or the send failed). A group's channel is
   /// its members' alone: given to no one.
   Future<List<Buddy>> share(VoiceChannel c, List<Buddy> friends) async {
-    if (c.group != null) return friends;
-    final by = _myName.isNotEmpty ? _myName : 'Someone';
+    final offer = rust.spaceShareOffer(c.wire, _myName);
+    if (offer == null) return friends;
+    final body = jsonDecode(offer) as Map<String, dynamic>;
     final missed = <Buddy>[];
     for (final f in friends) {
       final peer = Net.instance.byId(f.id);
@@ -866,7 +1003,13 @@ class Voice extends ChangeNotifier {
         continue;
       }
       try {
-        final d = await Net.instance.send(peer, Envelope(kind: 'voice', body: {'t': 'channel', 's': c.seed, 'n': c.name, if (c.owner.isNotEmpty) 'o': c.owner, if (c.kind != SpaceKind.voice) 'k': c.kind.wire, 'by': by}));
+        final d = await Net.instance.send(
+          peer,
+          Envelope(
+            kind: 'voice',
+            body: body,
+          ),
+        );
         if (!d.sent) missed.add(f);
       } catch (_) {
         missed.add(f);
@@ -877,124 +1020,42 @@ class Voice extends ChangeNotifier {
 
   /// Rings everyone in [group]: their apps say the group is calling.
   Future<int> ring(Group group) async {
-    var told = 0;
-    final name = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
-    for (final m in group.others) {
-      final peer = Net.instance.byId(m.id);
-      if (peer == null) continue;
-      final d = await Net.instance.send(peer, Envelope(kind: 'voice', body: {'t': 'ring', 'g': group.id, 'n': name}), urgent: true);
-      if (d.sent) told++;
-    }
-    // Ringing out until someone comes in (VoiceSession: someone joining stops it), the call is left, or half a minute.
+    final told = await FriendCalls.instance.group(group.id, [for (final m in group.others) m.id]);
     Analytics.instance.capture(told > 0 ? UsageEvent.callStarted : UsageEvent.callRingFailed, {'kind': 'group', 'size': group.others.length + 1});
-    if (told > 0) {
-      Sounds.instance.loop(UiSound.ringOut);
-      _ringOutEnds?.cancel();
-      _ringOutEnds = Timer(_ringTime, () => Sounds.instance.stopLoop(UiSound.ringOut));
-    }
     return told;
   }
 
-  Timer? _ringOutEnds, _ringInEnds, _ringClears;
-
-  /// How long a group's call rings, here or out.
-  static const _ringTime = Duration(seconds: 30);
-
-  /// Ringing here while [ringing] is, half a minute at most.
-  void _ringIn(bool on) {
-    _ringInEnds?.cancel();
-    if (!on) return Sounds.instance.stopLoop(UiSound.ringIn);
-    Sounds.instance.loop(UiSound.ringIn);
-    _ringInEnds = Timer(_ringTime, () => Sounds.instance.stopLoop(UiSound.ringIn));
-  }
-
-  /// A `voice` envelope from someone: a space a friend shared (`channel`), or a group calling (`ring`).
   void _received(Received r) {
-    if (r.envelope.kind != 'voice') return;
     final b = r.envelope.body;
-    switch (b['t']) {
-      case 'channel':
-        // Only from a friend.
-        if (Buddies.instance.byId(r.peer.id)?.state != 'yes') return;
-        final c = VoiceChannel.fromJson({'s': b['s'], 'n': b['n'], 'o': b['o'], 'k': b['k']});
-        if (c == null) return;
-        // Said on screen, Join and Not now, unless already in its call or a group is calling (Matt, 2026-11-16:
-        // invites into spaces).
-        // The name this phone keeps for the friend first: the sender's own word for itself after.
-        final ring = ringing;
-        if (session?.channel.room != c.room && (ring == null || ring.invite || DateTime.now().difference(ring.at) >= _ringTime)) {
-          ringing = VoiceRing(c, Buddies.instance.byId(r.peer.id)?.shown ?? '${b['by'] ?? nameOf(r.peer.id)}', DateTime.now(), invite: true);
-          notifyListeners();
-        }
-        if (own.any((o) => o.seed == c.seed)) return;
-        // Shared again by a friend, after it was removed: wanted again.
-        _unmarkGone(c.seed);
-        own = [...own, c];
-        unawaited(_keep());
-      case 'rcs' || 'rcc' || 'rcq':
-        // A call on another of this account's devices, worked from here, or this one's worked from there (GMFB-67;
-        // lib/voice/remote_call.dart).
-        RemoteCall.instance.received(b, mine: r.peer.id == Net.instance.id);
-      case 'call' || 'cancel' || 'decline' || 'answered':
-        // Calling one friend (lib/voice/friend_calls.dart, GMFB-28). Not rung where a call can't be answered: a page
-        // in a browser, which has no calls yet (Sms.callsHere); the account's other devices ring as they did.
-        if (!Sms.callsHere) return;
-        FriendCalls.instance.received(r, mine: r.peer.id == Net.instance.id);
-      case 'ring':
-        if (!Sms.callsHere) return;
-        final g = Groups.instance.all.where((g) => g.id == b['g'] && !g.gone).firstOrNull;
-        if (g == null || g.member(r.peer.id) == null) return;
-        final ring = ringing = VoiceRing(VoiceChannel.ofGroup(g.id, g.name), '${b['n'] ?? nameOf(r.peer.id)}', DateTime.now());
-        // Not while already in that call.
-        if (session?.channel.room != ring.channel.room) _ringIn(true);
-        // Put away when unanswered for as long as it rings.
-        _ringClears?.cancel();
-        _ringClears = Timer(_ringTime, () {
-          if (identical(ringing, ring)) dismissRing();
-        });
-        notifyListeners();
+    final mine = r.peer.id == Net.instance.id;
+    final tag = b['t'], groupId = b['g'];
+    final group = groupId is String ? Groups.instance.of(groupId) : null;
+    switch (rust.spaceDelivery(
+      tag: tag is String ? tag : null,
+      calls: Sms.callsHere,
+      group: group != null && !group.gone,
+      member: group?.member(r.peer.id) != null,
+    )) {
+      case rust.SpaceDelivery.remote:
+        RemoteCall.instance.received(b, mine: mine, at: r.envelope.at).ignore();
+      case rust.SpaceDelivery.friend:
+        FriendCalls.instance.received(r, mine: mine).ignore();
+      case rust.SpaceDelivery.group:
+        FriendCalls.instance.received(r, mine: mine, group: group!.name).ignore();
+      case rust.SpaceDelivery.ignore:
+        return;
     }
   }
 
-  /// A friend's call ringing here ([FriendCalls]) for [time] at most; [onUnanswered] where it rang out.
-  void ringFor(VoiceRing ring, Duration time, {required void Function() onUnanswered}) {
-    ringing = ring;
-    if (session?.channel.room != ring.channel.room) _ringIn(true);
-    _ringClears?.cancel();
-    _ringClears = Timer(time, () {
-      if (!identical(ringing, ring)) return;
-      clearRing(ring);
-      onUnanswered();
-    });
-    unawaited(Sms.instance.ringIncoming(ring.from, video: ring.video).catchError((_) {}));
-    notifyListeners();
-  }
-
-  /// [ring] put away without an answer from here (called off, answered on another device).
   void clearRing(VoiceRing ring) {
-    if (!identical(ringing, ring)) return;
-    _ringClears?.cancel();
-    ringing = null;
-    _ringIn(false);
-    unawaited(Sms.instance.ringEnded().catchError((_) {}));
-    _raiseOffer();
-    notifyListeners();
+    if (identical(ringing, ring)) showRing(null);
   }
 
-  void dismissRing() {
-    _ringClears?.cancel();
-    // An offer put off is kept, and raised again when the app next opens; the next one waiting comes up now.
+  Future<void> dismissRing() async {
     final r = ringing;
-    if (r != null && r.offer) _putOff.add(r.channel.seed);
-    // A friend's call: Decline, and the caller is told (GMFB-28).
-    if (r != null && r.call != null) {
-      FriendCalls.instance.decline(r);
-      unawaited(Sms.instance.ringEnded().catchError((_) {}));
-    }
-    ringing = null;
-    _ringIn(false);
-    _raiseOffer();
-    notifyListeners();
+    if (r == null) return;
+    await FriendCalls.instance.dismiss(r.channel.seed);
+    clearRing(r);
   }
 
   // --- hangouts: chat and roles (lib/voice/hangout.dart, lib/voice/roles.dart) -----------------------------------
@@ -1002,8 +1063,31 @@ class Voice extends ChangeNotifier {
   /// Each space's chat and roles, by its seed, once made ([hangoutFor]).
   final Map<String, HangoutRoom> _hangouts = {};
 
-  /// How many holders each space's chat room has ([hold], [release]): it closes when the last lets go.
-  final Map<String, int> _holds = {};
+  final _leases = <String, rust.SpaceLease>{};
+
+  rust.SpaceLeasePlan _lease(String seed, rust.SpaceLeaseEvent event, {HangoutRoom? closed}) {
+    final plan = rust.spaceLease(was: _leases[seed], event: event,
+        same: closed != null && identical(closed, _hangouts[seed]), active: session?.channel.seed == seed);
+    if (plan.lease case final state?) {
+      _leases[seed] = state;
+    } else {
+      _leases.remove(seed);
+    }
+    return plan;
+  }
+
+  /// Those rooms, closed, by seed: no longer among the ones looked at at each change ([_hangouts]), and back there as
+  /// they were if this device joins the space again ([_made]). What was under way in one as it was left (a file going
+  /// up, words waiting for the relay, a post being checked) ends in it: a second room over the same store wouldn't have
+  /// it, and each of the two would write over what the other kept.
+  final Map<String, HangoutRoom> _left = {};
+
+  /// The chat room the space with [seed] has, back from where it was set aside; null where none is made yet.
+  HangoutRoom? _made(String seed) {
+    final left = _left.remove(seed);
+    if (left != null) _hangouts.putIfAbsent(seed, () => left);
+    return _hangouts[seed];
+  }
 
   /// Says who this device is again in every space's chat it holds: its game began or ended (lib/games/game_activity.dart).
   void sayMeEverywhere() {
@@ -1016,20 +1100,21 @@ class Voice extends ChangeNotifier {
   HangoutRoom? heldHangout(VoiceChannel c) => _hangouts[c.seed];
 
   /// A preview can be read from disk even before the route exists.
-  bool loadingHistory(VoiceChannel c) =>
-      _hangouts[c.seed]?.loadingHistory ?? (_route == null && _app != null && c.hangout && _messagesOf(c).isEmpty);
+  bool loadingHistory(VoiceChannel c) => _hangouts[c.seed]?.loadingHistory ??
+      (rust.spaceLoadingPreview(routed: _route != null, app: _app != null, channel: c.wire) && _messagesOf(c).isEmpty);
 
   /// [c]'s chat and roles: made on first need, kept for as long as the app runs (its messages and roster are kept
   /// with the device's choices between runs). Null for a group's channel, or before the relay is connected.
   HangoutRoom? hangoutFor(VoiceChannel c) {
-    if (!c.hangout) return null;
-    final have = _hangouts[c.seed];
+    final plan = rust.spaceChannelPlan(c.wire);
+    if (!plan.hangout) return null;
+    final have = _made(c.seed);
     if (have != null) {
       // A blend more than one circle of this device's is in: its room is held as the circle it speaks from has it (the
       // one whose list it was last opened from, or chosen beside the composer; CircleBlends.channelAs), whichever
       // circle's list asks for the room. Before, whichever asked last decided, so a list drawn behind could change the
       // circle a message was tagged with.
-      if (c.blend && c.circle != null) {
+      if (plan.resolveBlend) {
         final as = Circles.instance.blends.channelAs(c);
         if (have.channel.circle != as.circle) have.updateChannel(as);
       }
@@ -1037,7 +1122,7 @@ class Voice extends ChangeNotifier {
     }
     final route = _route;
     if (route == null) return null;
-    if (c.blend && c.circle != null) c = Circles.instance.blends.channelAs(c);
+    if (plan.resolveBlend) c = Circles.instance.blends.channelAs(c);
     final room = HangoutRoom(
       channel: c,
       route: route,
@@ -1047,38 +1132,20 @@ class Voice extends ChangeNotifier {
       store: _app == null ? null : AppHangoutStore(_app!),
     );
     room.onRoster = (_) => _enforce();
-    // In a circle's space, whoever the circle put out is not heard (Circles.removeMember).
-    room.shut = (id) => Circles.instance.putOutOf(c, id);
-    // Only whoever the circle's roles let write in this space is heard; in a read-only space, only its owner and admins,
-    // and its room is the one bound to the owner's key, where the relay holds everyone else to it too (Matt,
-    // 2026-11-20; lib/circles/welcome.dart).
-    room.mayPost = (id) => Circles.instance.mayPostIn(room.channel, id);
-    // The automod (lib/automod/): in a circle's space, the circle's rules and its moderators; outside one, the space's
-    // own signed rules. A circle's list changing may change its rules: what is held is looked at again.
-    if (c.circle != null) {
-      room.circleAutomod = () {
-        final circle = Circles.instance.circleOf(room.channel);
-        return circle == null ? AutomodRules.defaults : Circles.instance.automodOf(circle);
-      };
-      room.moderates = (id) => Circles.instance.moderatesIn(room.channel, id);
-      Circles.instance.addListener(room.automodChanged);
-      // Open to websites: the circle's bans and rules said in the space too, in the signed words a page reads.
-      Circles.instance.addListener(() {
-        if (identical(_hangouts[c.seed], room)) _mirrorToWeb(room);
-      });
-    }
+    // In a circle's space whoever it put out is not heard, and nobody but whom its roles let write there; in a read-only
+    // space, only its owner and admins, and its room is the one bound to the owner's key, where the relay holds everyone
+    // else to it too (lib/circles/welcome.dart). Its rules for the automod hold there, and its moderators. Delegated agents
+    // & human/mixed/agents modes share the exact same policy helper.
+    wireAgentRoomPolicies(room);
+    if (plan.followCircle) _hearCircles();
     // A moderator's model, where they chose one: a second look at what is held (lib/automod/automod_ai.dart).
     AutomodAssistant.instance.watch(room);
     // In a paid circle where posts cost: each post's receipt, signed as it goes and checked as it comes
     // (lib/circles/paid_circle.dart).
     Circles.instance.wirePaidPosts(room);
-    // A blend's words, key, tag and moderators (lib/circles/blends.dart).
+    // A blend's words and key (lib/circles/blends.dart).
     Circles.instance.blends.wire(room);
-    room.onOpened = () {
-      Circles.instance.blends.opened(room);
-      _mirrorToWeb(room);
-    };
-    room.onMirror = () => _mirrorToWeb(room);
+    room.onOpened = () => Circles.instance.blends.opened(room);
     unawaited(room.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     // Someone mentioning this device: its notification (lib/voice/mention_alerts.dart).
     room.onFresh = (fresh) {
@@ -1092,7 +1159,7 @@ class Voice extends ChangeNotifier {
     // An SMS space's phone asking members' phones for their numbers, and their answers (lib/circles/sms_space.dart).
     room.onSignal = (from, said) => SmsSpaces.instance.signal(room, from, said);
     room.addListener(() => SmsSpaces.instance.roomChanged(room));
-    if (c.circle != null && !c.blend) {
+    if (plan.gatherings) {
       final invitations = GatheringAlerts();
       room.addListener(() {
         final app = _app, alerts = MentionAlerts.instance;
@@ -1107,14 +1174,15 @@ class Voice extends ChangeNotifier {
     var messages = room.messages;
     var length = messages.length;
     room.addListener(() {
-      final loading = room.receivingHistory;
-      if (!loading && (!identical(messages, room.messages) || length != room.messages.length)) {
+      final pulse = rust.spaceRoomPulse(loading: room.receivingHistory, was: tellingHistory,
+          same: identical(messages, room.messages), previous: length, count: room.messages.length);
+      if (pulse.messages) {
         messages = room.messages;
         length = messages.length;
         _messageChanges.say();
       }
-      if (!loading || !tellingHistory) _roomSaid();
-      tellingHistory = loading;
+      if (pulse.announce) _roomSaid();
+      tellingHistory = pulse.history;
     });
     room.shape.addListener(() {
       if (!room.receivingHistory) _people.say();
@@ -1122,23 +1190,24 @@ class Voice extends ChangeNotifier {
     return _hangouts[c.seed] = room;
   }
 
-  void _mirrorToWeb(HangoutRoom room) {
-    if (!room.channel.webOpen) return;
-    final m = Circles.instance.circleOf(room.channel)?.manifest;
-    if (m == null) return;
-    final admins = {for (final id in m.adminGrants.keys) if (m.granted(id) && !m.removed.contains(id)) id};
-    unawaited(room.mirrorToWeb(
-      admins: {for (final id in admins) if (m.permsOf(id).contains(CirclePerm.circle)) id},
-      moderators: {for (final id in admins) if (!m.permsOf(id).contains(CirclePerm.circle)) id},
-      removed: m.removed,
-      changedBy: m.by ?? '',
-      rules: AutomodRules.fromJson(m.extra['am']),
-    ));
+  /// What tells [_circlesChanged], from the first room of a circle's space on.
+  List<Listenable> _circleNews = const [];
+  void _hearCircles() {
+    if (_circleNews.isNotEmpty) return;
+    _circleNews = [Circles.instance, Wallet.instance, Circles.instance.paid.balances];
+    for (final it in _circleNews) {
+      it.addListener(_circlesChanged);
+    }
   }
 
-  /// The hangout open in the conversation's place (the pane) while not in its call: VoiceScreen shows it (Matt,
-  /// 2026-11-15: "clicking on a voice chat should show me the chat in the normal spot and connected participants with
-  /// a "join" button").
+  /// A circle's list may have changed, or what this person can pay for: the rooms of the circles' spaces are told.
+  void _circlesChanged() {
+    for (final room in _hangouts.values) {
+      if (room.channel.circle != null) room.tellFacts();
+    }
+  }
+
+  /// The hangout open in the conversation's place (the pane) while not in its call: VoiceScreen shows it.
   VoiceChannel? viewing;
 
   void view(VoiceChannel? c) {
@@ -1148,10 +1217,33 @@ class Voice extends ChangeNotifier {
 
   /// For a picture or a test: [room] as its hangout's, with no relay.
   @visibleForTesting
-  void putHangout(HangoutRoom room) => _hangouts[room.channel.seed] = room;
+  void putHangout(HangoutRoom room) {
+    _hearCircles();
+    _hangouts[room.channel.seed] = room;
+  }
+
+  /// A test that creates or receives personal spaces without starting the app owns a private core.
+  /// Clear its source as well as the list it last sent. The app's shared core belongs to the app.
+  @visibleForTesting
+  Future<void> clearTestSpaces() async {
+    final core = _standaloneSpaces;
+    _standaloneSpaces = null;
+    if (identical(_spaces, core)) _spaces = null;
+    own = [];
+    _gone.clear();
+    await core?.end();
+  }
 
   @visibleForTesting
-  void clearHangouts() => _hangouts.clear();
+  void clearHangouts() {
+    for (final it in _circleNews) {
+      it.removeListener(_circlesChanged);
+    }
+    _circleNews = const [];
+    _hangouts.clear();
+    _left.clear();
+    _last.clear();
+  }
 
   /// For a test: the way to the relay that joining asks ([join]), as if connected; null for none.
   @visibleForTesting
@@ -1160,6 +1252,15 @@ class Voice extends ChangeNotifier {
   /// For a test: the person's choices, where a device chosen is kept ([useInput]), without the rest of [start].
   @visibleForTesting
   set testApp(AppState? app) => _app = app;
+
+  /// Attaches the real space preferences without starting the calls and network
+  /// listeners. Detach with null before ending the test's core.
+  @visibleForTesting
+  Future<void> testPersonalSpaces(AppState? app) async {
+    _app = app;
+    _spaces = app == null ? null : _openSpaces(app);
+    await _spaces?.settled;
+  }
 
   /// For a picture or a test: who the relay says is in [room], as a look would ([members] empty clears it).
   @visibleForTesting
@@ -1173,25 +1274,33 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   void clearRead() => _readAt.clear();
 
-  /// Opens [c]'s chat room while something shows it (its page, or the call): [release] when done.
-  Future<HangoutRoom?> hold(VoiceChannel c) async {
+  /// Acquires a hold and starts opening [c]. The page can show the cached
+  /// room immediately, without resolving the channel and its blend twice.
+  /// Pair each non-null result with one [release].
+  ({HangoutRoom room, Future<void> opening})? beginHold(VoiceChannel c) {
     final room = hangoutFor(c);
     if (room == null) return null;
-    _holds[c.seed] = (_holds[c.seed] ?? 0) + 1;
+    _lease(c.seed, rust.SpaceLeaseEvent.hold);
     room.name = _myName;
-    await room.open();
-    return room;
+    return (room: room, opening: room.open());
+  }
+
+  /// Opens [c]'s chat room while something shows it (its page, or the call): [release] when done.
+  Future<HangoutRoom?> hold(VoiceChannel c) async {
+    final held = beginHold(c);
+    if (held == null) return null;
+    await held.opening;
+    return held.room;
   }
 
   /// Lets go of one [hold] on [c]'s chat room; the room closes with the last.
   Future<void> release(VoiceChannel c) async {
-    final n = (_holds[c.seed] ?? 1) - 1;
-    if (n > 0) {
-      _holds[c.seed] = n;
-      return;
-    }
-    _holds.remove(c.seed);
-    await _hangouts[c.seed]?.close();
+    if (!_lease(c.seed, rust.SpaceLeaseEvent.release).close) return;
+    final room = _hangouts[c.seed];
+    await room?.close();
+    if (room == null || !_lease(c.seed, rust.SpaceLeaseEvent.closed, closed: room).setAside) return;
+    _hangouts.remove(c.seed);
+    _left[c.seed] = room;
   }
 
   String get _myName => _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
@@ -1205,30 +1314,41 @@ class Voice extends ChangeNotifier {
     final s = session, m = media;
     if (s == null || m == null) return;
     final room = s.channel.hangout ? _hangouts[s.channel.seed] : null;
-    for (final id in s.members.keys) {
-      m.setPeerMuted(id, _silenced.contains(id) || (room != null && !room.heard(id)));
+    final members = s.members.keys.toList();
+    final rights = rust.spaceHearing(
+      members: members, silenced: _silenced.toList(),
+      blocked: [if (room != null) for (final id in members) if (!room.heard(id)) id],
+      room: room != null, putOut: room?.putOut != null, heard: room?.heard(room.me) ?? true, video: room?.can(Perm.video) ?? true,
+    );
+    final muted = rights.muted.toSet();
+    for (final id in members) {
+      m.setPeerMuted(id, muted.contains(id));
     }
-    s.whispers.check();
-    if (room == null) return;
-    if (room.putOut != null) {
+    if (rights.relink) return s.relink();
+    if (rights.leave) {
       unawaited(leave());
       return;
     }
-    s.locked = !room.heard(room.me);
-    if (s.locked && !s.muted) s.setMuted(true);
-    // Brought up to speak on a stage: the hand goes down. And the connections the stage now wants (GMFB-29).
-    if (!s.locked && s.hand) s.raiseHand(false);
-    s.relink();
-    s.videoLocked = !room.can(Perm.video);
-    if (s.videoLocked && s.video) unawaited(s.setVideo(false));
-    if (s.videoLocked && s.screen) unawaited(s.setScreen(false));
+    s.rights(rights.quiet, rights.noVideo);
   }
 
   /// Hops into [c], leaving any other first. [via] is the route of a call that does not go through the relay (a
   /// Discord voice channel's, through its helper: lib/inbox/discord_voice.dart); the relay's otherwise.
   Future<void> join(VoiceChannel c, {bool video = false, VoiceRoute? via}) async {
-    if (session?.channel.room == c.room || joining?.room == c.room) return;
-    final kind = FriendCalls.isCall(c) ? 'friend' : c.group == null ? 'space' : 'group';
+    final route = via ?? _route;
+    final decision = rust.spaceJoin((
+      channel: c.wire,
+      room: c.room,
+      active: session?.channel.room,
+      joining: joining?.room,
+      available: Sms.callsHere,
+      via: via is DiscordVoiceRoute ? via.channel.room : null,
+      connected: route != null,
+      allowed: Circles.instance.allows(c, CirclePerm.voice),
+      out: Circles.instance.blends.outOf(c.seed),
+    ));
+    if (decision.duplicate) return;
+    final kind = decision.kind;
     final attempt = {'video': video, 'kind': kind};
     Analytics.instance.capture(UsageEvent.callJoinAttempted, attempt);
     // Each way in that is refused is counted, with why: call_joined is said only once none was.
@@ -1237,30 +1357,22 @@ class Voice extends ChangeNotifier {
       throw StateError(why);
     }
 
-    // Not in a browser yet (Sms.callsHere): the screens there offer no way in, and this holds whatever they miss.
-    if (!Sms.callsHere) no('browser', 'Calls aren\'t in the browser yet.');
-    // A Discord channel has no Uplink room. A generic join or reconnect
-    // must never fall through to the hub with its synthetic channel ID.
-    if (isDiscordVoice(c) && (via is! DiscordVoiceRoute || via.channel.room != c.room)) {
-      no('discord_route', 'Join this channel from its Discord server in Uplink.');
+    if (decision.refused case final reason?) {
+      no(reason, switch (reason) {
+        'browser' => "Calls aren't in the browser yet.",
+        'discord_route' => 'Join this channel from its Discord server in Uplink.',
+        'no_voice' => '${c.name} is a ${c.kind.label.toLowerCase()} space, with no voice.',
+        'role' => Circles.instance.isAdminsOnly(c) ? "Only the circle's admins can join ${c.name}." : "Your role in this circle can't talk in voice spaces.",
+        'blend' => 'Your circle is no longer in this blend.',
+        _ => "The relay server isn't connected.",
+      });
     }
-    final route = via ?? _route;
-    if (route == null) no('no_relay', 'The relay server isn\'t connected.');
-    // A texting or Files space has no call (SpaceKind).
-    if (!c.hasVoice) no('no_voice', '${c.name} is a ${c.kind.label.toLowerCase()} space, with no voice.');
-    // In a circle, as its roles say (lib/circles: CirclePerm.voice).
-    if (!Circles.instance.allows(c, CirclePerm.voice)) {
-      no('role', Circles.instance.isAdminsOnly(c) ? 'Only the circle\'s admins can join ${c.name}.' : 'Your role in this circle can\'t talk in voice spaces.');
-    }
-    // A blend this device's circle was taken out of: its call is sealed under a key it no longer has, so it would
-    // come in to silence (lib/circles/blends.dart outOf).
-    if (c.blend && Circles.instance.blends.outOf(c.seed)) no('blend', 'Your circle is no longer in this blend.');
     // Said at once, before anything is waited for: leaving another call, opening the chat's room and starting the
     // microphone each take a moment (seconds on a Mac), and the press showed nothing until they were done.
     joining = c;
     notifyListeners();
     try {
-      await _join(c, route, video: video, own: via != null);
+      await _join(c, route!, video: video, own: via != null);
       final joined = session;
       if (joined == null || !joined.joined || joined.channel.room != c.room) {
         Analytics.instance.capture(UsageEvent.callFailed, {...attempt, 'reason': 'cancelled'});
@@ -1275,6 +1387,7 @@ class Voice extends ChangeNotifier {
           rtc.links.removeListener(connected);
           Analytics.instance.capture(UsageEvent.callPeerConnected, {'kind': kind, 'video': joined.video});
         }
+
         rtc.links.addListener(connected);
         connected();
       }
@@ -1296,25 +1409,16 @@ class Voice extends ChangeNotifier {
 
   Future<void> _join(VoiceChannel c, VoiceRoute route, {required bool video, bool own = false}) async {
     // Straight from another call into this one: no disconnected and connected, but the user moved sound as this one
-    // is come into (lib/sounds.dart).
+    // is come into (lib/app/sounds.dart).
     final moving = session?.joined ?? false;
     if (moving) session!.quietLeave = true;
     await leave();
     // In a call here again, this one or another: the note that one moved away has had its answer (GMFB-50).
     movedAway.dismiss();
-    if (ringing?.channel.room == c.room) {
-      // A friend's call answered here: this account's other devices stop ringing (GMFB-28).
-      final r = ringing!;
-      if (r.call != null) {
-        FriendCalls.instance.answered(r);
-        unawaited(Sms.instance.ringEnded().catchError((_) {}));
-      }
-      ringing = null;
-      _ringIn(false);
-    }
+    await FriendCalls.instance.joining(c);
     final settings = _app == null ? const VoiceSettings() : VoiceSettings.of(_app!);
     // The relay's TURN server, as the hub handed it out with the last room joined: a call falls back on it where the
-    // two devices can't reach each other directly (relay/lib/turn.dart).
+    // two devices can't reach each other directly (services/relay/lib/turn.dart).
     // A Mac lets go of a microphone muted a while (RtcMedia.micLetGoAfter), except under push to talk.
     final m = media = RtcMedia(
       settings: settings,
@@ -1333,13 +1437,22 @@ class Voice extends ChangeNotifier {
       m.setPeerMuted(id, true);
     }
     final name = _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
-    final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c),
-        whisperSigner: route is HubVoiceRoute ? route.hub.signer : null,
-        whisperAudio: NativeWhisperAudio.supported ? NativeWhisperAudio(() => m.settings.output) : null,
-        whisperVolume: (id) => silenced(id) || !(hangoutFor(c)?.heard(id) ?? true) ? 0 : volumeOf(id) * m.settings.outputVolume / 100,
-        // Straight only to a friend's install while Direct is on; to anyone else through the relay alone (GMFB-123).
-        // A call on a route of its own ([join]'s via) connects on this computer alone (its helper), never by a relay.
-        directWith: own ? (_) => true : (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')));
+    final s = session = VoiceSession(
+      channel: c,
+      route: route,
+      media: m,
+      name: name,
+      username: _deskName == null ? Me.instance.username : _deskUsername,
+      kbps: settings.sendKbps,
+      stereo: settings.sendStereo,
+      adminsOnly: Circles.instance.adminsOnlyJoinFor(c),
+      whisperSigner: route is HubVoiceRoute ? route.hub.signer : null,
+      whisperAudio: NativeWhisperAudio.supported ? NativeWhisperAudio(() => m.settings.output) : null,
+      whisperVolume: (id) => silenced(id) || !(hangoutFor(c)?.heard(id) ?? true) ? 0 : volumeOf(id) * m.settings.outputVolume / 100,
+      // Straight only to a friend's install while Direct is on; to anyone else through the relay alone (GMFB-123).
+      // A call on a route of its own ([join]'s via) connects on this computer alone (its helper), never by a relay.
+      directWith: own ? (_) => true : (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')),
+    );
     m.links.addListener(s.whispers.check);
     if (route is SessionRoute) (route as SessionRoute).attach(s);
     // Put out by the relay: no longer one of the circle's admins.
@@ -1353,31 +1466,35 @@ class Voice extends ChangeNotifier {
     s.onMovedAway = () async {
       if (!identical(session, s)) return;
       await leave();
-      movedAway.moved(c);
+      await movedAway.moved(c);
     };
     // An open space's floor is followed from here, before the chat is held and the relay has answered: the floor is
-    // on the screen at once, saying it is connecting, and not the normal call until the relay answers (Matt,
-    // 2026-11-23: "the open space is just showing up as a normal call for me and it took a really long time to load").
+    // on the screen at once, saying it is connecting, and not the normal call until the relay answers.
     OpenSpaces.instance.follow();
     // And the call itself is on the screen at once, saying what it is waiting for, where it used to show only once
     // the chat's room had been opened (which waits for the relay server).
     notifyListeners();
     // A hangout's chat and roles while in its call: whoever is banned is not answered, and the roster is done.
-    final room = await hold(c);
+    final HangoutRoom? held;
+    try {
+      held = await hold(c);
+    } catch (_) {
+      if (identical(session, s)) await leave();
+      rethrow;
+    }
     // Left while its room was being opened (Leave pressed on "Connecting…"): nothing more of it is started. Leaving
     // has let go of the room already.
     if (!identical(session, s)) return;
+    final room = held;
     if (room != null) {
-      if (room.putOut != null) {
-        session = null;
-        media = null;
-        OpenSpaces.instance.follow();
-        await release(c);
-        throw StateError(room.putOut!);
+      if (room.putOut case final reason?) {
+        await leave();
+        throw StateError(reason);
       }
       s.refuse = (id) => room.roster.banned.contains(id) || Circles.instance.putOutOf(c, id);
       // On a stage two listeners make no connection (GMFB-29).
       s.listens = (id) => room.listens(id == s.route.me ? room.me : id);
+      s.rights(!room.heard(room.me), !room.can(Perm.video));
       room.sayMe(inVoice: true);
     }
     _saw(c.room);
@@ -1386,21 +1503,25 @@ class Voice extends ChangeNotifier {
     // Its camera or its screen shown to the call is said in the space's room too (GMFB-66).
     s.addListener(_sayPicture);
     // A friend this device is calling came in: it stops ringing out (GMFB-28).
-    if (FriendCalls.isCall(c)) s.addListener(() => s.members.isNotEmpty ? FriendCalls.instance.joined(c) : null);
+    var together = false;
+    s.addListener(() {
+      if (s.members.isNotEmpty && !together) FriendCalls.instance.joined(c).ignore();
+      together = s.members.isNotEmpty;
+    });
     notifyListeners();
     try {
       final withVideo = video && (room == null || room.can(Perm.video));
       // On the phone the call goes on with the screen locked: its service holds the microphone and keeps the phone
-      // awake until the call ends (android CallService.kt; Matt, 2026-11-15: "voice chat stops working when the phone
-      // is locked").
+      // awake until the call ends (android CallService.kt).
       await Sms.instance.callStarted(c.name, video: withVideo);
       // Left meanwhile: the call's service was told it ended after it was told it began, so it has stopped.
       if (!identical(session, s)) return;
       await s.join(withVideo: withVideo);
       // Left while it was coming in: the call has undone what it had started (VoiceSession.join).
       if (!identical(session, s)) return;
-      // Push to talk (lib/keys.dart): in with the microphone off, on only while its key is held.
-      if (Keys.instance.pushToTalk) s.setMuted(true, quiet: true);
+      // Push to talk (lib/app/keys.dart): in with the microphone off, on only while its key is held.
+      if (Keys.instance.pushToTalk) await s.setMuted(true, quiet: true);
+      if (!identical(session, s)) return;
       _enforce();
       // The call's captions follow it: this device writes out its own voice while anyone wants them (captions.dart).
       CallCaptions.instance.follow();
@@ -1477,7 +1598,8 @@ class Voice extends ChangeNotifier {
   void _sayPicture() {
     final s = session;
     if (s == null) return;
-    _hangouts[s.channel.seed]?.sayPicture(camera: s.video && !s.screen, screen: s.screen);
+    final picture = pictureOf(s.channel, 'me');
+    _hangouts[s.channel.seed]?.sayPicture(camera: picture.camera, screen: picture.screen);
   }
 
   /// What [id] ('me' for this device) shows [c]'s call: their camera, or their screen (GMFB-66: "show what users are
@@ -1485,13 +1607,14 @@ class Voice extends ChangeNotifier {
   /// greeting in the space's room says (HangoutPerson.camera), which a build from before never does.
   ({bool camera, bool screen}) pictureOf(VoiceChannel c, String id) {
     final s = session;
-    if (s != null && s.channel.room == c.room) {
-      if (id == 'me') return (camera: s.video && !s.screen, screen: s.screen);
-      final m = s.members[id];
-      return (camera: m != null && m.video && !m.screen, screen: m?.screen ?? false);
-    }
+    final m = s?.members[id];
     final p = _hangouts[c.seed]?.present[id];
-    return (camera: p?.camera ?? false, screen: p?.screen ?? false);
+    return rust.spacePicture((
+      sameRoom: s?.channel.room == c.room, local: id == 'me',
+      mine: (camera: s?.video ?? false, screen: s?.screen ?? false),
+      peer: (camera: m?.video ?? false, screen: m?.screen ?? false),
+      greeting: (camera: p?.camera ?? false, screen: p?.screen ?? false),
+    ));
   }
 
   /// Leaves the call this device is in, if any: ends the phone's call service, the captions and watching together,
@@ -1515,13 +1638,12 @@ class Voice extends ChangeNotifier {
     ScreenSound.instance.follow();
     if (s != null) _hangouts[s.channel.seed]?.sayMusic('');
     OpenSpaces.instance.follow();
-    Sounds.instance.stopLoop(UiSound.ringOut);
     media = null;
     AutoLeveler.instance.follow();
     unawaited(LiveChanger.instance.follow());
     if (s != null) unawaited(Sms.instance.callEnded());
     // A call to a friend not answered yet is called off (GMFB-28).
-    if (s != null) FriendCalls.instance.left(s.channel);
+    if (s != null) FriendCalls.instance.left(s.channel).ignore();
     if (s == null) {
       // Nothing to leave here; a call still being closed ([_leaving]) is waited for, so that the next is not come into
       // while the last still holds the microphone.
@@ -1535,8 +1657,7 @@ class Voice extends ChangeNotifier {
     s.removeListener(_enforce);
     s.removeListener(_sayPicture);
     // Out of the call on the screen at once. Closing its connections and letting go of the microphone takes seconds
-    // on a Mac (Apple's audio engine), and until that was done the call stood there as if Leave had not been pressed
-    // (Matt, 2026-11-24: "on the macbook air it lagged on the call end").
+    // on a Mac (Apple's audio engine), and until that was done the call stood there as if Leave had not been pressed.
     final room = _hangouts[s.channel.seed];
     room?.sayPicture(camera: false, screen: false);
     room?.sayMe(inVoice: false);
@@ -1546,10 +1667,13 @@ class Voice extends ChangeNotifier {
       try {
         await before;
       } catch (_) {}
-      await s.leave();
-      final r = s.route;
-      if (r is SessionRoute) (r as SessionRoute).detach();
-      if (room != null) await release(s.channel);
+      try {
+        await s.leave();
+      } finally {
+        final r = s.route;
+        if (r is SessionRoute) (r as SessionRoute).detach();
+        if (room != null) await release(s.channel);
+      }
     }();
     try {
       await closing;
@@ -1570,112 +1694,46 @@ class MovedCall {
   final DateTime at;
 }
 
-/// The note that a call moved from this device to another of the person's (GMFB-50, Kevin: "If you are on your pc
-/// talking in a call and switch to your phone a "would you like to reconnect" notification could be nice. Maybe a
-/// sticky toast notification?"). It holds the call from [moved] until the person brings it back ([bringBack]) or puts
-/// the note away ([dismiss]), and lets go of it by itself when the call is over ([looked]: nobody left in its room)
-/// or after [keep], when the offer is stale. The screens only draw what it holds (lib/ui/call_moved_note.dart).
+/// The note that a call moved to another device. Joining it here moves it back.
 class MovedAway extends ValueNotifier<MovedCall?> {
-  MovedAway({required this.bring, this.keep = const Duration(minutes: 10)}) : super(null);
-
-  /// Joins the call again from this device, which moves it back here (Voice.join).
+  MovedAway({required this.bring, this.host}) : super(null);
   final Future<void> Function(VoiceChannel channel) bring;
+  final Core Function()? host;
+  AppCore? _own;
+  Core? _core;
+  StreamSubscription<String?>? _watch;
 
-  /// How long the note stays when nobody answers it.
-  final Duration keep;
-  Timer? _ends;
-
-  /// The call in [channel] was taken over by another of this person's devices just now.
-  void moved(VoiceChannel channel) {
-    _ends?.cancel();
-    value = MovedCall(channel, DateTime.now());
-    _ends = Timer(keep, dismiss);
+  Future<void> moved(VoiceChannel channel) async {
+    final core = _core ??= host?.call() ?? (_own = AppCore()).running;
+    value = MovedCall(channel, AppCore.clock());
+    await core.ringMoved(channel.wire);
+    _watch ??= core.movedRoom().listen((room) {
+      if (room == null) value = null;
+    });
   }
 
-  /// Puts the note away: it is not shown again for this move.
   void dismiss() {
-    _ends?.cancel();
-    _ends = null;
     value = null;
+    _core?.ringNoted(null).ignore();
   }
 
-  /// Who the relay says is in [room] now: with nobody left the call is over, and there is nothing to bring back.
-  void looked(String room, List<String> members) {
-    if (members.isEmpty && value?.channel.room == room) dismiss();
+  Future<void> looked(String room, List<String> members) async {
+    if (members.isEmpty && value != null) await _core?.ringNoted(room);
   }
 
-  /// Bring it back here: the note goes, and this device joins the call again. Whatever stops the join is thrown.
   Future<void> bringBack() async {
     final c = value?.channel;
     if (c == null) return;
     dismiss();
     await bring(c);
   }
-}
-
-/// A hangout's chat and roster kept with the device's choices (`hangout_<room>_m`, `hangout_<room>_r`).
-class AppHangoutStore implements HangoutStore, HangoutVotesStore {
-  AppHangoutStore(this.app);
-  final AppState app;
 
   @override
-  String? votesOf(String room) => app.choice('hangout_${room}_v', '');
-
-  // HangoutRoom tells its own listeners. Writing the replay journal (names,
-  // cosmetics, reactions, polls and receipts) must not redraw every screen.
-  @override
-  void keepVotes(String room, String votes) => app.keep('hangout_${room}_v', votes);
-
-  /// A space's messages: from its file where this device keeps them in files (lib/voice/space_history.dart), else from
-  /// the choices, as before. Read from the choices once files are kept, they are moved into the file and the choice
-  /// emptied, so what was held there is not lost and not read again.
-  @override
-  List<HangoutMessage> messages(String room) {
-    final files = SpaceHistory.instance;
-    final key = 'hangout_${room}_m';
-    if (files.on) {
-      final kept = files.read(room);
-      if (kept != null) return _parse(kept);
-      final old = app.choice(key, '');
-      if (old.isEmpty || old == '[]') return const [];
-      files.write(room, old);
-      app.keep(key, '');
-      return _parse(old);
-    }
-    return _parse(app.choice(key, '[]'));
+  void dispose() {
+    _watch?.cancel().ignore();
+    _own?.end().ignore();
+    super.dispose();
   }
-
-  static List<HangoutMessage> _parse(String json) {
-    try {
-      final list = jsonDecode(json) as List;
-      return [for (final j in list) if (j is Map && j['f'] is String) ?HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String)];
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  @override
-  void keepMessages(String room, List<HangoutMessage> messages) {
-    final files = SpaceHistory.instance;
-    if (!files.on) return app.keep('hangout_${room}_m', jsonEncode([for (final m in messages) m.toStored()]));
-    // Made into JSON when the file is written, a moment after the last change, not at each message: the list as it
-    // stands now, whatever becomes of the room's own.
-    final held = List<HangoutMessage>.of(messages, growable: false);
-    files.writeLater(room, () => jsonEncode([for (final m in held) m.toStored()]));
-    if (app.choice('hangout_${room}_m', '').isNotEmpty) app.keep('hangout_${room}_m', '');
-  }
-
-  @override
-  Roster? roster(String room) {
-    try {
-      return Roster.fromJson(jsonDecode(app.choice('hangout_${room}_r', '')));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  void keepRoster(String room, Roster roster) => app.keep('hangout_${room}_r', jsonEncode(roster.toJson()));
 }
 
 /// A space's thread as its circle's list names it (GMFB-102): the message it hangs from, its replies, the newest's time.
@@ -1689,7 +1747,6 @@ class SpaceThreadEntry {
   String get id => root.id;
 }
 
-/// [Voice.shape]'s teller, and [Voice.people]'s.
-class _Said extends ChangeNotifier {
-  void say() => notifyListeners();
-}
+/// What of a space's messages, [length] of them read up to [since] by [me], is unread and from others: how many, and
+/// those that mention anyone ([Voice.unreadIn], [Voice.mentionsIn]).
+typedef _Unread = ({int length, int since, String me, int count, List<HangoutMessage> naming});

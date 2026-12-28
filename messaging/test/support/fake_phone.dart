@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 
 /// A phone, for the Mac's tests: what android/.../DeskSession.kt, Desk.kt and DeskService.kt do, in Dart, with made-up
 /// conversations behind it. It listens on a port of this machine as the phone does on the local network, and dials a
 /// relay as the phone does. It is a second writing of the phone's side, so it shows the Mac's side holds to the
-/// protocol as written down (docs/desktop.md), not to itself; the two real sides meet on the emulator.
+/// protocol as written down (docs/app/desktop.md), not to itself; the two real sides meet on the emulator.
 class FakePhone {
   FakePhone({this.name = 'Fold'});
 
@@ -183,7 +184,7 @@ class FakePhone {
   /// The code was scanned: the phone's own key pair, and the pairing's key.
   void scan(String code, {String? mode}) {
     final offer = DeskOffer.parse(code)!;
-    final pair = DeskCrypto.newKeyPair();
+    final pair = NetKeys.generate();
     pending = (pid: DeskCrypto.pairingId(offer.secret), key: DeskCrypto.pairKey(pair, offer.key, offer.secret)!, public: pair.public, offer: offer);
     pendingMode = mode ?? offer.mode;
     mine = false;
@@ -405,8 +406,8 @@ class _Session {
         out(Uint8List.fromList([DeskCrypto.hello, ...utf8.encode(jsonEncode({'v': 1, 'err': 'unknown'}))]));
         return close();
       }
-      final mine = DeskCrypto.newKeyPair();
-      final nonce = DeskCrypto.randomBytes(16);
+      final mine = NetKeys.generate();
+      final nonce = NetCrypto.randomBytes(16);
       final keys = DeskCrypto.sessionKeys(key, base64.decode(o['n'] as String), nonce, mine, base64.decode(o['e'] as String))!;
       channel = DeskChannel(sendKey: keys.phone, receiveKey: keys.desk);
       id = name;

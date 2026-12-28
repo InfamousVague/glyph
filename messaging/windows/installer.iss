@@ -1,6 +1,6 @@
 ; Uplink for Windows: the installer (Matt, 2026-11-14: "Add a mac and windows build to ghost-sms.com").
 ; Built by .github/workflows/messaging-windows.yml after `flutter build windows`, with the version passed in:
-;   iscc /DAppVersion=0.7.21 /DSource=build\windows\x64\runner\Release windows\installer.iss
+;   iscc /DAppVersion=0.7.21 windows\installer.iss
 ; and, where it signs, /DSign "/Sghost=pwsh -NoProfile -File <messaging>\windows\sign.ps1 $f" as well.
 ; It installs for the person alone (no administrator), into their own Programs folder, with a Start menu entry and
 ; an uninstaller; running a newer one over it updates it in place, which the app does itself (silently, then
@@ -34,7 +34,8 @@ OutputBaseFilename=ghost-messaging-setup
 SetupIconFile=runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\ghost_messaging.exe
 Compression=lzma2/max
-SolidCompression=yes
+; Compress each file independently so unchanged DLLs and assets keep identical byte runs across releases for incremental updates.
+SolidCompression=no
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

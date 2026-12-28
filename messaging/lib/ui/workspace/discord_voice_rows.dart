@@ -1,19 +1,18 @@
 /// A Discord server's voice channels in its workspace (lib/ui/workspace/workspace_screen.dart), with who is in each
 /// under it as a circle's voice space has them (circle_list.dart CircleVoicePeople), and a press joining the channel as
-/// the person themselves through the Discord helper (lib/inbox/discord_voice.dart; Matt, 2026-12-13: "is there a more
-/// reliable way we can join voice chats in discord from our app? the bot is kinda combersome"). The call is the app's
+/// the person themselves through the Discord helper (lib/inbox/discord_voice.dart). The call is the app's
 /// own, on its own call screen.
 library;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../profile_card.dart' show showProfile, ProfileSubject;
+import '../people/profile_card.dart' show showProfile, ProfileSubject;
 import '../../kit/graphite.dart';
 import '../../art/app_icon.dart';
-import '../../art/lucide.g.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/discord_voice.dart';
 import '../../kit/semantic_colors.dart';
@@ -24,12 +23,12 @@ import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart';
 import '../circles/circle_face.dart' show SpaceKindBadge, spaceKindIcon;
 import '../circles/circle_list.dart' show talkingAlone;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../sidebar_voice.dart';
-import '../sidebar_space.dart';
-import '../shell.dart';
-import '../voice_screen.dart';
+import '../shell/sidebar_voice.dart';
+import '../spaces/sidebar_space.dart';
+import '../shell/shell.dart';
+import '../calls/voice_screen.dart';
 
 /// The call's own channel for Discord's [channel] in [guild] where it is the call this device is in, else null.
 VoiceSession? discordCallIn(String guild, String channel) {
@@ -39,17 +38,28 @@ VoiceSession? discordCallIn(String guild, String channel) {
 
 /// Joins Discord's voice [channel] of [guild] through [helper], and opens the call screen, as a voice space's press
 /// does (conversations.dart). What stops it is said in a toast.
-Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String guild, DiscordVoiceChannel channel) async {
+Future<void> joinDiscordVoice(
+  BuildContext context,
+  AccountHelper helper,
+  String guild,
+  DiscordVoiceChannel channel, {
+  Future<void> Function(VoiceChannel channel, {required DiscordVoiceRoute via})? join,
+}) async {
   final me = helper.myServiceId ?? '';
   void show() {
     final shell = AppShell.maybeOf(context);
     shell != null ? shell.go('voice') : push(context, (_) => const VoiceScreen());
   }
 
-  if (discordCallIn(guild, channel.id) != null) return show();
-  if (!channel.canConnect) return toast(context, 'You can\'t join this voice channel.'.t, tone: GlacierToastTone.danger);
-  if (channel.fullFor(me)) return toast(context, 'This voice channel is full.'.t, tone: GlacierToastTone.danger);
   final c = discordCallChannel(guild: guild, channel: channel.id, name: channel.name);
+  final next = core.workspaceVoice(
+    here: discordCallIn(guild, channel.id) != null, joining: Voice.instance.joining?.room == c.room,
+    connect: channel.canConnect, full: channel.fullFor(me), speak: channel.canSpeak,
+  );
+  if (next == 'show') return show();
+  if (next == 'denied') return toast(context, "You can't join this voice channel.".t, tone: GlacierToastTone.danger);
+  if (next == 'full') return toast(context, 'This voice channel is full.'.t, tone: GlacierToastTone.danger);
+  if (next == 'wait') return;
   final route = DiscordVoiceRoute(link: helper, channel: c, guild: guild, channelId: channel.id, myUserId: me, stage: channel.stage);
   route.onVideoError = (why) {
     if (context.mounted) toast(context, why, tone: GlacierToastTone.danger);
@@ -58,7 +68,7 @@ Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String
     if (context.mounted) toast(context, why.isEmpty ? 'Discord ended the call.'.t : why);
   };
   try {
-    await Voice.instance.join(c, via: route);
+    await (join ?? Voice.instance.join)(c, via: route);
   } catch (e) {
     unawaited(route.close());
     if (context.mounted) toast(context, 'Couldn\'t join: $e', tone: GlacierToastTone.danger);
@@ -66,14 +76,14 @@ Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String
   }
   // Where the person may not speak there (a stage's audience, or a channel's own rule): in with the microphone off.
   final s = discordCallIn(guild, channel.id);
-  if (s != null && !channel.canSpeak) s.setMuted(true);
+  if (s != null && next == 'listen') s.setMuted(true);
   if (!context.mounted || s == null) return;
   show();
 }
 
-/// One voice channel's row, drawn as a circle's voice space is in its list (circle_list.dart CircleSpaceTile; Matt,
-/// 2026-12-14: "the UI didn't match Uplink's own circles UI for showing users"): the voice kind's mark (lit while
-/// anyone is in it), its name, who is talking in green under it, and a speaker and how many after it. Who they are is
+/// One voice channel's row, drawn as a circle's voice space is in its list (circle_list.dart CircleSpaceTile): the
+/// voice kind's mark (lit while anyone is in it), its name, who is talking in green under it, and a speaker and how
+/// many after it. Who they are is
 /// under it ([DiscordVoicePeople]).
 class DiscordVoiceTile extends StatelessWidget {
   const DiscordVoiceTile({super.key, required this.channel, required this.here, required this.onPress});
@@ -113,7 +123,7 @@ class DiscordVoiceTile extends StatelessWidget {
         margin: t.spaceTree ? t.treeRowMargin : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: here ? (t.spaceTree ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
+          color: here ? (t.spaceTree ? t.selection : t.color('app-paper-3')) : state.pressed ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(

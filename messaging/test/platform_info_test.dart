@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/platform_info_web.dart' as web;
 
-/// What kind of device this is (lib/platform_info.dart; Matt: "the full web client"): `dart:io`'s `Platform`'s own
+/// What kind of device this is (lib/platform_info.dart): `dart:io`'s `Platform`'s own
 /// answers wherever there is one, the browser's half where there isn't, and nothing in lib/ asking `Platform` itself,
 /// since in a browser the first that did would stop the app.
 void main() {
@@ -61,7 +61,6 @@ void main() {
       'lib/platform_info_io.dart': 'the half of lib/platform_info.dart that hands on Platform\'s answers',
       // Packages of their own (2026-12-10), which can't reach lib/platform_info.dart: each a half only dart:io loads,
       // never a browser.
-      'packages/uplink_crypto/lib/ml_kem_native_io.dart': 'where Uplink\'s Rust core is, for native ML-KEM',
       'packages/uplink_routes/lib/lan/lan_ground_io.dart': 'the local network\'s sockets',
       'packages/uplink_routes/lib/lora/mesh_link_io.dart': 'a LoRa radio\'s serial port',
       'packages/uplink_voice/lib/src/platform_info_io.dart': 'the voice engine\'s own small PlatformInfo, for calls and recordings',

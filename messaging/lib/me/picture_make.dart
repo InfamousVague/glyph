@@ -2,9 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:image/image.dart' as img;
 
+import 'package:uplink_core/uplink_core.dart' as core;
 import '../platform_info.dart';
 import 'pictures.dart';
 
@@ -14,40 +15,81 @@ import 'pictures.dart';
 @visibleForTesting
 bool opensWhole = PlatformInfo.isWeb;
 
-/// [bytes] opened at the share of its size [scaleOf] gives for it (its width and height in pixels; 1 for all of it,
-/// never more). Throws where it can't be read.
-Future<ui.Image> _opened(Uint8List bytes, double Function(double width, double height) scaleOf) async {
-  if (opensWhole) {
-    final codec = await ui.instantiateImageCodec(bytes);
-    final whole = (await codec.getNextFrame()).image;
+// A bad header can fail before an image descriptor exists, and a bad frame
+// can fail after its codec was allocated. Release each native handle in turn.
+Future<T> _withDescriptor<T>(Uint8List bytes, Future<T> Function(ui.ImageDescriptor) read) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  ui.ImageDescriptor? descriptor;
+  try {
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    return await read(descriptor);
+  } finally {
+    descriptor?.dispose();
+    buffer.dispose();
+  }
+}
+
+Future<ui.Image> _firstFrame(ui.Codec codec) async {
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
     codec.dispose();
-    final scale = scaleOf(whole.width.toDouble(), whole.height.toDouble());
-    if (scale >= 1) return whole;
-    final w = (whole.width * scale).round().clamp(1, whole.width), h = (whole.height * scale).round().clamp(1, whole.height);
-    final recorder = ui.PictureRecorder();
-    // Medium: from the picture's smaller copies of itself, so a large photo's fine detail doesn't turn to specks.
-    ui.Canvas(recorder).drawImageRect(whole, ui.Rect.fromLTWH(0, 0, whole.width.toDouble(), whole.height.toDouble()), ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.medium);
-    final drawn = recorder.endRecording();
+  }
+}
+
+// The recording retains its source image. Release it after rasterizing each
+// attempt, including when an encoder tries several dimensions for one upload.
+Future<ui.Image> _render(ui.Image image, ui.Rect from, int width, int height, {ui.FilterQuality quality = ui.FilterQuality.high}) async {
+  final recorder = ui.PictureRecorder();
+  final to = ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+  ui.Canvas(recorder).drawImageRect(image, from, to, ui.Paint()..filterQuality = quality);
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(width, height);
+  } finally {
+    picture.dispose();
+  }
+}
+
+Future<ByteData?> _pixels(ui.Image image, ui.Rect from, int width, int height) async {
+  final rendered = await _render(image, from, width, height);
+  try {
+    return await rendered.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+  } finally {
+    rendered.dispose();
+  }
+}
+
+/// Decode at the requested dimensions, then frame against the actual codec
+/// output. The platform can round or ignore requested sizes.
+typedef _Frame = core.PictureFraming Function(int width, int height);
+
+_Frame _frame(core.PictureFit fit, ui.Rect? crop, {double shape = 1, int across = 0}) {
+  final area = crop == null ? null : (left: crop.left, top: crop.top, width: crop.width, height: crop.height);
+  return (width, height) => core.pictureFraming(width: width, height: height, crop: area, fit: fit, shape: shape, across: across);
+}
+
+ui.Rect _rect(core.PictureArea area) => ui.Rect.fromLTWH(area.left, area.top, area.width, area.height);
+
+Future<ui.Image> _opened(Uint8List bytes, _Frame frame) async {
+  if (opensWhole) {
+    final whole = await _firstFrame(await ui.instantiateImageCodec(bytes));
+    final plan = frame(whole.width, whole.height);
+    if (plan.whole) return whole;
     try {
-      return await drawn.toImage(w, h);
+      final from = ui.Rect.fromLTWH(0, 0, whole.width.toDouble(), whole.height.toDouble());
+      // Medium: from the picture's smaller copies of itself, so a large photo's fine detail doesn't turn to specks.
+      return await _render(whole, from, plan.decodeWidth, plan.decodeHeight, quality: ui.FilterQuality.medium);
     } finally {
-      drawn.dispose();
       whole.dispose();
     }
   }
   // Decoded near the size wanted (a phone's photo is 12 million pixels or more), by the platform.
-  final probe = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final desc = await ui.ImageDescriptor.encoded(probe);
-  try {
-    final scale = scaleOf(desc.width.toDouble(), desc.height.toDouble());
-    final codec = await desc.instantiateCodec(targetWidth: (desc.width * scale).round().clamp(1, desc.width), targetHeight: (desc.height * scale).round().clamp(1, desc.height));
-    final image = (await codec.getNextFrame()).image;
-    codec.dispose();
-    return image;
-  } finally {
-    desc.dispose();
-    probe.dispose();
-  }
+  return _withDescriptor(bytes, (desc) async {
+    final plan = frame(desc.width, desc.height);
+    final codec = await desc.instantiateCodec(targetWidth: plan.decodeWidth, targetHeight: plan.decodeHeight);
+    return _firstFrame(codec);
+  });
 }
 
 /// A profile picture as this person's own is kept and sent: [sharp], the one shown (up to [ProfilePictures.sharpSide]
@@ -64,59 +106,24 @@ class ProfilePicture {
 }
 
 /// [bytes] (any picture Flutter decodes) as a profile picture: the middle square, as JPEG, at the largest of a few
-/// sizes and qualities that fits (Matt, 2026-11-20: "my uploaded profile picture is super blurry": a photo made a PNG
-/// of at most 24000 characters came out 72 pixels across, drawn at up to 96 points). Null where it can't be read.
+/// sizes and qualities that fits. Null where it can't be read.
 ///
-/// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/picture_crop.dart);
+/// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/people/picture_crop.dart);
 /// the middle square where none is given.
 Future<ProfilePicture?> profilePictureOf(Uint8List bytes, {ui.Rect? crop}) async {
-  final sharp = await _square(bytes, sizes: const [ProfilePictures.sharpSide, 224, 192, 160, 128], qualities: const [84, 74, 64], most: ProfilePictures.sharpMost, crop: crop);
-  if (sharp == null) return null;
-  final small = await _square(bytes, sizes: const [128, 112, 96, 80, 64], qualities: const [72, 60], most: ProfilePictures.smallMost, crop: crop);
-  final full = await _square(bytes, sizes: const [ProfilePictures.fullSide, 512, 384], qualities: const [90, 82], most: ProfilePictures.fullMost, crop: crop, larger: false);
-  return ProfilePicture(sharp: sharp, small: small ?? '', full: full ?? '');
-}
-
-/// The middle square of [bytes] as a base64 JPEG of at most [most] characters: the first of [sizes] (pixels a side,
-/// largest first) that fits at one of [qualities] (best first). Null where it can't be read or none fits.
-///
-/// [crop]: the part to keep, as shares of the picture ([profilePictureOf]). [larger] false: never made larger than the
-/// part kept is, and null where it is smaller than every one of [sizes].
-Future<String?> _square(Uint8List bytes, {required List<int> sizes, required List<int> qualities, required int most, ui.Rect? crop, bool larger = true}) async {
+  // Orientation, the first frame and HEIC decoding belong to the engine. At most 640x640 pixels go on
+  // to the core, even of a phone's photo.
   ui.Image? image;
   try {
-    image = await _opened(bytes, (width, height) {
-      final whole = width < height ? width : height;
-      final part = crop == null ? 1.0 : (crop.width * width < crop.height * height ? crop.width * width : crop.height * height) / whole;
-      final short = whole * part.clamp(0.02, 1.0);
-      return short > sizes.first * 2 ? sizes.first * 2 / short : 1.0;
-    });
-    final ui.Rect from;
-    if (crop == null) {
-      final side = image.width < image.height ? image.width : image.height;
-      from = ui.Rect.fromLTWH((image.width - side) / 2, (image.height - side) / 2, side.toDouble(), side.toDouble());
-    } else {
-      // The part chosen, square, and inside the picture.
-      final w = crop.width * image.width, h = crop.height * image.height;
-      final side = (w < h ? w : h).clamp(1.0, (image.width < image.height ? image.width : image.height).toDouble());
-      final left = (crop.left * image.width).clamp(0.0, image.width - side), top = (crop.top * image.height).clamp(0.0, image.height - side);
-      from = ui.Rect.fromLTWH(left, top, side, side);
-    }
-    for (final size in sizes) {
-      if (!larger && size > from.width + 0.5) continue;
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-      final square = await recorder.endRecording().toImage(size, size);
-      final rgba = await square.toByteData(format: ui.ImageByteFormat.rawRgba);
-      square.dispose();
-      if (rgba == null) continue;
-      final pixels = img.Image.fromBytes(width: size, height: size, bytes: rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
-      for (final q in qualities) {
-        final b64 = base64.encode(img.encodeJpg(pixels, quality: q, chroma: img.JpegChroma.yuv420));
-        if (b64.length <= most) return b64;
-      }
-    }
-    return null;
+    final frame = _frame(core.PictureFit.square, crop);
+    image = await _opened(bytes, frame);
+    final plan = frame(image.width, image.height);
+    final side = plan.side;
+    final rgba = await _pixels(image, _rect(plan.area), side, side);
+    if (rgba == null) return null;
+    final made = await core.profileSizes(Uint8List.sublistView(rgba), side);
+    if (made == null) return null;
+    return ProfilePicture(sharp: base64Encode(made.sharp), small: base64Encode(made.small), full: base64Encode(made.full));
   } catch (_) {
     return null;
   } finally {
@@ -129,37 +136,22 @@ Future<String?> _square(Uint8List bytes, {required List<int> sizes, required Lis
 /// ([ProfilePictures.bannerMost] where none is given; less where the profile's packet has less room). Null where it
 /// can't be read or none fits.
 ///
-/// [crop] is the band of it to keep, as shares of its width and height (lib/ui/picture_crop.dart, with its wide
+/// [crop] is the band of it to keep, as shares of its width and height (lib/ui/people/picture_crop.dart, with its wide
 /// window); the middle band where none is given.
-Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = ProfilePictures.bannerMost}) async {
-  const shape = ProfilePictures.bannerShape;
-  const widths = [ProfilePictures.bannerWide, 420, 360, 300, 240, 192];
+Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int? most}) async {
+  final layout = core.profileLayout();
   ui.Image? image;
   try {
-    // Opened near the size wanted, as a profile picture is ([_square]).
-    image = await _opened(bytes, (width, _) {
-      final across = crop == null ? width : (crop.width * width).clamp(1.0, width);
-      return across > widths.first * 2 ? widths.first * 2 / across : 1.0;
-    });
-    final iw = image.width.toDouble(), ih = image.height.toDouble();
-    // The part chosen (the whole picture where none was), then the widest band of the shape inside it, about its middle.
-    final part = crop == null ? ui.Rect.fromLTWH(0, 0, iw, ih) : ui.Rect.fromLTWH(crop.left * iw, crop.top * ih, crop.width * iw, crop.height * ih).intersect(ui.Rect.fromLTWH(0, 0, iw, ih));
-    if (part.width < 1 || part.height < 1) return null;
-    final w = part.width / part.height > shape ? part.height * shape : part.width, h = w / shape;
-    final from = ui.Rect.fromLTWH(part.left + (part.width - w) / 2, part.top + (part.height - h) / 2, w, h);
-    for (final width in widths) {
-      final height = (width / shape).round();
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-      final band = await recorder.endRecording().toImage(width, height);
-      final rgba = await band.toByteData(format: ui.ImageByteFormat.rawRgba);
-      band.dispose();
+    final frame = _frame(core.PictureFit.banner, crop);
+    image = await _opened(bytes, frame);
+    final from = _rect(frame(image.width, image.height).area);
+    if (from.isEmpty) return null;
+    final budget = core.profileBannerBytes(most);
+    for (final (:width, :height) in core.profileBannerAttempts()) {
+      final rgba = await _pixels(image, from, width, height);
       if (rgba == null) continue;
-      final pixels = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
-      for (final q in const [80, 68, 56]) {
-        final b64 = base64.encode(img.encodeJpg(pixels, quality: q, chroma: img.JpegChroma.yuv420));
-        if (b64.length <= most) return b64;
-      }
+      final jpg = await core.jpegWithin(rgba: Uint8List.sublistView(rgba), width: width, height: height, qualities: layout.bannerQualities, most: budget);
+      if (jpg != null) return base64Encode(jpg);
     }
     return null;
   } catch (_) {
@@ -171,8 +163,7 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
 
 // --- a circle's picture and banner (lib/ui/circles/circle_picture.dart) ----------------------------------------------
 //
-// Matt, 2026-11-27: "uploading the pictures for banners and the circle profile picture should use a cropping /
-// zooming tool and upload at full resolution, right now they're super low resolution". Both were made a PNG small
+// Both were made a PNG small
 // enough for the circle's manifest, and a PNG of anything with detail in it is large: a photo's banner came out 150
 // pixels across and its picture 72. Each is now two things: a stand-in for the manifest, a JPEG (several times the
 // pixels in the same room), and the part chosen cut at the picture's own resolution, which goes up as a file.
@@ -181,63 +172,18 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
 Future<ui.Size?> pictureSizeOf(Uint8List bytes) async {
   try {
     if (opensWhole) {
-      final whole = await _opened(bytes, (_, _) => 1);
+      final whole = await _firstFrame(await ui.instantiateImageCodec(bytes));
       final size = ui.Size(whole.width.toDouble(), whole.height.toDouble());
       whole.dispose();
       return size.isEmpty ? null : size;
     }
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final desc = await ui.ImageDescriptor.encoded(buffer);
-    final size = ui.Size(desc.width.toDouble(), desc.height.toDouble());
-    desc.dispose();
-    buffer.dispose();
-    return size.isEmpty ? null : size;
+    return await _withDescriptor<ui.Size?>(bytes, (desc) async {
+      final size = ui.Size(desc.width.toDouble(), desc.height.toDouble());
+      return size.isEmpty ? null : size;
+    });
   } catch (_) {
     return null;
   }
-}
-
-/// The part of a picture [w] by [h] that is kept: [crop] of it (shares of its width and height; all of it where
-/// null), then the widest band [shape] wide to one high inside that, about its middle.
-ui.Rect _kept(double w, double h, ui.Rect? crop, double shape) {
-  final all = ui.Rect.fromLTWH(0, 0, w, h);
-  final part = crop == null ? all : ui.Rect.fromLTWH(crop.left * w, crop.top * h, crop.width * w, crop.height * h).intersect(all);
-  if (part.width < 1 || part.height < 1) return ui.Rect.zero;
-  final bw = part.width / part.height > shape ? part.height * shape : part.width, bh = bw / shape;
-  return ui.Rect.fromLTWH(part.left + (part.width - bw) / 2, part.top + (part.height - bh) / 2, bw, bh);
-}
-
-/// [bytes] decoded so that the part kept ([crop], [shape]) is about [across] pixels wide, and no larger than it is:
-/// by the platform, which reads a phone's twelve million pixels at the size asked for (in a browser, whole first).
-Future<ui.Image> _decodedFor(Uint8List bytes, ui.Rect? crop, double shape, double across) => _opened(bytes, (width, height) {
-      final kept = _kept(width, height, crop, shape);
-      return kept.width > across ? across / kept.width : 1.0;
-    });
-
-/// Whether any of [rgba]'s pixels can be seen through: a logo on no ground, which a JPEG would put on black.
-///
-/// [round]: the picture, [width] by [height], is only ever drawn under a round window (a circle's face), so what is
-/// clear outside that round is never seen and is not counted. A round logo with clear corners is as good as a photo
-/// there, and counting its corners made its stand-in a PNG, which fits a circle's manifest at 128 pixels across, or 72
-/// where there is little room, against a JPEG's 256 (Matt, 2026-11-29: "the space logos are uploading at a low
-/// resolution"). The round is taken a little in from the square's edge, where a round logo's own soft rim is.
-bool _seeThrough(ByteData rgba, {int width = 0, int height = 0, bool round = false}) {
-  if (!round || width <= 0 || height <= 0 || rgba.lengthInBytes < width * height * 4) {
-    for (var i = 3; i < rgba.lengthInBytes; i += 4) {
-      if (rgba.getUint8(i) < 250) return true;
-    }
-    return false;
-  }
-  final cx = width / 2, cy = height / 2;
-  final r = (cx < cy ? cx : cy) * 0.97, r2 = r * r;
-  for (var y = 0; y < height; y++) {
-    final dy = y + 0.5 - cy;
-    for (var x = 0; x < width; x++) {
-      final dx = x + 0.5 - cx;
-      if (dx * dx + dy * dy <= r2 && rgba.getUint8((y * width + x) * 4 + 3) < 250) return true;
-    }
-  }
-  return false;
 }
 
 /// [bytes] (any picture this device reads) as a stand-in for a circle's manifest: the part chosen, [shape] wide to one
@@ -246,37 +192,41 @@ bool _seeThrough(ByteData rgba, {int width = 0, int height = 0, bool round = fal
 /// ground. Never made larger than the part kept is. Null where it can't be read or nothing fits.
 ///
 /// [round]: it is drawn under a round window alone (a circle's face), so only what can be seen through inside that
-/// round makes it a PNG ([_seeThrough]); what is clear outside it is black in the JPEG, where nobody sees it.
-Future<String?> pictureStandIn(Uint8List bytes, {ui.Rect? crop, required double shape, required List<int> widths, List<int> qualities = const [84, 74, 64, 54], required int most, bool round = false}) async {
+/// round makes it a PNG (core.pictureEncoding); what is clear outside it is black in the JPEG, where nobody sees it.
+Future<String?> pictureStandIn(
+  Uint8List bytes, {
+  ui.Rect? crop,
+  required double shape,
+  required List<int> widths,
+  List<int> qualities = const [84, 74, 64, 54],
+  required int most,
+  bool round = false,
+}) async {
   ui.Image? image;
   try {
-    image = await _decodedFor(bytes, crop, shape, widths.first * 2.0);
-    final from = _kept(image.width.toDouble(), image.height.toDouble(), crop, shape);
+    final frame = _frame(core.PictureFit.manifest, crop, shape: shape, across: widths.first);
+    image = await _opened(bytes, frame);
+    final from = _rect(frame(image.width, image.height).area);
     if (from.isEmpty) return null;
-    // The sizes to try: the part's own where it is smaller than the largest of [widths] (a small logo is sent as it
-    // is, never blown up), then each of [widths] it is at least as large as.
-    final own = from.width.round().clamp(1, widths.first);
-    final sizes = [if (own < widths.first) own, for (final w in widths) if (w < own || (w == own && own == widths.first)) w];
-    for (final width in sizes) {
-      final height = (width / shape).round().clamp(1, width);
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-      final made = await recorder.endRecording().toImage(width, height);
+    for (final (:width, :height) in core.pictureAttempts(across: from.width, shape: shape, widths: widths)) {
+      final made = await _render(image, from, width, height);
       try {
-        final rgba = await made.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final rgba = await made.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
         if (rgba == null) continue;
-        if (_seeThrough(rgba, width: width, height: height, round: round)) {
-          final png = await made.toByteData(format: ui.ImageByteFormat.png);
-          if (png == null) continue;
-          final b64 = base64.encode(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
-          if (b64.length <= most) return b64;
-          continue;
-        }
-        final pixels = img.Image.fromBytes(width: width, height: height, bytes: rgba.buffer, numChannels: 4, order: img.ChannelOrder.rgba);
-        for (final q in qualities) {
-          final b64 = base64.encode(img.encodeJpg(pixels, quality: q, chroma: img.JpegChroma.yuv420));
-          if (b64.length <= most) return b64;
-        }
+        final result = await core.pictureEncoding(
+          rgba: Uint8List.sublistView(rgba),
+          width: width,
+          height: height,
+          round: round,
+          qualities: Uint8List.fromList(qualities),
+          most: most,
+        );
+        if (result == null) continue;
+        if (result.jpeg case final jpeg?) return base64Encode(jpeg);
+        final png = await made.toByteData(format: ui.ImageByteFormat.png);
+        if (png == null) continue;
+        final b64 = base64Encode(Uint8List.sublistView(png));
+        if (b64.length <= most) return b64;
       } finally {
         made.dispose();
       }
@@ -313,24 +263,21 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
         codec.dispose();
       }
     }
-    image = await _decodedFor(bytes, crop, shape, mostAcross.toDouble());
-    final from = _kept(image.width.toDouble(), image.height.toDouble(), crop, shape);
+    final frame = _frame(core.PictureFit.cut, crop, shape: shape, across: mostAcross);
+    image = await _opened(bytes, frame);
+    final from = _rect(frame(image.width, image.height).area);
     if (from.isEmpty) return null;
-    final width = from.width.round().clamp(1, mostAcross), height = (width / shape).round().clamp(1, width);
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.high);
-    final made = await recorder.endRecording().toImage(width, height);
+    final (:width, :height) = core.pictureAttempts(across: from.width, shape: shape, widths: [mostAcross]).single;
+    final made = await _render(image, from, width, height);
     try {
-      final rgba = await made.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final rgba = await made.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
       if (rgba == null) return null;
-      if (_seeThrough(rgba)) {
-        final png = await made.toByteData(format: ui.ImageByteFormat.png);
-        if (png == null) return null;
-        return CutPicture(bytes: png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes), kind: 'png', width: width, height: height);
-      }
-      // Off the page's own thread: a banner 3840 across is five million pixels to squeeze.
-      final jpg = await compute(_jpegOf, (rgba: rgba.buffer.asUint8List(rgba.offsetInBytes, rgba.lengthInBytes), width: width, height: height, quality: quality));
-      return CutPicture(bytes: jpg, kind: 'jpg', width: width, height: height);
+      final result = await core.pictureEncoding(rgba: Uint8List.sublistView(rgba), width: width, height: height, round: false, qualities: Uint8List.fromList([quality]));
+      if (result == null) return null;
+      if (result.jpeg case final jpeg?) return CutPicture(bytes: jpeg, kind: 'jpg', width: width, height: height);
+      final png = await made.toByteData(format: ui.ImageByteFormat.png);
+      if (png == null) return null;
+      return CutPicture(bytes: Uint8List.sublistView(png), kind: 'png', width: width, height: height);
     } finally {
       made.dispose();
     }
@@ -341,15 +288,11 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
   }
 }
 
-Uint8List _jpegOf(({Uint8List rgba, int width, int height, int quality}) of) =>
-    img.encodeJpg(img.Image.fromBytes(width: of.width, height: of.height, bytes: of.rgba.buffer, bytesOffset: of.rgba.offsetInBytes, numChannels: 4, order: img.ChannelOrder.rgba), quality: of.quality);
-
 /// Keep a banner that already fits byte-for-byte, including its frame deltas and exact timing.
 /// For a crop, let the engine composite disposal/blending before cutting each frame. Only the
 /// selected pixels go to the relay. Stream into the encoder so only one frame is needed at a time.
 Future<CutPicture?> _animatedCut(Uint8List bytes, ui.Codec codec, ui.Rect? crop, double shape, int mostAcross) async {
-  const maxBytes = 32 * 1024 * 1024;
-  if (bytes.length > maxBytes || codec.frameCount > 600) return null;
+  if (!core.pictureMotionFits(bytes.length, codec.frameCount)) return null;
   final encoder = img.PngEncoder(level: 3)
     ..start(codec.frameCount)
     ..repeat = codec.repetitionCount + 1;
@@ -360,41 +303,41 @@ Future<CutPicture?> _animatedCut(Uint8List bytes, ui.Codec codec, ui.Rect? crop,
     final image = frame.image;
     try {
       if (i == 0) {
-        final w = image.width.toDouble(), h = image.height.toDouble();
-        from = _kept(w, h, crop, shape);
+        final fit = _frame(core.PictureFit.cut, crop, shape: shape, across: mostAcross);
+        from = _rect(fit(image.width, image.height).area);
         if (from.isEmpty) return null;
-        final kind = switch (bytes.first) {
-          0x89 => 'apng',
-          0x47 => 'gif',
-          0x52 => 'webp',
-          _ => null,
-        };
-        if (kind != null && w <= mostAcross && w - from.width < 0.001 && h - from.height < 0.001) {
-          return CutPicture(bytes: bytes, kind: kind, width: image.width, height: image.height);
-        }
-        // Cap work and intermediate memory for animations that need transcoding.
-        width = from.width.round().clamp(1, mostAcross.clamp(1, 1200));
-        height = (width / shape).round().clamp(1, width);
-        if (width * height * codec.frameCount > 100000000) return null;
+        final plan = core.pictureMotionCrop((
+          first: bytes.first,
+          width: image.width,
+          height: image.height,
+          across: from.width,
+          high: from.height,
+          shape: shape,
+          most: mostAcross,
+          frames: codec.frameCount,
+        ));
+        if (plan == null) return null;
+        width = plan.width;
+        height = plan.height;
+        if (plan.reuse case final kind?) return CutPicture(bytes: bytes, kind: kind, width: width, height: height);
       }
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder).drawImageRect(image, from, ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.medium);
-      final picture = recorder.endRecording();
+      final cut = await _render(image, from, width, height, quality: ui.FilterQuality.medium);
       try {
-        final cut = await picture.toImage(width, height);
-        try {
-          final data = await cut.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-          if (data == null) return null;
-          encoder.addFrame(img.Image.fromBytes(
-            width: width, height: height, bytes: data.buffer, bytesOffset: data.offsetInBytes, numChannels: 4,
-            frameDuration: frame.duration.inMilliseconds.clamp(1, 65535),
-          ));
-          if (encoder.output!.length > maxBytes) return null;
-        } finally {
-          cut.dispose();
-        }
+        final data = await cut.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+        if (data == null) return null;
+        encoder.addFrame(
+          img.Image.fromBytes(
+            width: width,
+            height: height,
+            bytes: data.buffer,
+            bytesOffset: data.offsetInBytes,
+            numChannels: 4,
+            frameDuration: core.pictureFrameDuration(frame.duration.inMilliseconds),
+          ),
+        );
+        if (!core.pictureMotionFits(encoder.output!.length, codec.frameCount)) return null;
       } finally {
-        picture.dispose();
+        cut.dispose();
       }
     } finally {
       image.dispose();

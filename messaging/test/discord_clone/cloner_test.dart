@@ -5,9 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/discord_clone/cloner.dart';
-import 'package:ghost_messaging/ui/discord_cloner_screen.dart' show cloneReportLines;
+import 'package:ghost_messaging/ui/inbox/discord_cloner_screen.dart' show cloneReportLines;
 
 import '../support/archive_fake.dart';
+import '../support/circle_records.dart';
 import '../support/clone_fakes.dart';
 
 // The Discord cloner end to end (lib/discord_clone/cloner.dart) against a stand-in helper, circles and file store:
@@ -158,6 +159,6 @@ void main() {
   test('the spaces\' manifest is one a circle can send', () async {
     final (_, _, circles, _) = await clone(CloneChoices(server: '100', range: month));
     final m = circles.circle!.manifest;
-    expect(CircleManifest(owner: m.owner, version: 1, name: m.name, spaces: m.spaces, extra: m.extra).raw.length, lessThan(60000));
+    expect(CircleManifest(owner: m.owner, version: 1, name: m.name, spaces: m.spaces, extra: m.extra).body.length, lessThan(60000));
   });
 }
