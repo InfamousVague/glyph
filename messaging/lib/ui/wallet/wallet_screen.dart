@@ -35,8 +35,11 @@ import '../../sms.dart' show Sms;
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_chain.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/username_chain.dart';
 import '../../wallet/wallet.dart';
 import '../common/common.dart';
+import '../people/username_payment.dart' show MainnetFunds;
+import '../../store_build.dart';
 import 'coin_icon.dart';
 import 'stardust_links.dart';
 import 'stardust_move.dart';
@@ -52,7 +55,7 @@ String walletReceiveWords(WalletChain c) => 'MON, and USDC on Monad. From an exc
 
 /// How MON gets into the Uplink wallet: the testnet's faucet where it is on Monad's testnet ([test]), else an exchange.
 String ownFundWords({required bool test}) => test
-    ? 'Monad\'s testnet faucet (faucet.monad.xyz) gives test MON for nothing: paste your address there. Coins on Monad\'s main network or any other don\'t arrive here.'.t
+    ? 'Get free test MON at faucet.monad.xyz. Mainnet uses the same address and a separate balance.'.t
     : 'From an exchange or another wallet, on the network called Monad. Coins sent on any other network don\'t arrive here. A little MON is enough for many transfers.'.t;
 
 /// Keeps the wallet's line up while a page that uses it is open, and hears what the wallet said as the app comes back
@@ -102,7 +105,7 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
 
   ({bool read, BigInt? held}) balanceFor(WalletAsset asset) {
     if (!wallet.loaded) return (read: false, held: null);
-    final address = wallet.addressOn(asset.chain);
+    final address = wallet.usingOwn && asset == WalletAsset.mon ? wallet.own?.address : wallet.addressOn(asset.chain);
     final cached = _balances[asset.id];
     if (cached != null && identical(cached.wallet, wallet) && cached.address == address) return cached.result;
     final entry = _balances[asset.id] = _BalanceRead(wallet, address);
@@ -113,7 +116,9 @@ mixin WalletBalances<T extends StatefulWidget> on State<T>, WalletAttending<T> {
   Future<void> _readBalance(WalletAsset asset, _BalanceRead entry) async {
     BigInt? value;
     try {
-      value = await wallet.balance(asset.chain, asset: asset.native ? null : asset);
+      value = wallet.usingOwn && asset == WalletAsset.mon && entry.address != null
+          ? await UsernameChain.mainnetBalance(entry.address!)
+          : await wallet.balance(asset.chain, asset: asset.native ? null : asset);
     } catch (_) {
       // Display the same unavailable state as a null result.
     }
@@ -353,6 +358,10 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
       // The token, the bridge and this wallet's Stardust on the explorer: off an iPhone, as moving Stardust is.
       if (explorer != null && !linkedElsewhere) ...[SizedBox(height: t.space(5)), StardustChainLinks(address: address, open: widget.open)],
       SizedBox(height: t.space(5)),
+      if (test && !StoreBuild.on && !widget.pane) ...[
+        MainnetFunds(key: ValueKey(address), address: address, showAddress: false),
+        SizedBox(height: t.space(5)),
+      ],
       PaneSection(
         title: 'Another wallet',
         footer: wallet.connectProblem == null ? null : Text(wallet.connectProblem!, key: const ValueKey('wallet-problem')),

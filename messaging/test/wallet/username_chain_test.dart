@@ -79,7 +79,9 @@ class _Nodes {
     'blockHash': _mined,
   };
   Object? Function(_Request, Object?)? alter;
+  int Function(_Request)? responseStatus;
   int status = 200;
+  bool refuseGas = false;
   Map<String, Object?> envelope = {};
   late final chain = UsernameChain(
     direct: (node, body) => _post(node, body, false),
@@ -88,7 +90,7 @@ class _Nodes {
   );
 
   Future<core.WebSaid> _post(Uri node, String body, bool relay) async {
-    expect(node, anyOf(Uri.https('rpc.monad.xyz'), Uri.https('rpc1.monad.xyz')));
+    expect(node, anyOf(Uri.https(relay ? 'rpc.monad.xyz' : 'rpc2.monad.xyz'), Uri.https('rpc3.monad.xyz')));
     final frame = jsonDecode(body) as Map;
     expect(frame['jsonrpc'], '2.0');
     expect(frame['id'], 1);
@@ -96,13 +98,20 @@ class _Nodes {
       method: frame['method'] as String,
       params: frame['params'] as List<Object?>,
       relay: relay,
-      second: node.host == 'rpc1.monad.xyz',
+      second: node.host == 'rpc3.monad.xyz',
     );
     log.add(request);
     final answer = _answer(request);
     final result = alter == null ? answer : alter!(request, answer);
-    final data = {'jsonrpc': '2.0', 'id': 1, 'result': result, ...envelope};
-    return (body: utf8.encode(jsonEncode(data)), status: status, passed: null);
+    final data = {
+      'jsonrpc': '2.0', 'id': 1,
+      if (refuseGas && request.method == 'eth_estimateGas')
+        'error': {'code': -32000, 'message': 'insufficient funds for gas * price + value'}
+      else
+        'result': result,
+      ...envelope,
+    };
+    return (body: utf8.encode(jsonEncode(data)), status: responseStatus?.call(request) ?? status, passed: null);
   }
 
   Object? _answer(_Request request) {
@@ -144,6 +153,22 @@ class _Nodes {
 }
 
 void main() {
+  test('mint needs more than the price, linking only needs gas, and a quote gives the exact shortfall', () {
+    final price = BigInt.from(10).pow(18);
+    expect(InsufficientUsernameFunds.check(price, binding: false), isNotNull);
+    expect(InsufficientUsernameFunds.check(price + BigInt.one, binding: false), isNull);
+    expect(InsufficientUsernameFunds.check(BigInt.zero, binding: true), isNotNull);
+    expect(InsufficientUsernameFunds.check(BigInt.one, binding: true), isNull);
+    expect(InsufficientUsernameFunds.check(price, binding: false, total: price + BigInt.one)!.missing, BigInt.one);
+    expect(InsufficientUsernameFunds.check(price + BigInt.one, binding: false, total: price + BigInt.one), isNull);
+  });
+
+  test('mainnet funds use both private relay balance reads and show the lower value', () async {
+    final nodes = _Nodes()..alter = (request, result) => request.second ? '0x10' : '0x20';
+    expect(await UsernameChain.mainnetBalance(_wallet, chain: nodes.chain), BigInt.from(16));
+    expect(nodes.log, hasLength(2));
+    expect(nodes.log.every((q) => q.relay && q.method == 'eth_getBalance'), isTrue);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   final denied = throwsA(anyOf(isA<FormatException>(), isA<StateError>()));
 
@@ -170,6 +195,29 @@ void main() {
         unorderedEquals(nodes.fields.keys.where((it) => it != _bindingNonce)),
       );
     }
+  });
+
+  test('a throttled read retries only that provider and keeps the same canonical block', () async {
+    final nodes = _Nodes();
+    final attempts = <_Request>[];
+    nodes.responseStatus = (request) {
+      if (!request.second || request.method != 'eth_call' || (request.params.first as Map)['data'] != _lookup) return 200;
+      attempts.add(request);
+      return attempts.length == 1 ? 429 : 200;
+    };
+    expect((await nodes.read()).nonce, _word('0x5'));
+    expect(attempts, hasLength(2));
+    expect(attempts.last.params, attempts.first.params);
+    expect(nodes.log.where((r) => r.method == 'eth_call' && !r.second && (r.params.first as Map)['data'] == _lookup), hasLength(1));
+  });
+
+  test('persistent throttling fails closed and a payment never retries', () async {
+    final nodes = _Nodes()..status = 429;
+    await expectLater(nodes.read(), denied);
+    expect(nodes.log.where((r) => r.method == 'eth_chainId'), hasLength(4));
+    expect(nodes.log.any((r) => r.method == 'eth_call'), isFalse);
+    await expectLater(nodes.chain.submit((raw: '0x02deadbeef', hash: _transaction)), denied);
+    expect(nodes.log.where((r) => r.method == 'eth_sendRawTransaction').single.relay, isTrue);
   });
 
   test('a real core binding review with checksummed addresses uses the binding nonce and no MON', () async {
@@ -257,13 +305,21 @@ void main() {
     expect(nodes.log, hasLength(8));
   });
 
+  test('a gas estimate refused for insufficient MON opens funding without a made-up quote', () async {
+    final nodes = _Nodes()..refuseGas = true;
+    await expectLater(nodes.chain.quote(_mint()), throwsA(isA<InsufficientUsernameFunds>()
+        .having((it) => it.total, 'unavailable gas quote', isNull)
+        .having((it) => it.missing, 'additional registration price', BigInt.zero)));
+    expect(nodes.log.any((it) => it.method == 'eth_sendRawTransaction'), isFalse);
+  });
+
   test('both pending nonces must agree and either node can report insufficient balance', () async {
     final nodes = _Nodes()..alter = (r, value) => r.method == 'eth_getTransactionCount' && r.second ? '0x4' : value;
     await expectLater(nodes.chain.quote(_mint()), denied);
     final need = BigInt.parse(_mon) + BigInt.from(115002) * BigInt.from(4400000002);
     for (final second in [false, true]) {
       nodes.alter = (r, value) => r.method == 'eth_getBalance' && r.second == second ? '0x${(need - BigInt.one).toRadixString(16)}' : value;
-      await expectLater(nodes.chain.quote(_mint()), throwsA(isA<InsufficientUsernameFunds>()));
+      await expectLater(nodes.chain.quote(_mint()), throwsA(isA<InsufficientUsernameFunds>().having((it) => it.missing, 'missing', BigInt.one)));
     }
     nodes.alter = (r, value) => r.method == 'eth_getBalance' ? '0x${need.toRadixString(16)}' : value;
     expect((await nodes.chain.quote(_mint())).nonce, 3);
