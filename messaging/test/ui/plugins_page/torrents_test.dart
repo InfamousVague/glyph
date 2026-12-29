@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/desktop/linux_dialogs.dart' show linuxPick;
 import 'package:ghost_messaging/desktop/profile.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
@@ -256,17 +257,24 @@ void main() {
   testWidgets('the desktop pickers pass one local file or the selected folder through for review', (tester) async {
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const system = MethodChannel('ghost_desktop/system');
+    // The Linux dialog filters out paths that no longer exist.
+    final directory = Directory.systemTemp.createTempSync('torrent-picker-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final picked = File.fromUri(directory.uri.resolve('lesson.torrent'))..createSync();
+    final extra = File.fromUri(directory.uri.resolve('not-used.torrent'))..createSync();
     final original = FilePlatform.runPicker;
     messenger.setMockMethodCallHandler(system, (call) async {
       expect(call.method, 'pickFiles');
       expect(call.arguments, {'most': 1});
-      return ['/picked/lesson.torrent', '/not-used.torrent'];
+      return [picked.path, extra.path];
     });
-    FilePlatform.runPicker = (_, _) async => ProcessResult(1, 0, '/picked/lesson.torrent\n', '');
+    FilePlatform.runPicker = (_, _) async => ProcessResult(1, 0, '${picked.path}\n${extra.path}\n', '');
     addTearDown(() {
       messenger.setMockMethodCallHandler(system, null);
       FilePlatform.runPicker = original;
     });
+    // Exercise the Linux chooser on every host with two valid selections.
+    expect(await linuxPick(most: 1, run: FilePlatform.runPicker), [picked.path]);
     final chooser = TorrentSession(transfers, Directory.systemTemp, folderHost: (
       system: 'linux',
       run: (tool, args) async {
@@ -276,7 +284,7 @@ void main() {
     ));
     await draw(tester, TorrentsPage(session: chooser));
     await tap(tester, 'open');
-    expect(worker.calls.last.args['path'], '/picked/lesson.torrent');
+    expect(worker.calls.where((call) => call.op == 'inspect').single.args['path'], picked.path);
     await tap(tester, 'local');
     await tap(tester, 'check');
     expect(worker.calls.last.args['directory'], '/picked/Study notes');
