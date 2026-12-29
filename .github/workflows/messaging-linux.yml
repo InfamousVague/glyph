@@ -28,7 +28,7 @@ permissions: {}
 
 jobs:
   package:
-    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/codex/uplink-0175' && github.event_name == 'workflow_dispatch' && inputs.version == '0.17.5' && inputs.build == '352' && inputs.p2p == 'yes'
+    if: github.repository == 'InfamousVague/glyph' && github.ref == 'refs/heads/codex/uplink-0176' && github.event_name == 'workflow_dispatch' && inputs.version == '0.17.6' && inputs.build == '353' && inputs.p2p == 'yes'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: UplinkMessenger/Uplink
-          ref: afe84f18c1ab4de03b5fb1a7f412571735f44e6a
+          ref: de211cfa84d877b7207c7ad26aa2f1060fb0fee0
           persist-credentials: false
 
       # The parts kept in repositories of their own, at the commits this one pins (docs/development/repos.md).
@@ -53,11 +53,11 @@ jobs:
           WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "afe84f18c1ab4de03b5fb1a7f412571735f44e6a"
+          test "$(git rev-parse HEAD)" = "de211cfa84d877b7207c7ad26aa2f1060fb0fee0"
           test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "f811ad433d97c39fd769b836a366910073639b41"
           git diff --exit-code HEAD -- .github/actions/uplink-rust
           test "$WALLET_CONFIGURED" = true
-          test "$(git show HEAD:pubspec.yaml | grep '^version:')" = 'version: 0.17.5+352'
+          test "$(git show HEAD:pubspec.yaml | grep '^version:')" = 'version: 0.17.6+353'
 
       - name: The version
         run: |
