@@ -147,13 +147,8 @@ void main() {
           await done.future;
           stream.removeListener(listener);
         });
-        final job = f.runtime(
-          provider,
-          synchronous: true,
-          oauth: provider.access == LiveAccess.post
-              ? const LiveOAuth(loginUrl: 'https://id.twitch.tv/oauth2/authorize', tokenUrl: 'https://id.twitch.tv/oauth2/token', scope: '', clientId: 'test')
-              : null,
-        );
+        final android = !provider.desktopOnly && width == 360;
+        final job = f.runtime(provider, synchronous: true, desktop: !android, android: android);
         await job.restore();
         await pumpScreen(
           tester,
@@ -177,6 +172,11 @@ void main() {
         }
 
         if (provider.access == LiveAccess.post) {
+          expect(job.canSignIn, isTrue);
+          expect(job.auth!.clientId, isNotEmpty);
+          expect(find.text('Public client ID'), findsNothing);
+          expect(find.textContaining('http://localhost:'), findsNothing);
+          expect(find.text('Connect in browser'), findsOneWidget);
           await tester.enterText(find.byType(EditableText).first, 'studio');
           FocusManager.instance.primaryFocus?.unfocus();
           await press('Choose a Space');
@@ -184,7 +184,12 @@ void main() {
           expect(find.text(destination.label), findsOneWidget);
           expect(f.calls, 0);
         } else if (provider.access == LiveAccess.moderate) {
+          expect(find.text('Sign in with Google'), findsOneWidget);
+          expect(find.text('Public client ID'), findsNothing);
+          expect(find.text('YouTube Data API key'), findsNothing);
+          expect(job.deviceAuth != null, android);
           await press('Use an API key instead');
+          expect(find.text('YouTube Data API key'), findsOneWidget);
           await tester.enterText(find.byType(EditableText).first, video);
           await tester.enterText(find.byType(EditableText).last, 'sample-key');
           FocusManager.instance.primaryFocus?.unfocus();
