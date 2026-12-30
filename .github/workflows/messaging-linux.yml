@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: UplinkMessenger/Uplink
-          ref: f932f1afb5e1d23538ba2208fb057459075ee6cb
+          ref: ff69a8f069ea39c62cdd981a58ecfd4f8fdc18b3
           persist-credentials: false
 
       # The parts kept in repositories of their own, at the commits this one pins (docs/development/repos.md).
@@ -53,7 +53,7 @@ jobs:
           WALLET_CONFIGURED: ${{ secrets.WALLETCONNECT_PROJECT_ID != '' }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "f932f1afb5e1d23538ba2208fb057459075ee6cb"
+          test "$(git rev-parse HEAD)" = "ff69a8f069ea39c62cdd981a58ecfd4f8fdc18b3"
           test "$(git rev-parse HEAD:.github/actions/uplink-rust)" = "f811ad433d97c39fd769b836a366910073639b41"
           git diff --exit-code HEAD -- .github/actions/uplink-rust
           test "$WALLET_CONFIGURED" = true
@@ -100,10 +100,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26'
-          cache-dependency-path: |
-            native/bridges/signal/go.sum
-            native/bridges/whatsapp/go.sum
-            native/bridges/matrix/go.sum
+          cache: false
 
       - name: Install protoc for libsignal
         run: |
