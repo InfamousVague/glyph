@@ -9,11 +9,17 @@ import '../account/account.dart';
 import '../me/me.dart';
 import '../net/net.dart';
 import '../store_build.dart';
+import '../stardust/stardust_chain.dart';
+import '../stardust/stardust_here.dart';
+import '../stardust/stardust_v2.dart' show StardustSpendError;
 import 'chains.dart';
 import 'own_wallet.dart';
 import 'ledger_wallet.dart';
 import 'username_chain.dart';
 import 'wallet.dart';
+
+part 'username_batch.dart';
+part 'username_stardust.dart';
 
 typedef RegistrationApproval = Future<bool> Function(core.CollectibleReview review, BigInt maxFee);
 typedef ReservationRequest = Future<String> Function(String frame, String reply);
@@ -131,6 +137,7 @@ class UsernamePurchase {
     required void Function(String hash) submitted,
   }) async {
     final bind = expires == null;
+    _check(!UsernameChain.isBatchHelper(buyer));
     _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
     try {
       final key = identity.publicKey;
@@ -230,6 +237,7 @@ class UsernamePurchase {
   }) async {
     _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
     try {
+      _check(!UsernameChain.isBatchHelper(recipient));
       final first = await chain.snapshot(name, buyer, bind: true);
       _check(allowed());
       final review = core.collectibleGift(first.context, recipient);

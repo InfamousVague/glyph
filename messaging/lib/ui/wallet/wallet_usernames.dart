@@ -15,6 +15,7 @@ import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/ledger_wallet.dart';
+import '../../stardust/stardust_here.dart';
 import '../../wallet/username_book.dart';
 import '../../wallet/username_chain.dart';
 import '../../wallet/username_purchase.dart';
@@ -23,6 +24,8 @@ import '../account/computers.dart' show PairButton;
 import '../common/common.dart';
 import '../people/collectible_names.dart';
 import '../people/premium_mark.dart';
+import 'username_registration.dart';
+import 'wallet_username_market.dart';
 
 /// Entries are scoped to the wallet that opened the page, including a hardware
 /// account. A payer switch closes access to any checkout already in progress.
@@ -220,6 +223,14 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     }
   }
 
+  Future<void> _sale(String name) async {
+    if (_busy || !_valid || !_source!.allowed() || _source.external || _book!.pending.containsKey(name)) return;
+    await showStardustMarket(context, name: name, selling: name.isNotEmpty);
+    if (!mounted || !_source.allowed()) return;
+    _reload();
+    await _refresh();
+  }
+
   Future<void> _transfer(String name) async {
     if (_busy || !_source!.allowed()) return;
     await push<void>(context, (_) => UsernameTransferPage(name: name, purchase: _source, book: _book!));
@@ -375,11 +386,21 @@ class _WalletUsernamesState extends State<WalletUsernames> {
                     : 'Linked to your account'.t,
               ),
               onPress: _busy ? null : () => _open(view.name),
-              control: RowAction(
-                disabled: _busy || book.pending.containsKey(view.name),
-                onPress: () => _transfer(view.name),
-                child: Text(book.pending.containsKey(view.name) ? 'Pending'.t : 'Transfer'.t),
-              ),
+              control: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (widget.registration == null && !_source.external && StardustHere.spends &&
+                    UsernameChain.validSponsor(UsernameChain.sponsoredPin) && !book.pending.containsKey(view.name))
+                  IconTap(
+                    key: ValueKey('username-sell-${view.name}'),
+                    icon: Lucide.tag,
+                    label: 'Manage listing'.t,
+                    onPressed: _busy ? null : () => _sale(view.name),
+                  ),
+                RowAction(
+                  disabled: _busy || book.pending.containsKey(view.name),
+                  onPress: () => _transfer(view.name),
+                  child: Text(book.pending.containsKey(view.name) ? 'Pending'.t : 'Transfer'.t),
+                ),
+              ]),
             ),
         ],
       ),
@@ -393,11 +414,18 @@ class _WalletUsernamesState extends State<WalletUsernames> {
     const SizedBox(height: 18),
     PaneSection(
       children: [
+        if (widget.registration == null && _source?.external == false && StardustHere.spends && UsernameChain.validSponsor(UsernameChain.sponsoredPin))
+          SettingRow(
+            key: const ValueKey('username-listings'),
+            label: 'Stardust listings',
+            icon: const AppIcon(Lucide.tag, size: 20),
+            onPress: _busy ? null : () => _sale(''),
+          ),
         SettingRow(
           key: const ValueKey('username-bulk'),
           label: 'Register multiple usernames',
           icon: const AppIcon(Lucide.plus, size: 20),
-          hint: book.queue.isEmpty ? null : Text('{count} queued'.tf({'count': '${book.queue.length}'})),
+          hint: book.batchPending ? Text('Waiting for confirmation…'.t) : book.queue.isEmpty ? null : Text('{count} queued'.tf({'count': '${book.queue.length}'})),
           onPress: _busy
               ? null
               : () => setState(() {
@@ -415,9 +443,24 @@ class _WalletUsernamesState extends State<WalletUsernames> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final book = _book, source = _source;
+    final batches = _bulk && source != null && !source.external && _requested == null;
     final rows=<Widget>[
               if (source == null || !_valid || !source.allowed())
                 Text('Connect to Uplink and choose a wallet on Monad Mainnet.'.t, style: pageText(t, 15))
+              else if (book != null && batches)
+                UsernameBatchRegistration(
+                  purchase: source,
+                  book: book,
+                  open: _open,
+                  library: () {
+                    setState(() {
+                      _bulk = false;
+                      _feedback = null;
+                    });
+                    _reload();
+                    unawaited(_refresh());
+                  },
+                )
               else if (book != null) ...[
                 Text('Monad Mainnet'.t, style: pageText(t, 14, weight: 'semibold')),
                 const SizedBox(height: 4),
@@ -429,6 +472,10 @@ class _WalletUsernamesState extends State<WalletUsernames> {
                 const SizedBox(height: 18),
                 if (_feedback case final text?) ...[
                   Semantics(liveRegion: true, child: Text(text, style: pageText(t, 14, height: 1.4))),
+                  const SizedBox(height: 12),
+                ],
+                if (_bulk && source.external && _requested == null) ...[
+                  Text('This wallet reviews each name separately. Use your Uplink wallet to pay for multiple names together.'.t, style: pageText(t, 14, height: 1.4)),
                   const SizedBox(height: 12),
                 ],
                 if (_bulk) ..._queue(t) else ..._library(t, book),

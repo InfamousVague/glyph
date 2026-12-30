@@ -25,6 +25,16 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('1.0.4', '2026-12-30', [
+    'Read Telegram channels in your inbox. Chats where you can’t post now show a read-only message.',
+    'See when people are typing in linked chats and share your own typing status on supported networks.',
+    'On Windows and Linux, Uplink reconnects after you sign in and the app restarts.',
+  ]),
+  ReleaseNotes('1.0.3', '2026-12-30', [
+    'Choose a pack or enter a custom amount in Wallet → Buy Stardust on desktop or the direct Android download. Get 2,000 Stardust per USDC on Monad while supplies last.',
+    'See the amount you’ll receive, the USDC recipient and the maximum MON network fee before signing. Approving USDC and paying are separate steps.',
+    'Reopen a pending Stardust purchase in Wallet to check its receipt without signing again.',
+  ]),
   ReleaseNotes('1.0.2', '2026-12-29', [
     'Wallet keeps its sidebar in view on every page, with a compact icon rail on phones.',
     'See your portfolio chart, individual asset trends and a balance ledger. Reopen a recent chart while the latest figures load.',

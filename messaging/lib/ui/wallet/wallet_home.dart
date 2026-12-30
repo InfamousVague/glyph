@@ -42,6 +42,7 @@ import '../../sms.dart' show Person, Sms;
 import '../../stardust/stardust_here.dart';
 import '../../store_build.dart';
 import '../../wallet/chains.dart';
+import '../../wallet/stardust_purchase.dart';
 import '../../wallet/wallet.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection, MyAccessLink, hasCirclePasses;
 import '../common/common.dart';
@@ -54,6 +55,7 @@ import '../shell/shell.dart' show AppShell;
 import '../shop/shop_page.dart';
 import '../people/souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
 import '../people/username_payment.dart' show MainnetFunds;
+import 'stardust_buy.dart';
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart' show ChainStardustCard;
 import 'stardust_launch.dart' show StardustBanner, launchOffer;
@@ -181,6 +183,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   final _scroll = ScrollController();
   final _timeline = WalletTimeline();
   WalletRecents? _recent;
+  Timer? _stardustRefresh;
 
   /// Withdraw's form, coins to an address pasted in: what is sent, where to and how much; and the last transfer that went,
   /// for its explorer link.
@@ -199,10 +202,21 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     Me.instance.addListener(walletChanged);
     Buddies.instance.addListener(walletChanged);
     wallet.book.addListener(walletChanged);
+    // Also cover direct transfers to unlinked wallets and missed relay
+    // events. Only the foreground wallet reads, never a hidden account.
+    _stardustRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || sending || _private || !_mainnet || widget.ledger != null ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          !TickerMode.valuesOf(context).enabled || ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      setState(refreshStardustBalance);
+    });
   }
 
   @override
   void dispose() {
+    _stardustRefresh?.cancel();
     wallet.book.removeListener(walletChanged);
     Buddies.instance.removeListener(walletChanged);
     Me.instance.removeListener(walletChanged);
@@ -219,7 +233,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (state == AppLifecycleState.resumed &&
         mounted &&
         !sending &&
-        const {WalletPlace.overview, WalletPlace.balances, WalletPlace.activity}.contains(_place)) {
+        _mainnet) {
       // Re-entering the page asks the timeline for the current range. It
       // coalesces reads, including short trips to another app.
       setState(clearBalances);
@@ -231,6 +245,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     if (p == _place || !_visiblePlaces.contains(p)) return;
     _pasteRevision++;
     setState(() {
+      if (!sending && (p == WalletPlace.send || p == WalletPlace.withdraw || p == WalletPlace.stardust)) {
+        refreshStardustBalance();
+      }
       _place = p;
       _startBulk = p == WalletPlace.usernames && bulk;
     });
@@ -541,7 +558,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           return ColoredBox(
             key: const ValueKey('wallet-home-side'),
             color: t.color('glacier-bg'),
-            child: TravelScope(child: ListView(
+            child: SidebarList(
               padding: EdgeInsetsDirectional.fromSTEB(settingsDesktop(t) ? 9 : t.space(3), t.space(4), settingsDesktop(t) ? 9 : t.space(3), t.space(4) + bottom),
               children: [
                 _walletCard(t),
@@ -553,7 +570,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 SizedBox(height: t.space(5)),
                 _note(t, Lucide.shieldCheck, (widget.ledger==null && _display.own ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
               ],
-            )),
+            ),
           );
         }),
       );
@@ -562,7 +579,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _compactSidebar(Tokens t, double bottom) => ColoredBox(
     key:const ValueKey('wallet-home-compact-side'),
     color:t.color('app-paper-2'),
-    child:TravelScope(child:ListView(
+    child:SidebarList(
       padding:EdgeInsets.fromLTRB(3,8,3,bottom+12),
       children:[
        for(final p in _visiblePlaces)
@@ -579,7 +596,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
            )),
          )),
       ],
-    )),
+    ),
   );
 
   Widget _placeHead(Tokens t, WalletPlace p, {required bool wide}) => Padding(
@@ -751,9 +768,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   // Without a link use the same address-scoped token read as Wallet settings.
   bool get _unlinked => widget.ledger == null && _mainnet && Me.instance.chain?.wallet == null;
   int? get _stardustAmount {
-    if (!_unlinked) return Me.instance.walletStardust;
-    final units = balanceFor(WalletAsset.stardust).held;
-    return units == null ? null : wholeStardust(units);
+    final me = Me.instance;
+    final here = _liveAddress;
+    final linked = me.chain?.wallet;
+    if (widget.ledger != null || !_mainnet || here == null ||
+        (linked != null && !sameAddress(linked, here))) {
+      return me.walletStardust;
+    }
+    final result = balanceFor(WalletAsset.stardust);
+    if (linked != null) return wallet.displayStardust;
+    final units = result.held;
+    return units == null ? wallet.ownStardust : wholeStardust(units);
   }
 
   /// What is locked: shown, not spendable yet (LockedSoulsCard), and what waits on chain for a wallet to be linked.
@@ -1697,6 +1722,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final me = Me.instance;
     final gold = stardustGold(t);
     final address = _stardustAddress;
+    final sale = widget.ledger == null && !StoreBuild.on && StardustHere.spends && identical(wallet, Wallet.instance) ? StardustPurchase.current() : null;
     Widget way(String key, LucideIcon icon, String label, String tip, VoidCallback onPressed) => Expanded(child: SoulsWay(key: ValueKey('wallet-home-way-$key'), icon: icon, label: label, tip: tip, onPressed: onPressed));
     return [
       _card(
@@ -1714,14 +1740,30 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 FittedBox(fit:BoxFit.scaleDown,child:_figure(t, _stardustCount, '', size: t.fontSize('3xl'), key: const ValueKey('wallet-home-stardust-count'), ink: gold)),
                 if (_unlinked)
                   Text('No wallet is linked to your account yet.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))
-                else if (me.souls < me.walletStardust)
+                else if (me.souls < (_stardustAmount ?? 0))
                   Text('{n} available to spend'.tf({'n': groupedCoins(BigInt.from(me.souls), places: 0)}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
               ]),
             ),
           ]),
         ]),
       ),
-      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain)]
+      if (sale != null && sale.active) ...[
+        _gap,
+        PaneSection(children: [
+          SettingRow(
+            key: const ValueKey('wallet-buy-stardust'),
+            icon: CoinIcon(WalletAsset.usdcMonad, size: 24),
+            label: 'Buy Stardust',
+            hint: sale.pending == null ? Text(WalletAsset.usdcMonad.label) : Text('Waiting for confirmation…'.t),
+            onPress: () async {
+              if (!sale.active) return;
+              await push<void>(context, (_) => StardustBuyPage(purchase: sale, open: widget.open));
+              if (mounted && sale.active) _readAgain();
+            },
+          ),
+        ]),
+      ],
+      if (StardustChain.current(me.chain) case final chain?) ...[_gap, ChainStardustCard(chain: chain, displayBalance: _stardustAmount)]
       else ...[_gap, launchOffer()],
       _gap,
       _card(

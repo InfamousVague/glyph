@@ -107,6 +107,8 @@ const KNOWN = {
   GHOST_USERNAME_HOLDS: /^[01]$/,
   GHOST_COLLECTIBLE_START_MS: /^[1-9][0-9]{12}$/,
   GHOST_NAMES_CHAIN_CONTRACT: /^0x[0-9a-fA-F]{40}$/,
+  GHOST_COLLECTIBLE_BATCH: /^0x[0-9a-f]{40}$/,
+  GHOST_COLLECTIBLE_BATCH_CODEHASH: /^0x[0-9a-f]{64}$/,
   GHOST_COLLECTIBLE_DIRECTORY: /^0x[0-9a-fA-F]{40}$/,
   GHOST_COLLECTIBLE_ISSUER: /^0x[0-9a-fA-F]{40}$/,
   GHOST_COLLECTIBLE_CONTRACT: /^0x[0-9a-fA-F]{40}$/,
@@ -389,14 +391,15 @@ $SUDO systemctl restart ghost-relay
 sleep 2
 $SUDO systemctl is-active ghost-relay >/dev/null || { echo "x the relay did not stay up:"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
 ${secrets ? 'check_policy verify || { $SUDO systemctl stop ghost-relay; exit 1; }' : ''}
-ANSWER=$(curl -s --max-time 5 http://127.0.0.1:${PORT}/ || true)
-[ "$ANSWER" = "Ghost Messaging relay" ] || { echo "x the relay does not answer on 127.0.0.1:${PORT} (it said: $ANSWER)"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
+# A cold start can still be restoring indexes after the service becomes active.
 attempt=0
 until relay_ready; do
   attempt=$((attempt + 1))
   [ "$attempt" -lt 30 ] || { echo 'x the relay did not become ready. Check shared storage and home connectivity.'; exit 1; }
   sleep 1
 done
+ANSWER=$(curl -s --max-time 5 http://127.0.0.1:${PORT}/ || true)
+[ "$ANSWER" = "Ghost Messaging relay" ] || { echo "x the relay does not answer on 127.0.0.1:${PORT} (it said: $ANSWER)"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
 echo "ok the relay is running as ghost-relay on 127.0.0.1:${PORT}; $(free -m | awk '/^Mem:/ {print $7}') MB of the box's memory is free"
 `;
 
