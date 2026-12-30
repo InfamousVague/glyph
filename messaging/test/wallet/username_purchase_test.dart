@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/wallet/ledger_wallet.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart';
 import 'package:ghost_messaging/wallet/username_chain.dart';
 import 'package:ghost_messaging/wallet/username_purchase.dart';
+import 'package:ghost_messaging/wallet/wallet.dart' show WalletError;
 import 'package:uplink_core/uplink_core.dart' as core;
 import 'package:uplink_crypto/account_crypto.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -42,6 +44,20 @@ class _Wallet implements OwnWallet {
 /// Both the directory and chain terminate here. The real core still verifies
 /// the disposable issuer, account proof, review and signed transaction.
 class _Checkout implements UsernameChain {
+  @override
+  Future<List<BigInt>> history(String address, int seconds) => throw StateError('Checkout cannot fetch portfolio history.');
+  @override
+  Future<core.LedgerTransfer> ledgerOrder(String from, String to, BigInt amount) => throw StateError('Checkout cannot create a MON transfer.');
+
+  @override
+  Future<bool> revertedGift(String hash, String wallet) async => false;
+  @override
+  Future<int> usernameCount(String address) async => owned ? 1 : 0;
+  @override
+  Future<List<core.CollectibleView>> portfolio(List<String> names) async => [
+    if (names.contains(_name))
+      core.collectibleView(network:_network, alias:_state.context.alias, now:_state.context.now)!,
+  ];
   final wallet = _Wallet();
   final identity = KeysSigner(NetKeys.fromScalar(Uint8List(32)..last = 1));
   final expires = DateTime.now().millisecondsSinceEpoch + 300000;
@@ -161,11 +177,55 @@ class _Checkout implements UsernameChain {
   }
 }
 
+class _Hardware extends LedgerDevice {
+  _Hardware(this.checkout);
+  final _Checkout checkout;
+  final payments = <core.CollectiblePayment>[];
+  bool disconnected = false;
+
+  @override
+  Future<core.LedgerSigned> username(int account, String expected, core.CollectiblePayment payment) async {
+    expectSync(account, 3);
+    expectSync(expected, checkout.buyer);
+    expectSync(payment.reviewed.wallet.toLowerCase(), expected);
+    expectSync(payment.approved, isTrue);
+    payments.add(payment);
+    checkout.owned = true;
+    return (issue: null, sent: (raw: '0x0102', hash: '0x${'a' * 64}'));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Checkout checkout;
   setUp(() => checkout = _Checkout());
   tearDown(() => checkout.wallet.forget());
+
+  testWidgets('Ledger receives a reviewed mint only while its wallet is active, then submits once', (tester) async {
+    final usb = _Hardware(checkout);
+    final ledger = LedgerSession(device: usb, account: 3, address: checkout.buyer, active: () => !usb.disconnected, network: checkout);
+    final purchase = UsernamePurchase.hardware(
+      ledger: ledger, identity: checkout.identity,
+      request: (_, _) async => jsonEncode(checkout.voucher()),
+      allowed: () => checkout.allowed,
+    );
+    Future<String?> run(bool yes) => purchase.transact(name: _name, expires: checkout.expires,
+      approve: (_, _) async => yes, submitted: checkout.submitted.add);
+    expect(await run(false), isNull);
+    usb.disconnected = true;
+    await expectLater(run(true), throwsA(isA<WalletError>()));
+    checkout.noPayment();
+    expect(usb.payments, isEmpty);
+    usb.disconnected = false;
+    final result = run(true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(await result, checkout.sent.single.hash);
+    expect(checkout.submitted, [checkout.sent.single.hash]);
+    expect(checkout.wallet.signatures, 0);
+    expect(usb.payments.single.reviewed.value, '1000000000000000000');
+    expect(checkout.receipts, 1);
+  });
 
   testWidgets('a connected wallet explicitly approves a verified mint, without a local signature or rebroadcast', (tester) async {
     final payments = <core.CollectiblePayment>[];
@@ -315,6 +375,45 @@ void main() {
     expect(checkout.submitted.single, checkout.sent.single.hash);
     expect(checkout.wallet.signatures, 1);
     expect(checkout.receipts, 0);
+  });
+
+  const destination = '0x1111111111111111111111111111111111111111';
+  Future<String?> gift(RegistrationApproval approval,{String to=destination}) =>
+      UsernamePurchase(chain:checkout,identity:checkout.identity,wallet:checkout.wallet,
+         allowed:()=>checkout.allowed,request:(_,_) async=>throw StateError('No mint voucher for a gift'))
+        .gift(name:_name,recipient:to,approve:approval,submitted:checkout.submitted.add);
+
+  test('gift refuses a different owner, self, changed fees, a stale approval and cancellation', () async {
+    Future<bool> yes(core.CollectibleReview review,BigInt gas) async=>true;
+    await expectLater(gift(yes),throwsFormatException);
+    checkout.owned=true;
+    await expectLater(gift(yes,to:checkout.buyer),throwsFormatException);
+    expect(await gift((_,_) async=>false),isNull);
+    await expectLater(gift((_,_) async {checkout.owner=destination; return true;}),throwsFormatException);
+    checkout.owner=null;
+    await expectLater(gift((_,_) async {checkout.fees=(gas:120000,tip:_fees.tip,maxFee:_fees.maxFee,nonce:_fees.nonce);return true;}),throwsFormatException);
+    await expectLater(gift((_,_) async {checkout.allowed=false;return true;}),throwsFormatException);
+    checkout.noPayment();
+  });
+
+  testWidgets('one reviewed gift transfers just the name and verifies the new owner', (tester) async {
+    checkout.owned=true;
+    checkout.bound=checkout.identity.id;
+    final pending=gift((review,gas) async {
+      expectSync((review.action,review.name,review.other,review.value,review.clearsBinding), ('gift',_name,destination,'0',true));
+      expectSync(gas,BigInt.from(_fees.gas)*BigInt.from(_fees.maxFee));
+      expectSync(review.data,startsWith('0x42842e0e'));
+      return true;
+    });
+    await tester.pump();
+    expect(checkout.wallet.signatures,1);
+    expect(checkout.sent,hasLength(1));
+    checkout.owner=destination;
+    checkout.bound=null;
+    await tester.pump(const Duration(seconds:2));
+    expect(await pending,checkout.sent.single.hash);
+    expect(checkout.requests,isEmpty);
+    expect(checkout.receipts,1);
   });
 
   testWidgets('mint and bind require separate approvals, verified receipts and fresh ownership reads', (tester) async {

@@ -11,6 +11,7 @@ import '../net/net.dart';
 import '../store_build.dart';
 import 'chains.dart';
 import 'own_wallet.dart';
+import 'ledger_wallet.dart';
 import 'username_chain.dart';
 import 'wallet.dart';
 
@@ -21,7 +22,8 @@ typedef ReservationRequest = Future<String> Function(String frame, String reply)
 /// independent approvals. Neither a hold nor a QR authorizes either.
 class UsernamePurchase {
   UsernamePurchase({required this.chain, required this.identity, required OwnWallet this.wallet, required this.request, required this.allowed})
-    : _address = null,
+    : _ledger = null,
+      _address = null,
       _send = null;
   UsernamePurchase.connected({
     required this.chain,
@@ -30,27 +32,51 @@ class UsernamePurchase {
     required Future<String> Function(core.CollectiblePayment) send,
     required this.request,
     required this.allowed,
-  }) : wallet = null,
+  }) : _ledger = null,
+       wallet = null,
        _address = address,
        _send = send;
 
+  UsernamePurchase.hardware({required LedgerSession ledger, required this.identity, required this.request, required this.allowed})
+    : _ledger = ledger,
+      chain = ledger.network,
+      wallet = null,
+      _address = ledger.address,
+      _send = null;
+
+  final LedgerSession? _ledger;
   final UsernameChain chain;
   final NetSigner identity;
   final OwnWallet? wallet;
   final String? _address;
   final Future<String> Function(core.CollectiblePayment)? _send;
-  bool get external => _send != null;
+  bool get external => _send != null || _ledger != null;
   final ReservationRequest request;
   final bool Function() allowed;
   String get buyer => (_address ?? wallet!.address).toLowerCase();
   static final _paying = <String>{};
 
-  static UsernamePurchase? current(bool Function() allowed) {
+  static UsernamePurchase? current(bool Function() allowed, {LedgerSession? ledger}) {
     final selected = Wallet.instance;
     final wallet = selected.own;
     final account = Account.instance.address;
     final identity = Net.instance.hub?.signer;
     if (StoreBuild.on || account == null || identity == null) return null;
+    if (ledger != null) {
+      if (!ledger.active()) return null;
+      return UsernamePurchase.hardware(
+        ledger: ledger,
+        identity: identity,
+        request: Me.instance.moneyDirectory,
+        allowed: () =>
+            allowed() &&
+            ledger.active() &&
+            !StoreBuild.on &&
+            Account.instance.address == account &&
+            identical(Net.instance.hub?.signer, identity) &&
+            identical(Wallet.instance, selected),
+      );
+    }
     if (!selected.usingOwn) {
       final topic = selected.session?.topic;
       final address = selected.addressOn(WalletChain.monad);
@@ -176,6 +202,7 @@ class UsernamePurchase {
             DateTime.now().millisecondsSinceEpoch + 4000 < deadline * 1000,
       );
       final core.CollectiblePayment payment = (
+        gift: null,
         binding: bind ? (context: next.context, nonce: next.nonce, deadline: deadline) : null,
         checkout: bind ? null : checkout(next),
         key: key,
@@ -187,33 +214,100 @@ class UsernamePurchase {
         tip: fees.tip.toString(),
         most: fees.maxFee.toString(),
       );
-      final hash = core.collectibleTxHash(payment);
-      if (hash == null) throw const FormatException('Checkout no longer valid');
-      _check(allowed());
-      final String transaction;
-      if (_send case final send?) {
-        transaction = await send(payment);
-        if (!RegExp(r'^0x[0-9a-f]{64}$').hasMatch(transaction)) throw const WalletError('Check your wallet.', unsure: true);
-        submitted(transaction);
-      } else {
-        final signed = core.collectibleSignedTx(payment, wallet!.sign(hash));
-        if (signed == null) throw const FormatException('Wallet changed');
-        _check(allowed());
-        // A timeout after broadcast is ambiguous. Never retry automatically.
-        transaction = signed.hash;
-        submitted(transaction);
-        await chain.submit(signed);
-      }
-      for (var i = 0; i < 12 && allowed(); i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        if (!await chain.finalizedReceipt(transaction, buyer)) continue;
-        final view = await ownership(name);
-        _check(view.owner?.toLowerCase() == buyer && (!bind || view.identity == identity.id));
-        return transaction;
-      }
-      throw const FormatException('Confirmation pending');
+      return await _submit(payment, deadline, submitted, (view) => view.owner?.toLowerCase() == buyer && (!bind || view.identity == identity.id));
     } finally {
       _paying.remove(buyer);
     }
+  }
+
+  /// One ERC-721 gift. Refetch both the complete ownership record and the
+  /// fee quote after the sender reviews the exact recipient. No allowance.
+  Future<String?> gift({
+    required String name,
+    required String recipient,
+    required RegistrationApproval approve,
+    required void Function(String hash) submitted,
+  }) async {
+    _check(allowed() && core.collectibleName(name)?.name == name && _paying.add(buyer));
+    try {
+      final first = await chain.snapshot(name, buyer, bind: true);
+      _check(allowed());
+      final review = core.collectibleGift(first.context, recipient);
+      if (review == null ||
+          review.wallet.toLowerCase() != buyer ||
+          review.other == null ||
+          review.other!.toLowerCase() != recipient.toLowerCase() ||
+          review.value != '0' ||
+          !review.clearsBinding ||
+          review.contract.toLowerCase() != UsernameChain.collection ||
+          review.name != name) {
+        throw const FormatException('Invalid gift');
+      }
+      final until = first.context.now ~/ 1000 + 300;
+      final fees = await chain.quote(review);
+      _check(allowed());
+      if (!await approve(review, BigInt.from(fees.maxFee) * BigInt.from(fees.gas))) return null;
+      _check(allowed());
+      final next = await chain.snapshot(name, buyer, bind: true);
+      _check(allowed() && next.context.alias == first.context.alias);
+      final updated = await chain.quote(review);
+      _check(
+        allowed() &&
+            updated.nonce == fees.nonce &&
+            updated.tip <= fees.tip &&
+            updated.gas <= fees.gas &&
+            updated.maxFee <= fees.maxFee &&
+            DateTime.now().millisecondsSinceEpoch + 4000 < until * 1000,
+      );
+      final core.CollectiblePayment payment = (
+        gift: (context: next.context, original: first.context.alias, recipient: recipient, until: until),
+        binding: null,
+        checkout: null,
+        key: Uint8List(0),
+        signature: Uint8List(0),
+        reviewed: review,
+        approved: true,
+        nonce: fees.nonce.toString(),
+        gas: fees.gas.toString(),
+        tip: fees.tip.toString(),
+        most: fees.maxFee.toString(),
+      );
+      return await _submit(payment, until, submitted, (view) => view.owner?.toLowerCase() == recipient.toLowerCase());
+    } finally {
+      _paying.remove(buyer);
+    }
+  }
+
+  Future<String> _submit(
+    core.CollectiblePayment payment,
+    int deadline,
+    void Function(String hash) submitted,
+    bool Function(core.CollectibleView) confirmed,
+  ) async {
+    final hash = core.collectibleTxHash(payment);
+    if (hash == null) throw const FormatException('Checkout no longer valid');
+    _check(allowed());
+    final String transaction;
+    if (_send case final send?) {
+      transaction = await send(payment);
+      if (!RegExp(r'^0x[0-9a-f]{64}$').hasMatch(transaction)) throw const WalletError('Check your wallet.', unsure: true);
+      submitted(transaction);
+    } else {
+      final signed = _ledger == null ? core.collectibleSignedTx(payment, wallet!.sign(hash)) : await _ledger.signName(payment);
+      if (_ledger != null) _check(DateTime.now().millisecondsSinceEpoch + 4000 < deadline * 1000);
+      if (signed == null) throw const FormatException('Wallet changed');
+      _check(allowed());
+      // A timeout after broadcast is ambiguous. Never retry automatically.
+      transaction = signed.hash;
+      submitted(transaction);
+      await chain.submit(signed);
+    }
+    for (var i = 0; i < 12 && allowed(); i++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!await chain.finalizedReceipt(transaction, buyer)) continue;
+      _check(confirmed(await ownership(payment.reviewed.name)));
+      return transaction;
+    }
+    throw const FormatException('Confirmation pending');
   }
 }

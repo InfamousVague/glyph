@@ -10,7 +10,6 @@ class _ProfileCore {
   final _pending = <int, Completer<String>>{};
   final _open = <int, Future<bool> Function(String)>{};
   final choices = <String, List<core.WornChoice>>{};
-  final verdicts = <String, NameOnChain>{};
   core.ProfileNow? profile;
   core.ProfilePhotos? pictures;
   core.ProfileHeld? held;
@@ -109,7 +108,6 @@ class _ProfileCore {
     }
     _pending.clear();
     _open.clear();
-    verdicts.clear();
   }
 
   void end() {
@@ -148,7 +146,6 @@ class _ProfileCore {
     final run = _run;
     bool? yes;
     String? said;
-    core.ProfileReply? reply;
     try {
       switch (task.kind) {
         case 'initial':
@@ -202,17 +199,14 @@ class _ProfileCore {
           final what = (jsonDecode(task.value) as Map).cast<String, Object?>();
           said = me._standIn && what['dir'] == 'state' ? me._standInState : jsonEncode(await ask(what));
         case 'sign':
-          final signature = await me.nameSigner?.sign(base64Decode(task.value));
-          if (signature != null) said = base64Encode(signature);
         case 'rpc':
-          if (NameChain.contract == null) break;
-          final response = await ChainRpc.straight(Uri.parse(task.value), task.other!);
-          reply = (status: response.status, body: response.body);
+          // Legacy name registrations are retired. The premium checkout has a separate, explicit review.
+          break;
       }
     } catch (e) {
       if (task.kind == 'phone') said = core.profilePhoneError(text: '$e', known: e is MeError, code: e is MeError ? e.code : null);
     }
-    if (run == _run && task.ticket != 0) await engine.profileAnswer(ticket: task.ticket, yes: yes, said: said, reply: reply);
+    if (run == _run && task.ticket != 0) await engine.profileAnswer(ticket: task.ticket, yes: yes, said: said, reply: null);
   }
 
   Future<String> request(
@@ -237,10 +231,6 @@ class _ProfileCore {
     await engine.profileStandIn(key: me.nameSigner?.publicKey ?? Uint8List(0), every: me.chainLook.inMilliseconds, tries: me.chainLooks);
   }
 
-  Future<void> checkChain() async {
-    if (me._standIn) await _standInDirectory();
-    await send(engine.profileChain);
-  }
 
   Future<String> send(Future<void> Function(int) submit, {String op = '', Future<bool> Function(String)? open}) async {
     final n = ++_serial, wait = _pending[n] = Completer<String>();
@@ -276,14 +266,6 @@ class _ProfileCore {
 
   Future<({String id, String key})?> whois(String name) async {
     final text = await request('whois', handle: name);
-    final verdict = await engine.profileVerdict(name).first;
-    if (verdict != null) {
-      final holder = verdict.holder;
-      verdicts[name] = (
-        stands: core.NameStands.values.byName(verdict.verdict),
-        holder: holder == null ? null : (id: holder.id, key: base64Decode(holder.key), since: verdict.since),
-      );
-    }
     if (text.isEmpty) return null;
     final got = jsonDecode(text) as Map;
     return (id: got['id'] as String, key: got['key'] as String);

@@ -26,7 +26,7 @@ void main() {
       expect(WalletAsset.all.map((a) => a.id), ['143', '143:usdc'], reason: 'Monad, USDC on Monad, and nothing on Ethereum, Base or Solana');
       expect(WalletChain.all, [WalletChain.monad]);
       expect(WalletAsset.on(WalletChain.monad), [WalletAsset.mon, WalletAsset.usdcMonad]);
-      expect(WalletAsset.on(WalletChain.monadTestnet), isEmpty, reason: 'the built-in wallet alone has testnet assets');
+      expect(WalletChain.of(10143), isNull);
       for (final gone in ['1', '1:usdc', '8453', '8453:usdc', '101', '101:usdc']) {
         expect(WalletAsset.ofId(gone), isNull, reason: '$gone was Ethereum, Base or Solana');
       }
@@ -190,9 +190,9 @@ void main() {
   });
 
   test('an address card says what it receives on Monad, and an old card naming Ethereum too says only Monad', () {
-    expect(const WalletAddress(address: mayaAddress, chains: [143]).receiveWords, 'MON and USDC on Monad');
+    expect(const WalletAddress(address: mayaAddress, chains: [143]).receiveWords, 'MON, USDC and SDUST on Monad');
     final old = WalletCard.of('My wallet address is $mayaAddress.\nWallet address: ${jsonEncode({'a': mayaAddress, 'c': [1, 143]})}')! as WalletAddress;
     expect(old.chains, [143]);
-    expect(old.receiveWords, 'MON and USDC on Monad');
+    expect(old.receiveWords, 'MON, USDC and SDUST on Monad');
   });
 }

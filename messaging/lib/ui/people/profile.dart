@@ -17,7 +17,6 @@ import '../circles/circle_picture.dart' show pickProfilePicture;
 import '../dialup/bevel.dart' show isBevelChrome;
 import 'add_me.dart';
 import 'identity_ui.dart';
-import 'name_on_monad.dart' show OwnNameOnMonadRow;
 import 'own_links_ui.dart';
 import 'vouches_ui.dart';
 import '../common/common.dart';
@@ -31,6 +30,7 @@ import '../settings/settings_profile.dart';
 import '../account/sign_up_from.dart';
 import 'special_badges.dart';
 import 'username_editor.dart';
+import 'premium_username_badge.dart' show originalShownUsername;
 import 'collectible_names.dart';
 import 'username_friends.dart' show acceptRequest, requestLine;
 import '../../kit/semantic_colors.dart';
@@ -367,13 +367,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         description: me.username == null && me.freeUsername == null ? Text(usernameWords(null, taken: me.nameTaken)) : null,
                         children: [
                           usernameRow(context, suggestion: _suggestion),
-                          if (me.linkedNames.isNotEmpty) displayUsernameRow(context),
-                          collectibleNamesRow(context),
-                          // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
-                          // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
-                          if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),
                         ],
                       ),
+                      SizedBox(height: t.space(6)),
+                      if (me.linkedNames.isNotEmpty)
+                        RegisteredUsernames(
+                          register: collectibleNamesRow(context),
+                          original: originalShownUsername(me),
+                          selected: me.displayAs,
+                          names: me.linkedNames,
+                          save: (name) => me.displayUsername(name: name, select: true),
+                        )
+                      else
+                        PaneSection(
+                          title: 'Registered usernames',
+                          description: const Tr('Link a premium username to choose it for your profile.'),
+                          children: [collectibleNamesRow(context)],
+                        ),
                       SizedBox(height: t.space(6)),
                       PaneSection(
                         title: 'What friends see',
@@ -531,7 +541,6 @@ class _BuddiesScreenState extends State<BuddiesScreen> {
       if (!mounted) return;
       if (tidyHandle(_who.text) == name) _who.clear();
       toast(context, b.state == 'yes' ? 'You and @$name are friends' : 'Asked @$name');
-      chainWarning(context, name);
     } catch (e) {
       if (mounted) setState(() => _problem = '$e');
     } finally {
@@ -753,19 +762,4 @@ class ModeMark extends StatelessWidget {
     }
     return PresenceDot(presence: InboxPresence(network: 'Uplink', online: mode == 'online', away: mode == 'away', busy: mode == 'busy'), size: size);
   }
-}
-
-/// What Settings › Profile says of this install's username on Monad ([Me.ownChain]).
-String chainWords(String state) => switch (state) {
-  'on' => 'Your username is on Monad, where anyone can check that it\'s yours.'.t,
-  'waiting' => 'Your username goes on Monad once you\'ve held it for a week.'.t,
-  'sending' => 'Putting your username on Monad…'.t,
-  _ => 'Your username couldn\'t be put on Monad. Uplink tries again when it next connects.'.t,
-};
-
-/// Says so where Monad named another key for [name] than the relay did: the chain wins, and its key is the one the
-/// friend request went to (lib/me/me.dart, _chainWins).
-void chainWarning(BuildContext context, String name) {
-  if (Me.instance.chainSaid(name)?.stands != core.NameStands.differs) return;
-  toast(context, 'Uplink\'s relay and Monad disagree about who @{name} is. Uplink uses the key on Monad.'.tf({'name': tidyHandle(name)}), tone: GlacierToastTone.warning);
 }

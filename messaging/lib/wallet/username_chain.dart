@@ -142,6 +142,99 @@ class UsernameChain {
     return amounts.cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b);
   }
 
+  /// The token IDs are hashes of names. Only the count can be recovered
+  /// from a wallet alone. Ask via the relay so direct nodes never get its address.
+  Future<int> usernameCount(String address) async {
+    _require(RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(address));
+    final head = await _finalized();
+    final result = await _both('eth_call', [
+      {'to': collection, 'data': '0x70a08231${address.substring(2).toLowerCase().padLeft(64, '0')}'},
+      {'blockHash': head.hash, 'requireCanonical': true},
+    ], relay: true);
+    final raw = result.cast<String>().toSet().single;
+    _require(_hash.hasMatch(raw));
+    _fresh(head);
+    final count = BigInt.parse(raw);
+    _require(count <= BigInt.from(0x7fffffff));
+    return count.toInt();
+  }
+
+  /// One lookup per known spelling, pinned to a common block on both nodes.
+  /// These answers only drive display. Every transaction uses new snapshots.
+  Future<List<core.CollectibleView>> portfolio(List<String> names) async {
+    final result = <core.CollectibleView>[];
+    for (var start = 0; start < names.length; start += 6) {
+      final head = await _finalized();
+      final views = await Future.wait(
+        names.skip(start).take(6).map((name) async {
+          final reply = await _read(head, core.collectibleRead(name, 'lookup')!);
+          final view = core.collectibleView(network: network, alias: (name: name, reply: reply), now: _now());
+          if (view == null || view.name != name) throw const FormatException('Invalid username');
+          return view;
+        }),
+      );
+      _fresh(head);
+      result.addAll(views);
+    }
+    return result;
+  }
+
+  /// Only display data. A single provider's chart cannot authorize spending.
+  Future<List<BigInt>> history(String address, int seconds) async {
+    _require(RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(address) && const {3600, 86400, 604800}.contains(seconds));
+    final node = _relayNodes.first;
+    final latest = _int(await _ask(node, 'eth_blockNumber', [], relay: true));
+    _require(latest > 9000);
+    // Calibrate the approximate range against actual block timestamps.
+    Future<int> at(int height) async {
+      final block = await _ask(node, 'eth_getBlockByNumber', [_hex(height), false], relay: true);
+      _require(block is Map && _int(block['number']) == height);
+      return _int((block as Map)['timestamp']);
+    }
+
+    final times = await Future.wait([at(latest), at(latest - 9000)]);
+    final elapsed = times.first - times.last;
+    _require(elapsed > 0);
+    final blocks = seconds * 9000 ~/ elapsed;
+    _require(blocks >= 8 && latest > blocks);
+    Future<BigInt> sample(int i) async {
+      final value = await _ask(node, 'eth_getBalance', [address, _hex(latest - (8 - i) * blocks ~/ 8)], relay: true);
+      _require(value is String && RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(value));
+      return BigInt.parse(value as String);
+    }
+
+    final points = <BigInt>[];
+    for (var i = 0; i < 9; i += 3) {
+      points.addAll(await Future.wait([sample(i), sample(i + 1), sample(i + 2)]));
+    }
+    return points;
+  }
+
+  /// A direct Ledger send is native MON to a plain address. Both relay
+  /// providers must agree on the nonce and report no contract code.
+  Future<core.LedgerTransfer> ledgerOrder(String from, String to, BigInt amount) async {
+    final values = await Future.wait([
+      _both('eth_getTransactionCount', [from, 'pending'], relay: true),
+      _both('eth_gasPrice', [], relay: true),
+      _both('eth_getBalance', [from, 'latest'], relay: true),
+      _both('eth_getCode', [to, 'latest'], relay: true),
+    ]);
+    _require(values[3].every((v) => v == '0x'));
+    _require(values[2].every((v) => v is String && RegExp(r'^0x(0|[1-9a-f][0-9a-f]{0,63})$').hasMatch(v)));
+    final nonces = values[0].map(_int).toSet();
+    _require(nonces.length == 1);
+    final prices = values[1].map(_int);
+    _require(prices.every((n) => n >= 2000000000 && n <= 250000000000));
+    return (
+      from: from,
+      to: to,
+      amount: amount.toString(),
+      price: prices.reduce(math.max),
+      nonce: nonces.single,
+      held: values[2].cast<String>().map(BigInt.parse).reduce((a, b) => a < b ? a : b).toString(),
+    );
+  }
+
   Future<NameFees> quote(core.CollectibleReview review) async {
     _require(review.chain == 143 && review.contract.toLowerCase() == collection && review.approvalData == null);
     final request = {'from': review.wallet, 'to': collection, 'data': review.data, 'value': '0x${BigInt.parse(review.value).toRadixString(16)}'};
@@ -173,7 +266,12 @@ class UsernameChain {
     _require(hash == signed.hash);
   }
 
-  Future<bool> finalizedReceipt(String hash, String wallet) async {
+  Future<bool> finalizedReceipt(String hash, String wallet) => _receipt(hash, wallet, '0x1');
+
+  /// Only a canonical, finalized revert can unlock a gift for a new review.
+  Future<bool> revertedGift(String hash, String wallet) => _receipt(hash, wallet, '0x0');
+
+  Future<bool> _receipt(String hash, String wallet, String expected) async {
     _require(_hash.hasMatch(hash));
     final rows = await _both('eth_getTransactionReceipt', [hash], relay: true);
     if (rows.contains(null)) return false;
@@ -184,7 +282,7 @@ class UsernameChain {
             r['transactionHash'] == hash &&
                 (r['from'] as String).toLowerCase() == wallet.toLowerCase() &&
                 (r['to'] as String).toLowerCase() == collection &&
-                r['status'] == '0x1',
+                r['status'] == expected,
           );
           return (number: _int(r['blockNumber']), hash: r['blockHash'] as String);
         })
