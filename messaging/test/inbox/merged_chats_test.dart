@@ -10,15 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/link_suggestions.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
-import 'package:ghost_messaging/sms.dart' show Conversation;
+import 'package:ghost_messaging/sms.dart' show Conversation, Sms;
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/chat/chat_rows.dart' show ChatSelection;
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart' show McpImageKind, McpImagePanel;
 import 'package:ghost_messaging/ui/chat/flat_line.dart';
 import 'package:ghost_messaging/ui/chat/merged_chat_ui.dart';
 import 'package:ghost_messaging/ui/chat/paste_images.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart' show ThreadScreen;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap, RightClick;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
@@ -27,6 +29,7 @@ import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 import '../support/chat_vault.dart';
 import '../support/list_harness.dart';
 import '../support/mcp_images.dart';
+import '../support/space_call_harness.dart' show SpaceHarness;
 
 /// Only the rows a linked helper handed us. No sign-in, storage or transport.
 class _SignalRows extends Signal {
@@ -60,6 +63,14 @@ class _Net extends InboxNetwork {
   final uploads = <(String, List<String>, String)>[];
   final opened = <int>[];
   String identity = '@matt';
+  final handles = <String, String>{};
+  @override
+  InboxContact? directContact(InboxChat chat) => InboxContact(network: id, id: chat.id, name: chat.title, handle: handles[chat.id]);
+
+  void changeHandle(String id, String handle) {
+    handles[id] = handle;
+    notifyListeners();
+  }
   bool online = true, nativeReplies = true, uploadsAllowed = false, editsAllowed = false;
   int reconnects = 0;
   Future<bool> Function()? tryReconnect;
@@ -190,6 +201,158 @@ void main() {
     MergedChats.reset();
   });
 
+  group('link suggestions', () {
+    const first = 'telegram:t-kev', second = 'discord:d-kev';
+    final banner = find.byKey(const ValueKey('link-banner'));
+    final button = find.byKey(const ValueKey('link-matches'));
+    final picker = find.byKey(const ValueKey('link-picker'));
+
+    setUp(() {
+      telegram.handles['t-kev'] = 'Kevin';
+      discord.handles['d-kev'] = '@kevin';
+      MergedChats.isFriend = (address) => address == '@kevin';
+    });
+
+    void native() {
+      MergedChats.instance.noteTexts([_conversation(ListPhone.conversation(7, '@kevin', 'Uplink hello', name: 'Kevin'))]);
+    }
+
+    Future<void> open(WidgetTester t, {bool desktop = false}) async {
+      ListPhone([]).install();
+      await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: telegram, chatId: 't-kev'), app,
+          size: desktop ? const Size(1056, 690) : const Size(360, 730), platform: desktop ? 'desktop' : 'mobile', theme: 'dark');
+      await settle(t);
+    }
+
+    test('only matches handles on visible DMs from other services', () async {
+      ListPhone([]).install();
+      telegram.handles['t-jo'] = '@kevin';
+      telegram.handles['t-crew'] = '@kevin';
+      expect(LinkSuggestions.find(first)!.others.single.address, second);
+      expect(LinkSuggestions.find('telegram:t-crew'), isNull);
+      discord.handles.clear();
+      telegram.handles['t-kev'] = '@kevo'; // Discord title, no known username.
+      expect(LinkSuggestions.find(first), isNull);
+      discord.handles['d-kev'] = '@kevo';
+      await discord.archive('d-kev', true);
+      expect(LinkSuggestions.find(first), isNull);
+    });
+
+    testWidgets('one match in the DM, dismiss either way and undo on a phone', (t) async {
+      await open(t);
+      expect(banner, findsOneWidget);
+      expect(button, findsNothing);
+      expect(find.text('You also chat with @kevin on Discord.'), findsOneWidget);
+      await t.tap(find.text('Dismiss'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(banner, findsNothing);
+      expect(LinkSuggestions.find(second), isNull);
+      await t.tap(find.text('Undo'));
+      await settle(t);
+      expect(banner, findsOneWidget);
+      expect(ChatLinks.instance.people, isEmpty);
+    });
+
+    testWidgets('banner links once and opens both histories with the original destination', (t) async {
+      await open(t, desktop: true);
+      await t.tap(find.text('Link chats'));
+      await settle(t);
+      final person = ChatLinks.instance.personOf(first)!;
+      expect(ChatLinks.instance.membersOf(person), [first, second]);
+      expect(MergedChats.instance.target(person), first);
+      expect(banner, findsNothing);
+      expect(find.text('gg'), findsWidgets);
+      expect(telegram.sent, isEmpty);
+      expect(discord.sent, isEmpty);
+      await t.tap(find.text('Undo'));
+      await settle(t);
+      expect(ChatLinks.instance.people, isEmpty);
+      expect(banner, findsOneWidget);
+    });
+
+    testWidgets('all four services can be selected together without linking on open', (t) async {
+      final signal = _Net('signal', 'Signal', [
+        InboxChat(network: 'signal', id: 's', title: 'Kev', date: ago(1), snippet: 'late arrival'),
+      ], {})..listStore = app;
+      signal.handles['s'] = 'kevin';
+      Inbox.instance = Inbox.of([telegram, discord, signal]);
+      native();
+      await open(t);
+      await t.tap(button);
+      await settle(t);
+      expect(ChatLinks.instance.people, isEmpty);
+      for (final id in [second, 'signal:s', 'text:@kevin']) {
+        await t.tap(find.byKey(ValueKey('link-peer-$id')));
+        await t.pump();
+      }
+      await t.tap(find.text('Link 4 chats'));
+      await settle(t);
+      expect(ChatLinks.instance.people.values.single, unorderedEquals([first, second, 'signal:s', 'text:@kevin']));
+      expect(MergedChats.instance.target(ChatLinks.instance.personOf(first)!), first);
+    });
+
+    testWidgets('closing the popover preserves the match, dismissing removes it', (t) async {
+      native();
+      await open(t);
+      await t.tap(button);
+      await settle(t);
+      await t.tapAt(const Offset(10, 660));
+      await settle(t);
+      expect(picker, findsNothing);
+      await t.tap(button);
+      await settle(t);
+      await t.tap(find.text('Dismiss'));
+      await settle(t);
+      expect(button, findsNothing);
+      expect(banner, findsNothing);
+      expect(LinkSuggestions.find(first), isNull);
+      expect(ChatLinks.instance.people, isEmpty);
+    });
+
+    testWidgets('a late Uplink match replaces the banner with an opt-in picker', (t) async {
+      await open(t);
+      native();
+      await settle(t);
+      expect(banner, findsNothing);
+      await t.tap(button);
+      await settle(t);
+      expect(picker, findsOneWidget);
+      expect(t.getTopLeft(picker).dy, greaterThanOrEqualTo(t.getBottomLeft(button).dy));
+      expect(find.text('Uplink hello'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('link-peer-discord:d-kev')));
+      await t.pump();
+      await t.tap(find.text('Link 2 chats'));
+      await settle(t);
+      expect(ChatLinks.instance.people.values.single, [first, second]);
+      expect(ChatLinks.instance.personOf('text:@kevin'), isNull);
+    });
+
+    testWidgets('an account changing while choosing invalidates the visible picker', (t) async {
+      native();
+      await open(t, desktop: true);
+      await t.tap(button);
+      await settle(t);
+      discord.changeHandle('d-kev', 'different');
+      await settle(t);
+      expect(find.text('These chats have changed. Check the accounts again.'), findsOneWidget);
+      expect(find.text('Uplink hello'), findsNothing);
+      expect(ChatLinks.instance.people, isEmpty);
+    });
+
+    testWidgets('the same banner is available from the Uplink side', (t) async {
+      final row = ListPhone.conversation(7, '@kevin', 'hello');
+      ListPhone([row]).install();
+      discord.handles.clear();
+      final text = _conversation(row);
+      MergedChats.instance.noteTexts([text]);
+      await pumpScreen(t, await loadSheet(t), ThreadScreen(thread: text.id, people: text.people), app);
+      await settle(t);
+      expect(banner, findsOneWidget);
+      expect(find.text('You also chat with @Kevin on Telegram.'), findsOneWidget);
+    });
+  });
+
   group('links', () {
     test('linked chats are one person; another link joins them; unlinking the last but one lets the person go', () {
       final links = ChatLinks.instance;
@@ -239,6 +402,59 @@ void main() {
   });
 
   group('the merged chat', () {
+    test('an open combined timeline picks up a returning service and releases a removed one', () async {
+      final merged = MergedChats.instance;
+      final person = ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      discord.online = false;
+      var loads = 0;
+      discord.loadHistory = () async { loads++; };
+      void listen() {}
+      merged.addListener(listen);
+      addTearDown(() {
+        merged.watching = null;
+        merged.removeListener(listen);
+      });
+      merged.watching = person;
+      await merged.load(person);
+      expect(discord.watched, isNull);
+      await discord.reconnect();
+      expect(discord.watched, 'd-kev');
+      discord.hear('d-kev', 'back online');
+      expect(merged.messagesOf(person).last.text, 'back online');
+      expect(loads, 1);
+      ChatLinks.instance.unlink('discord:d-kev');
+      expect(discord.watched, isNull);
+      expect(telegram.watched, isNull);
+    });
+
+    testWidgets('a linked Uplink history arriving after open follows full device refreshes', (t) async {
+      final merged = MergedChats.instance;
+      final person = ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
+      ChatLinks.instance.link('telegram:t-kev', 'text:kevin');
+      final row = ListPhone.conversation(7, 'kevin', 'first');
+      final phone = ListPhone([row])..install();
+      void receive(int id, String body) {
+        phone.messages[7] = [
+          {'id': id, 'kind': 'net', 'address': 'kevin', 'body': body, 'date': now.millisecondsSinceEpoch + id, 'outgoing': false},
+        ];
+      }
+      merged.watching = person;
+      addTearDown(() => merged.watching = null);
+      await merged.load(person);
+      receive(1, 'first');
+      merged.noteTexts([_conversation(row)]);
+      await t.pump();
+      expect(merged.messagesOf(person).last.text, 'first');
+      receive(2, 'synced');
+      Sms.instance.changes.add(-1);
+      await t.pump();
+      expect(merged.messagesOf(person).last.text, 'synced');
+      receive(3, 'live');
+      Sms.instance.changes.add(7);
+      await t.pump();
+      expect(merged.messagesOf(person).last.text, 'live');
+    });
+
     test('one chat for the person: the first linked one\'s name, the newest words, the unread summed; the rest stand alone', () {
       ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
       final merged = MergedChats.instance;
@@ -430,6 +646,39 @@ void main() {
       expect(sentWords, [('kevin', 'on uplink')]);
       expect(discord.sent, isEmpty);
     });
+  });
+
+  test('linked Uplink reactions stay with the original message, including a quoted reply', () async {
+    final phone = ListPhone(const [])..install();
+    Map<String, Object> line(int id, String body, {bool mine = false}) => {
+      'id': id, 'kind': 'net', 'address': 'kevin', 'body': body, 'date': ago(47 - id * 4).millisecondsSinceEpoch,
+      'outgoing': mine, 'state': mine ? 'sent' : 'received',
+    };
+    const reply = '> Who neon? 😂\nyes, my friend neon';
+    phone.messages[7] = [
+      line(6, 'Liked “see you there”'), // Only Telegram has that message.
+      line(5, 'Laughed at “$reply”', mine: true),
+      line(4, reply),
+      line(3, 'Laughed at “on telegram now”', mine: true),
+      line(2, 'Liked “on telegram now”'),
+      line(1, 'on telegram now'), // A newer Telegram message repeats these words.
+    ];
+    final person = ChatLinks.instance.link('text:kevin', 'telegram:t-kev');
+    final merged = MergedChats.instance;
+    merged.noteTexts([_conversation(ListPhone.conversation(7, 'kevin', 'later', name: 'Kevin'))]);
+    await merged.load(person);
+    final rows = merged.shownMessages(person);
+    final native = rows.where((m) => m.via == 'uplink').toList();
+    expect(native.map((m) => m.text), ['on telegram now', reply, 'Liked “see you there”']);
+    expect(native.first.reactions.map((r) => (r.emoji, r.mine)), [('👍', false), ('😂', true)]);
+    expect(native[1].reactions.single.emoji, '😂');
+    expect(rows.where((m) => m.via == 'telegram').expand((m) => m.reactions), isEmpty);
+    expect(merged.originalText('text:kevin', 'net5')?.body, 'Laughed at “$reply”');
+    expect(merged.shownMessages(person), same(rows));
+    app.setFlag('fold_reactions', false);
+    expect(merged.shownMessages(person).where((m) => m.via == 'uplink'), hasLength(6));
+    app.setFlag('fold_reactions', true);
+    expect(merged.shownMessages(person).where((m) => m.via == 'uplink'), hasLength(3));
   });
 
   group('files', () {
@@ -1197,6 +1446,32 @@ void main() {
       await close(t);
     });
 
+    testWidgets('linked phone replies render a large emoji and a single attached reaction', (t) async {
+      final harness = await SpaceHarness.load(t);
+      addTearDown(t.view.reset);
+      const reply = '> How did it go?\n🎉';
+      const reacted = 'Laughed at “$reply”';
+      final conversation = ListPhone.conversation(8, 'kevin', reacted, name: 'Kevin');
+      ListPhone([conversation])
+        ..messages[8] = [
+          {'id': 2, 'kind': 'net', 'address': '', 'body': reacted, 'date': ago(1).millisecondsSinceEpoch, 'outgoing': true},
+          {'id': 1, 'kind': 'net', 'address': 'kevin', 'body': reply, 'date': ago(2).millisecondsSinceEpoch, 'outgoing': false},
+        ]
+        ..install();
+      ChatLinks.instance.link(first, 'text:kevin');
+      merged.noteTexts([_conversation(conversation)]);
+      merged.choose(person, first);
+      await harness.shoot(t, InboxChatScreen(network: merged, chatId: person), 'linked',
+          size: const Size(498, 740), dark: true, dir: '../build/emoji');
+      expect(find.text(reacted), findsNothing);
+      expect(find.text('How did it go?'), findsOneWidget);
+      expect(t.widget<Text>(find.text('🎉')).style!.fontSize, greaterThan(40));
+      final line = t.widget<FlatLine>(find.ancestor(of: find.text('🎉'), matching: find.byType(FlatLine)));
+      expect(line.reactions, [(emoji: '😂', count: 1, mine: true)]);
+      expect(line.onReact, isNull, reason: 'the selected Telegram account cannot toggle an Uplink reaction');
+      await close(t);
+    });
+
     testWidgets('a shared phone link names its sender and jumps into the linked conversation from the list', (t) async {
       const number = '+15551238888';
       const link = 'https://example.org/invite';
@@ -1322,6 +1597,40 @@ void main() {
   });
 
   group('screens', () {
+    testWidgets('one Messages row rises and changes its preview as each linked service speaks', (t) async {
+      final signal = _Net('signal', 'Signal', [
+        InboxChat(network: 'signal', id: 's-kev', title: 'Kevin S', date: ago(28), snippet: 'original'),
+      ], {})..listStore = app;
+      Inbox.instance = Inbox.of([telegram, discord, signal]);
+      final links = ChatLinks.instance;
+      links.link('telegram:t-kev', 'discord:d-kev');
+      links.link('telegram:t-kev', 'signal:s-kev');
+      links.link('telegram:t-kev', 'text:kevin');
+      final phone = ListPhone([ListPhone.conversation(7, 'kevin', 'before', minutes: 40)])..install();
+      telegram.hear('t-jo', 'other unread', at: ago(3));
+      await pumpScreen(t, await loadSheet(t), const ConversationsScreen(), app);
+      double y(String name) => t.getTopLeft(find.text(name)).dy;
+      expect(y('Kevin Ortiz'), greaterThan(y('Jo Park')));
+      for (final (service, chat) in [(signal, 's-kev'), (discord, 'd-kev'), (telegram, 't-kev')]) {
+        final words = 'update via ${service.name}';
+        service.hear(chat, words, at: now.add(Duration(seconds: service == signal ? 1 : service == discord ? 2 : 3)));
+        await settle(t);
+        expect(y('Kevin Ortiz'), lessThan(y('Jo Park')));
+        expect(find.text(words), findsOneWidget);
+      }
+      phone.conversations.single
+        ..['date'] = now.add(const Duration(seconds: 4)).millisecondsSinceEpoch
+        ..['snippet'] = 'native update'
+        ..['unread'] = true;
+      Sms.instance.changes.add(7);
+      await t.pump(const Duration(milliseconds: 500));
+      await settle(t);
+      expect(find.text('native update'), findsOneWidget);
+      expect(y('Kevin Ortiz'), lessThan(y('Jo Park')));
+      expect(find.text('Kevin S'), findsNothing);
+      expect(find.text('kevo'), findsNothing);
+    });
+
     Future<void> showList(WidgetTester tester, {TextDirection? direction}) async {
       ListPhone([ListPhone.conversation(1, '+15551230001', 'Sounds good', name: 'Maya Chen', minutes: 4)]).install();
       final sheet = await loadSheet(tester);

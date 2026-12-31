@@ -2,6 +2,8 @@
 // A space's chat is lib/ui/calls/hangout_screen.dart and another network's is in lib/ui/inbox/inbox_ui.dart.
 import '../../chat/hidden_chats.dart';
 import 'hidden_chats.dart';
+import 'link_prompts.dart';
+import '../../inbox/chat_links.dart';
 import 'dart:async';
 import '../assistant/mcp_image_panel.dart';
 import 'dart:math' as math;
@@ -110,7 +112,9 @@ import '../dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'media_menu.dart';
 import 'mention_field.dart' show mentionStyle;
+import 'mention_highlight.dart';
 import 'message_hover_bar.dart';
+import 'message_emoji.dart';
 import 'message_line.dart';
 import 'message_popover.dart';
 import 'paste_images.dart';
@@ -2159,7 +2163,10 @@ class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBinding
     final face = _headFace(friend == null ? who : Leaving(id: Places.friend(friend.id), child: who));
     // What a plugin's widget in the conversation may do: write into the composer.
     // The window is named for the conversation while it is open (lib/ui/shell/window_title.dart).
-    return WindowTitle(name: title, child: PluginThread(write: _writeIn, child: GhostPage(
+    final suggest = !widget.earlier && !_isGhost && !_group && _people.length == 1 && FriendDirectory.isUsername(_people.first.address);
+    return WindowTitle(name: title, child: PluginThread(write: _writeIn, child: LinkPrompts(
+      address: suggest ? ChatLinks.text(_people.first.address) : null,
+      child: GhostPage(
       title: title,
       back: true,
       rule: true,
@@ -2198,6 +2205,7 @@ class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBinding
         ]),
       ),
       actions: [
+        if (suggest) const LinkPromptAction(),
         ..._plugins.header(context, newest: _messages.firstOrNull),
         // A phone call needs a number: a friend by username (`@name`, lib/standalone) has none.
         if (header.dial)
@@ -2228,7 +2236,7 @@ class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBinding
         // can change of a conversation, and what it can only show (lib/ui/chat/chat_settings.dart).
         IconTap(icon: Lucide.settings, label: 'Conversation settings', onPressed: _openSettings),
       ],
-      body: Stack(children: [
+      body: LinkPromptBody(child: Stack(children: [
         if (!background.isNone) Positioned.fill(child: ChatBackgroundLayer(background: background)),
         if (_friendAlone && !isBevelChrome(t)) Positioned.fill(child: BothHere(chat: _typingChat!, person: _people.first)),
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/chat/message_line.dart); every other look draws
@@ -2258,7 +2266,7 @@ class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBinding
             SnoozedReminders(chat: Snoozed.text(widget.thread), onShow: _showMessage),
           ]),
         ),
-      ]),
+      ])),
       // Where nothing can be written (a group this phone has left, or one seen from a computer) it says why.
       footer: _closed != null
           ? Padding(
@@ -2299,7 +2307,7 @@ class _ThreadScreenState extends State<_ThreadScreenContent> with WidgetsBinding
                 ]);
               },
             ),
-    )));
+    ))));
   }
 
   /// A message still being read: this conversation's own bubble with stand-in words, drawn in bones (lib/ui/common/boned.dart).
@@ -3427,8 +3435,9 @@ class _Bubble extends StatelessWidget {
         (!onBackground && bubbleNeedsRim(ground, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null);
     final maxWidth = flat ? t.lenOf('34rem') : t.chatBubbleWidth(MediaQuery.sizeOf(context).width, desk ? 0.62 : 0.76);
     final faceSize = t.lenOf('1.75rem');
-    final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
-    final jumbo = emojis >= 1 && emojis <= 3;
+    final jumbo = m.attachments.isEmpty && !unopened
+        ? largeMessageEmoji(context, body, after: [if (shown != null) translationMark(shown!, t.color('app-ink'))])
+        : null;
     final photos = _phonePhotos(m);
     final loud = unopened || sent.bubble == null ? 0.0 : core.windowLoudness(sent.bubble);
 
@@ -3475,11 +3484,11 @@ class _Bubble extends StatelessWidget {
           padding: EdgeInsets.only(bottom: t.space(1)),
           child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: FlatQuote(who: '', text: reply.quote, ink: t.color('app-ink'))),
         ),
-      if (body.isNotEmpty && jumbo)
+      if (jumbo != null)
         // One to three emoji and nothing else: large, on the page, with no bubble.
         Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(1)),
-          child: Text(body.trim(), style: pageText(t, t.lenOf(emojis == 1 ? '5rem' : '4rem') * size, color: t.color('app-ink'), height: 1.2)),
+          child: jumbo,
         )
       else if (body.isNotEmpty)
         BoneWhole(child: Container(
@@ -4133,9 +4142,15 @@ class _LinkedTextState extends State<LinkedText> {
       if (r.named case final index?) {
         final m = _mentions[index];
         final press = widget.onMention != null;
-        spans.add(TextSpan(
+        // Some networks encode #channel links in the same list as people.
+        final gold = text[m.start] == '@' && MentionHighlight.active(context);
+        final label = gold
+            ? MentionHighlight.label(context.tokens)
+            : widget.mentionStyle ?? const TextStyle(fontWeight: FontWeight.w600);
+        final span = gold ? MentionSpan.new : TextSpan.new;
+        spans.add(span(
           text: words,
-          style: (style ?? const TextStyle()).merge(widget.mentionStyle ?? const TextStyle(fontWeight: FontWeight.w600)),
+          style: (style ?? const TextStyle()).merge(label),
           recognizer: press ? _mentionTaps[index] : null,
           mouseCursor: press ? SystemMouseCursors.click : null,
           semanticsLabel: a == m.start && b == m.end ? 'Mention: ${words.substring(1)}' : null,
@@ -4174,7 +4189,16 @@ class _LinkedTextState extends State<LinkedText> {
   /// The words themselves, with their links, mentions and formatting.
   Widget _words(BuildContext context) {
     final text = widget.text;
-    if (!_format.hasItems) return Text.rich(TextSpan(children: [...widget.before, ..._spans(0, text.length), ...widget.after]), style: widget.style, textDirection: ownDirection(text));
+    Widget paragraph(List<InlineSpan> spans, {TextDirection? direction}) {
+      final marked = _mentions.isNotEmpty && spans.any((s) => s is MentionSpan);
+      final words = Text.rich(
+        TextSpan(children: marked ? MentionSpan.spaced(spans) : spans),
+        style: marked ? widget.style.copyWith(height: 1.62) : widget.style,
+        textDirection: direction,
+      );
+      return marked ? MentionUnderlay(child: words) : words;
+    }
+    if (!_format.hasItems) return paragraph([...widget.before, ..._spans(0, text.length), ...widget.after], direction: ownDirection(text));
     // A list (GMFB-35): the words in parts one under another, each either the lines between two items, drawn as ever,
     // or an item, with its bullet or number (null for lines) and how far in it stands. A paragraph has no hanging
     // indent, so an item is its mark and its words side by side.
@@ -4204,7 +4228,7 @@ class _LinkedTextState extends State<LinkedText> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final (mark, depth, spans) in parts)
         if (mark == null)
-          Text.rich(TextSpan(children: spans), style: widget.style)
+          paragraph(spans)
         else
           Padding(
             padding: EdgeInsetsDirectional.only(start: size * 1.1 * depth),
@@ -4214,7 +4238,7 @@ class _LinkedTextState extends State<LinkedText> {
                 padding: EdgeInsetsDirectional.only(start: size * 0.2, end: size * 0.45),
                 child: Text(mark, style: widget.style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]), semanticsLabel: mark == '\u2022' ? 'Bullet' : mark),
               ),
-              Flexible(child: Text.rich(TextSpan(children: spans), style: widget.style)),
+              Flexible(child: paragraph(spans)),
             ]),
           ),
     ]);

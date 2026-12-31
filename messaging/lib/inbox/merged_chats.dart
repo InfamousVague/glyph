@@ -18,6 +18,7 @@ import '../voice/voice.dart' show VoiceChannel;
 import '../friends/friends.dart';
 import '../sms.dart';
 import '../chat/sending.dart';
+import '../chat/open_chat.dart' show OpenChat;
 import 'account_helper.dart' show AccountHelper;
 import 'chat_links.dart';
 import 'inbox.dart';
@@ -92,7 +93,10 @@ class MergedChats extends InboxNetwork {
   static MergedChats instance = MergedChats._();
 
   @visibleForTesting
-  static void reset() => instance = MergedChats._();
+  static void reset() {
+    unawaited(instance._smsChanges?.cancel());
+    instance = MergedChats._();
+  }
 
   /// Whether [address] is an Uplink friend: their conversation goes over the internet. Replaced in a test.
   static bool Function(String address) isFriend = (address) => Friends.instance.isFriend(address);
@@ -125,6 +129,9 @@ class MergedChats extends InboxNetwork {
   /// Each one-person conversation the list holds, by its person's address: told by the list as it reads them
   /// (lib/ui/chat/conversations.dart), since the phone's store is read there.
   final Map<String, Conversation> _texts = {};
+  // One-person threads can arrive after an external DM is already open.
+  // Refresh suggestions without making an unlinked thread redraw the inbox.
+  final textPeers = ValueNotifier<int>(0);
 
   /// The list read its conversations: those with one person are kept, by address. Says whether any linked one changed.
   bool noteTexts(Iterable<Conversation> conversations) {
@@ -143,10 +150,17 @@ class MergedChats extends InboxNetwork {
       );
     }
     final plan = core.mergedPhones([for (final c in batch) snapshot(c)]);
+    var changedPeers = false;
     for (final index in plan.keep) {
       final c = batch[index];
-      _texts[c.people.first.address] = c;
+      final address = c.people.first.address;
+      final had = _texts[address];
+      if (address.startsWith('@') && (had?.id != c.id || had?.blocked != c.blocked || had?.archived != c.archived)) {
+        changedPeers = true;
+      }
+      _texts[address] = c;
     }
+    if (changedPeers) scheduleMicrotask(() => textPeers.value++);
     if (plan.changed) _changedSoon();
     return plan.changed;
   }
@@ -469,9 +483,9 @@ class MergedChats extends InboxNetwork {
   void notifyListeners() {
     // The name the composer says follows the target, which follows what is newest.
     if (_writing != null) writing = _writing;
-    // An account change can make a visible member disappear or return.
-    // Release its watch as soon as it is no longer the filtered account.
-    if (_watchFilter case final source?) _syncWatches(source.endpoint.person, source);
+    // Services can finish connecting and the phone list can arrive after
+    // opening the timeline, including when no single source is selected.
+    if (_watching != null) _syncWatches(_watching, _watchFilter, refresh: true);
     super.notifyListeners();
   }
 
@@ -499,6 +513,7 @@ class MergedChats extends InboxNetwork {
   /// they are drawn here (made again as a picture of theirs is brought down).
   final Map<String, List<Message>> _textRaw = {};
   final Map<String, List<InboxMessage>> _textMessages = {};
+  final Map<String, bool> _textFolds = {};
 
   /// Where each file of a conversation of texts is to be had, by its number here: a part of a text the phone keeps
   /// (its id), or a file on a card a friend sent ([FileCard]: its space and the file). And where each is on this
@@ -538,6 +553,11 @@ class MergedChats extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) {
     final members = membersOf(chatId);
+    for (final m in members) {
+      if (m.network == null && _textFolds[m.address] != ChatLinks.instance.foldReactions) {
+        _remakeText(m.address);
+      }
+    }
     // A network's member by its own chat's stamp ([InboxNetwork.stampFor]): by the whole network's, a word in any other
     // chat there had every message of these put together again, and every row of the open page drawn again (the sixth
     // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
@@ -644,7 +664,7 @@ class MergedChats extends InboxNetwork {
 
   /// A text of [address]'s conversation as a message of a network's is: its pictures and files as media, a friend's
   /// card of files ([FileCard]) as the files it names.
-  InboxMessage fromText(String address, Message m) {
+  InboxMessage fromText(String address, Message m, {List<InboxReaction> reactions = const []}) {
     final card = m.attachments.isEmpty ? FileCard.of(m.body, by: m.outgoing ? 'me' : m.address, at: m.date.millisecondsSinceEpoch) : null;
     InboxMedia media(int key, Object source, {required String kind, String? mime, String? name, int size = 0, int width = 0, int height = 0}) {
       final id = _fileOf(address, key);
@@ -661,6 +681,7 @@ class MergedChats extends InboxNetwork {
       date: m.date,
       mine: m.outgoing,
       state: row.state,
+      reactions: reactions,
       media: card != null
           ? [
               for (final (i, f) in card.files.indexed)
@@ -679,7 +700,23 @@ class MergedChats extends InboxNetwork {
   void _remakeText(String address) {
     final raw = _textRaw[address];
     if (raw == null) return;
-    _textMessages[address] = [for (final i in _smsRows(raw)) fromText(address, raw[i])];
+    final messages = [for (final i in _smsRows(raw)) raw[i]];
+    final fold = ChatLinks.instance.foldReactions;
+    // Match the original words (including quoted replies) within this source only.
+    // Keep the raw messages intact for lookups, reloads and the setting's off state.
+    final changes = <String, core.TextReactionRow>{
+      if (fold)
+        for (final row in core.mergedTextReactions([for (final m in messages) OpenChat.said(m, flat: true)])) row.key: row,
+    };
+    _textMessages[address] = [
+      for (final m in messages)
+        if (changes[m.key]?.attached != true)
+          fromText(address, m, reactions: [
+            for (final r in changes[m.key]?.tallies ?? const <core.ThreadTally>[])
+              InboxReaction(emoji: r.emoji, count: r.count, mine: r.mine),
+          ]),
+    ];
+    _textFolds[address] = fold;
   }
 
   /// The file of a conversation of texts numbered [id] here, brought to this device: a part read from the phone and
@@ -727,27 +764,44 @@ class MergedChats extends InboxNetwork {
       });
 
   StreamSubscription<int>? _smsChanges;
+  final _readingText = <String, Object>{};
+
+  void _textChanged(int thread) {
+    // A paired device can replace the whole page without naming a thread.
+    // Refresh just the visible conversation in that case.
+    if (thread == -1) {
+      for (final address in _watchedTexts.keys) {
+        unawaited(_loadText(address));
+      }
+      return;
+    }
+    final reload = core.mergedThreads([
+      for (final e in {..._textMessages.keys, ..._readingText.keys})
+        (address: e, thread: _texts[core.mergedAddress(e, false)?.chat]?.id),
+    ], thread);
+    for (final address in reload) {
+      unawaited(_loadText(address));
+    }
+  }
 
   Future<void> _loadText(String address) async {
-    final c = _texts[core.mergedAddress(address, false)?.chat];
+    final who = core.mergedAddress(address, false)?.chat;
+    final c = _texts[who];
     if (c == null) return;
+    _smsChanges ??= Sms.instance.changes.stream.listen(_textChanged);
+    final request = _readingText[address] = Object();
     try {
       final list = await Sms.instance.messages(c.id);
+      if (_readingText[address] != request || _texts[who]?.id != c.id) return;
       // The phone gives the newest first.
       _textRaw[address] = list;
       _remakeText(address);
       notifyListeners();
     } catch (e) {
       debugPrint('linked: $address\'s texts were not read: $e');
+    } finally {
+      if (_readingText[address] == request) _readingText.remove(address);
     }
-    _smsChanges ??= Sms.instance.changes.stream.listen((thread) {
-      final reload = core.mergedThreads([
-        for (final e in _textMessages.keys) (address: e, thread: _texts[core.mergedAddress(e, false)?.chat]?.id),
-      ], thread);
-      for (final e in reload) {
-        unawaited(_loadText(e));
-      }
-    });
   }
 
   Iterable<MergedChatMember> _apply(String id, core.MergedAction action) {
@@ -778,6 +832,8 @@ class MergedChats extends InboxNetwork {
   }
 
   var _watched = <InboxNetwork, String>{};
+  var _watchedTexts = <String, int>{};
+  String? _watching;
   LinkedDestination? _watchFilter;
 
   @override
@@ -787,24 +843,50 @@ class MergedChats extends InboxNetwork {
   /// watches we opened, including a source that was unlinked in the meantime.
   void watchSource(String? chatId, LinkedDestination? source) {
     writing = chatId;
+    _watching = chatId;
     _watchFilter = source;
     _syncWatches(chatId, source);
   }
 
-  void _syncWatches(String? chatId, LinkedDestination? source) {
-    final next = {
-      if (chatId != null)
-        for (final m in membersOf(chatId))
-          if (m.network != null && (source == null || _snapshot(chatId, m) == source))
-            m.network!: m.chatId,
-    };
+  void _syncWatches(String? chatId, LinkedDestination? source, {bool refresh = false}) {
+    final next = <InboxNetwork, String>{};
+    final texts = <String, int>{};
+    if (chatId != null) {
+      for (final m in membersOf(chatId)) {
+        if (source != null && _snapshot(chatId, m) != source) continue;
+        if (m.network != null) {
+          next[m.network!] = m.chatId;
+        } else {
+          texts[m.address] = m.text!.id;
+        }
+      }
+    }
     final previous = _watched;
+    final before = _watchedTexts;
     _watched = next;
+    _watchedTexts = texts;
     for (final n in previous.keys) {
       if (!next.containsKey(n)) n.watching = null;
     }
     for (final e in next.entries) {
-      if (previous[e.key] != e.value) e.key.watching = e.value;
+      if (previous[e.key] == e.value) continue;
+      e.key.watching = e.value;
+      // The first open calls load itself. Only fetch members that appeared
+      // since then, without refetching the others on every notification.
+      if (refresh) unawaited(_loadReturning(e.key, e.value));
+    }
+    if (refresh) {
+      for (final e in texts.entries) {
+        if (before[e.key] != e.value) unawaited(_loadText(e.key));
+      }
+    }
+  }
+
+  Future<void> _loadReturning(InboxNetwork network, String chat) async {
+    try {
+      await network.load(chat);
+    } catch (e) {
+      debugPrint('linked: could not refresh ${network.name}: $e');
     }
   }
 
