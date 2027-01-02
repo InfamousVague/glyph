@@ -463,9 +463,38 @@ void main() {
     expect(section('gmessages').summary!(model), 'Connected');
   });
 
+  testWidgets('Connect opens the desktop Google Messages pairing page from the rail', (tester) async {
+    Sms.calls = calls;
+    Sms.standalone = true;
+    GmWeb.instance
+      ..carried = true
+      ..qr = 'desktop-pairing';
+    await mount(tester, const DeskShell());
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('rail-connect')));
+    await settle(tester);
+    final entry = find.byKey(const ValueKey('setup-app-gmessages'));
+    await tester.ensureVisible(entry);
+    await tester.tap(entry);
+    await settle(tester);
+    expect(tester.widget<QrView>(find.byType(QrView)).data, 'desktop-pairing');
+  });
+
   testWidgets('desktops without embedded Google verification offer a phone link', (tester) async {
     await show(tester, 'gmessages');
-    expect(find.byKey(const ValueKey('gm-link-phone')), PlatformInfo.isWindows || PlatformInfo.isLinux ? findsOneWidget : findsNothing);
+    final linkPhone = find.byKey(const ValueKey('gm-link-phone'));
+    if (PlatformInfo.isWindows || PlatformInfo.isLinux) {
+      await tester.ensureVisible(linkPhone);
+      await tester.tap(linkPhone);
+      await settle(tester);
+      expect(find.byType(PairWizard), findsOneWidget);
+      expect(link.attempt, isNull);
+      Navigator.of(tester.element(find.byType(PairWizard))).pop();
+      await settle(tester);
+      expect(linkPhone, findsOneWidget);
+    } else {
+      expect(linkPhone, findsNothing);
+    }
   });
 
   testWidgets('RCS through the phone can be supplemented with local setup', (tester) async {
@@ -475,6 +504,13 @@ void main() {
     await tap(tester, 'Set up this computer as well');
     final signIn = tester.widget<GoogleSignInFlow>(find.byType(GoogleSignInFlow));
     expect(signIn.onVerifiedPair != null, PlatformInfo.isMacOS);
+    // Simulate a sandbox that cannot inspect browser installations. Never launch a real browser.
+    final opened = await IOOverrides.runZoned(
+      signIn.onOpenPrivate!,
+      createDirectory: (_) => throw const FileSystemException('Access denied'),
+      createFile: (_) => throw const FileSystemException('Access denied'),
+    );
+    expect(opened, isFalse);
     final ops = <String>[];
     GmWeb.instance.standIn = (op, _) async {
       ops.add(op);
